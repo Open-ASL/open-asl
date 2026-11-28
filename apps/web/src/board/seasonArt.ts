@@ -444,6 +444,9 @@ export function redrawArt(rgba: Uint8ClampedArray, W: number, H: number, raster:
     // piece keeps all its own texture and mottling but takes this spot's tone; pieces are blended across a narrow
     // band where they meet.
     const PW = Math.round(LX), PH = Math.round(LY);
+    // Every hex prints its own ID, so a label is the one thing a copied piece must never bring along: the other hex's
+    // label would smudge this one's. The pixels round the source label's letters take the finer texture instead.
+    const labels = labelBoxes(W, H, k);
     const pw = Math.ceil(W / PW);
     const pieceShift = new Map<number, [number, number] | null>();
     const shiftForPiece = (px: number, py: number) => {
@@ -488,6 +491,7 @@ export function redrawArt(rgba: Uint8ClampedArray, W: number, H: number, raster:
       if (sx < 0 || sy < 0 || sx >= W || sy >= H) return null;
       const sri = at(sx, sy);
       if (R && (R.terrain[sri] !== CODE.open || nearOther?.[sri] || grainArea?.[sri] || hexArea?.[sri])) return null;
+      if (labels[sy * W + sx] && nearInk[sy * W + sx]) return null;
       const i = (sy * W + sx) * 4;
       const r = orig[i]!, g = orig[i + 1]!, b = orig[i + 2]!;
       // Never copy ink: this spot keeps its own hex lines, dots and labels.

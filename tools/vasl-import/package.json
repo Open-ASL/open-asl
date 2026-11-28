@@ -8,7 +8,8 @@
   "scripts": {
     "import": "tsx src/cli.ts",
     "audit": "tsx src/audit.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "orchards": "tsx src/orchards-cli.ts"
   },
   "dependencies": {
     "@asl/content": "workspace:*",

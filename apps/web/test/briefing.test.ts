@@ -58,4 +58,10 @@ describe("the month's conditions", () => {
     expect(monthConditions({ ...s29, boards: [{ board: 'z', position: '0,0' }] })).toBeNull();
     expect(monthConditions(scenarioById('sk-s33')!)).toBeNull();
   });
+
+  it('follows an SSR that puts the grain in season whatever the month (S28 in April)', () => {
+    const s28 = scenarioById('sk-s28')!;
+    expect(s28.month).toBe(4);
+    expect(monthConditions(s28)).toBe('grain in season: Hindrance, 1½ MF (SSR)');
+  });
 });

@@ -24,6 +24,7 @@ parts of this repository are derived from it and are redistributed under the sam
 | `apps/web/art/markers/` | Marker art, rendered to WebP | The same |
 | `packages/content/src/generated/los-*.ts` | Per-pixel terrain rasters for line of sight, boards m, n, o and t–z | Each board's `LOSData` in `boards/bdFiles/` of the VASL repository, authors as recorded in each board's `BoardMetadata.xml` |
 | `packages/content/src/generated/boards.json` | Per-hex terrain, road hexsides, building groupings | Derived from the same `LOSData` |
+| `packages/content/src/generated/orchards.json` | Where each board's art draws its orchard trees, for out-of-season orchards | The orchard colours (OrchL*, OrchTrees in `boardData/colors`) of each board's image in `boards/bdFiles/` |
 | `packages/content/src/generated/counters.json`, `assets.json` | Counter definitions and the art manifest | The module's `buildFile` and counter metadata |
 
 The conversion is done by `tools/vasl-import` in this repository, so the modified form can be

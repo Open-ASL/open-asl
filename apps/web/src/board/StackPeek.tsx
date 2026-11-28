@@ -8,6 +8,7 @@ import { identCss } from './ident';
 import { pieceLabel } from '../game/describe';
 import { StunCase } from '../game/StunCase';
 import { smoke58Chits } from '../game/smoke';
+import { shiftNote } from '../game/mapConditions';
 import { HexArt, type ArtPlacement } from './HexArt';
 
 interface Props {
@@ -489,6 +490,7 @@ export function StackPeek({ env, hex, at, bounds, placements, rotation, interact
             <span className="muted">{total} counter{total === 1 ? '' : 's'}</span>
           </div>
           <div className="peek-ground">{groundOf(env, hex)}</div>
+          {shiftNote(env, hex) && <div className="peek-ground muted">{shiftNote(env, hex)}</div>}
           {fireLines(env, hex).map((l) => (
             <div key={l} className="peek-fire">{l}</div>
           ))}

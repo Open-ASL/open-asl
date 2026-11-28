@@ -240,6 +240,8 @@ import { SettingsPanel } from './settings/SettingsPanel';
 import { ShortcutsDialog } from './panels/Shortcuts';
 import { ChartsDialog } from './panels/Charts';
 import { useFollowAction, useFxLevel, useStackCard, useWeatherFx, useYourCallStrip } from './fx/settings';
+import { artPlans, mapConditions } from './game/mapConditions';
+import { useSeasonArt } from './settings/seasonArt';
 import { hexsideScreenAngle, northScreenAngle, weatherFxKind, windScreenAngle } from './game/weatherView';
 import { CompassRose } from './hud/CompassRose';
 import { HudTools } from './deployment';
@@ -5457,6 +5459,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     [env, scenario],
   );
   const weather = useMemo(() => weatherOf(env), [env]);
+  // What the season, the weather and the scenario's terrain rules do to the map, asked of the engine once per scenario
+  // and ground condition (the terrain rules read the scenario; the ground changes with the weather), and the board art
+  // redrawn to match when the setting is on.
+  const seasonOn = useSeasonArt();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const conditions = useMemo(() => mapConditions(env), [engine, weather.ground]);
+  const seasonArt = useMemo(() => (seasonOn ? artPlans(env, conditions) : null), [seasonOn, conditions]); // eslint-disable-line react-hooks/exhaustive-deps
   const windAngle = windScreenAngle(scenario, weather, rotation);
   const northAngle = northScreenAngle(scenario, rotation);
   // Dev only: the live game for a DevTools-protocol driver (the browser smoke test, screenshot
@@ -5561,6 +5570,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           hidePieces={unitsHidden || peekTerrain || !!ss?.hideUnits}
           hideMarkers={markersHidden || peekBare || !!ss?.hideMarkers}
           weather={weatherFx && fxLevel !== 'off' ? { kind: weatherFxKind(weather), windAngle } : null}
+          seasonArt={seasonArt}
           ink={ss?.ink}
           pen={ss?.pen ?? null}
           onInk={ss?.onInk}

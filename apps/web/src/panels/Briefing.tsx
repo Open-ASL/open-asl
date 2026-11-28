@@ -45,7 +45,11 @@ function buildingName(id: string, sc: ScenarioDef): string {
 export function monthConditions(sc: Pick<ScenarioDef, 'boards' | 'month' | 'ssr'>): string | null {
   if (sc.ssr.some((s) => s.module === 'terrain-override' && (s.params as { terrain?: Record<string, string> } | undefined)?.terrain?.['grain'])) return null;
   if (!sc.boards.some((b) => availableBoards().includes(b.board) && Object.values(boardHexes(b.board)).some((h) => h.terrain === 'grain'))) return null;
-  return sc.month >= 6 && sc.month <= 9 ? 'grain in season: Hindrance, 1½ MF' : 'grain is Open Ground';
+  // An SSR may put the grain in or out of season whatever the month (S28 SSR 4: "Grain is in season" in April).
+  const ssr = sc.ssr.find((s) => s.module === 'season-override' && typeof (s.params as { grain?: boolean } | undefined)?.grain === 'boolean');
+  const byRule = (ssr?.params as { grain?: boolean } | undefined)?.grain;
+  const inSeason = byRule ?? (sc.month >= 6 && sc.month <= 9);
+  return `${inSeason ? 'grain in season: Hindrance, 1½ MF' : 'grain is Open Ground'}${byRule !== undefined ? ' (SSR)' : ''}`;
 }
 
 /** A victory condition in words. */

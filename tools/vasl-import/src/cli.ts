@@ -18,6 +18,7 @@ import { buildCounters, gunSlots, pieceInfos, pieceSlots } from './counters';
 import { parseVehicleSvg, vehicleSlots } from './vehicles';
 import type { MmcDef, VehicleDef } from '@asl/rules';
 import { decodeLosData, deriveBoard } from './boards';
+import { checkOrchardTrees, orchardTreesOfGif, type OrchardTree } from './orchards';
 import { layeredMarker, rasterizeCounter, skCaveMarker, toWebp } from './raster';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -264,6 +265,7 @@ async function main() {
 
   // ------------------------------------------------------------ boards
   const boardsOut: Record<string, unknown> = {};
+  const orchardsOut: Record<string, OrchardTree[]> = {};
   if (opts.onlyMarkers) {
     const prev = JSON.parse(readFileSync(join(genDir, 'assets.json'), 'utf8')) as typeof manifest;
     manifest.counters = prev.counters;
@@ -284,6 +286,9 @@ async function main() {
     for (const w of data.warnings.slice(0, 10)) console.log(`  warn: ${w}`);
     if (data.review.length) console.log(`  ${data.review.length} close calls to check against the art: pnpm --filter @asl/vasl-import run audit`);
     boardsOut[b] = { hexes: data.hexes, roadHexsides: data.roadHexsides };
+    // Where VASL draws each orchard tree, for the board view's out-of-season orchards (the redraws share the spots).
+    orchardsOut[b] = await orchardTreesOfGif(gif);
+    checkOrchardTrees(b, data.hexes, orchardsOut[b]!);
     // Terrain raster (row-major codes), deflated + base64, for pixel LOS; the elevation raster
     // (int8 + 128) only for boards with hills, so flat boards' files do not change.
     const elev = grid.hasHills
@@ -304,6 +309,7 @@ async function main() {
   write(join(genDir, 'counters.json'), JSON.stringify(result.counters, null, 1) + '\n');
   write(join(genDir, 'assets.json'), JSON.stringify(manifest, null, 1) + '\n');
   write(join(genDir, 'boards.json'), JSON.stringify(boardsOut) + '\n');
+  write(join(genDir, 'orchards.json'), JSON.stringify(orchardsOut) + '\n');
   console.log(`wrote ${genDir} and ${artDir}`);
 }
 

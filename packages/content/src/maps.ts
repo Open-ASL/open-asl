@@ -1,5 +1,6 @@
 import { HexGridMap, SK4_TERRAIN, type BoardPlacement, type HexGridMapOptions, type HexTerrainSpec, type MapHex } from '@asl/rules';
 import boards from './generated/boards.json';
+import orchards from './generated/orchards.json';
 import { BUILDING_LEVELS } from './buildingLevels';
 import { LOS_M } from './generated/los-m';
 import { LOS_N } from './generated/los-n';
@@ -43,6 +44,20 @@ function raster(board: string): BoardRaster {
   }
   return r;
 }
+
+/**
+ * A board's per-pixel VASL terrain codes (the LOS raster at VASL geometry), or null for a board without one. The board
+ * view reads it to find the grain, orchards and other terrain an SSR, the season or the weather redraws.
+ */
+export const boardTerrainRaster = (board: string): BoardRaster | null => (RASTERS[board] ? raster(board) : null);
+
+/**
+ * Where a board's art draws each orchard tree, as [x, y, radius] in VASL board pixels (from the VASL board image; the
+ * high-resolution redraws put their trees in the same spots). Empty for a board without the data. The board view uses
+ * it to draw out-of-season orchards bare; the rules never read it.
+ */
+export const boardOrchardTrees = (board: string): readonly (readonly [number, number, number])[] =>
+  ((orchards as unknown as Record<string, [number, number, number][]>)[board] ?? []);
 
 /** A board's raster without its elevation layer: the board played flat (SSR "Hills do not exist"). */
 function flatRaster(board: string): BoardRaster {

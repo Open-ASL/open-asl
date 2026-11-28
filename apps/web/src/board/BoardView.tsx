@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Application, Assets, Color, Container, Graphics, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Assets, Color, Container, Graphics, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY, type TextureSource } from 'pixi.js';
+import { planKey, type ArtPlan } from './seasonArt';
+import { seasonSource } from './seasonTexture';
 import { cubeDistance, cubeNeighbors, type GameState, type HexId, type Piece, type PieceId, type QueryEnv, type SideId } from '@asl/engine';
 import { GEO, rmgSpine, stunLabel, coveredArc, defOf, gun as gunDef, gunHex, hexOf as hexOfPiece, inCoveredArc, isCaptured, isWeaponDef, isWreck, spineDirections, swHeldBy, tcaOf, vcaOf, vehicle as vehicleDef, type MapHex, type ObjectiveArea, type Statics, acquisitionOf, gunIdents, ordnanceOf, SMOKE58, stackOrder, hexOfLoc, levelOfLoc, locKey } from '@asl/rules';
 import { CAVE_GONE, UNKNOWN_DEF_ID, cavesParams, caveLoc, cornerOffset, hexPixel, isCaveLoc, isPillboxLoc, moveState, pillboxCaHexsides, pillboxLoc, shownFireMarker, sideToward, smokeGrenades } from '@asl/rules';
@@ -249,6 +251,11 @@ interface Props {
    * degrees clockwise from up), or a fog/mist wash. Null draws nothing.
    */
   weather?: { kind: WeatherFxKind; windAngle: number } | null;
+  /**
+   * The board art redrawn for the season, the weather and the scenario's terrain rules (grain out of season as Open
+   * Ground, bare orchards, snow), by board id (`game/mapConditions.ts`). Null or a missing board shows it as printed.
+   */
+  seasonArt?: Record<string, ArtPlan> | null;
   /** Ink drawn on the map (a commentator's), over the counters. */
   ink?: InkStroke[];
   /** While set, a press on the map draws a stroke in this colour and width (screen pixels) instead of panning. */
@@ -1186,6 +1193,7 @@ export function BoardView({
   hidePieces = false,
   hideMarkers = false,
   weather = null,
+  seasonArt = null,
   holdFace,
   ink = NO_INK,
   pen = null,
@@ -1225,6 +1233,23 @@ export function BoardView({
   const camPending = useRef<{ x: number; y: number }[] | null>(null);
   const camLast = useRef(0);
   const camHold = useRef(0);
+  // The board sprites as set up, so the season's redrawn art can be swapped in without rebuilding the map.
+  const boardSprites = useRef<{ board: string; sprite: Sprite; base: TextureSource; frame: Rectangle }[]>([]);
+  const seasonRef = useRef(seasonArt);
+  seasonRef.current = seasonArt;
+  const applySeason = () => {
+    for (const b of boardSprites.current) {
+      const plan = seasonRef.current?.[b.board];
+      const key = plan ? planKey(plan) : '';
+      void seasonSource(b.base, b.board, plan).then((src) => {
+        // A later plan (or a rebuilt map) has taken over: leave the sprite to it.
+        const now = seasonRef.current?.[b.board];
+        if ((now ? planKey(now) : '') !== key || b.sprite.destroyed) return;
+        b.sprite.texture = new Texture({ source: src ?? b.base, frame: b.frame });
+        wakeRef.current();
+      });
+    }
+  };
   const weatherRef = useRef(weather);
   weatherRef.current = weather;
   const weatherSim = useRef<WeatherSim>({ kind: null, drops: [], t: 0 });
@@ -1569,14 +1594,18 @@ export function BoardView({
       art.rotation = t.angle;
       art.position.set(t.origin.x, t.origin.y);
       w.addChild(art);
+      // The board sprites, for the season's redrawn art (each registered as its art lands).
+      boardSprites.current = [];
       const placeArt = (p: (typeof placements)[number], tex: Texture) => {
         // Board art may be drawn at a multiple of the VASL geometry (the high-resolution boards);
         // crop in the art's own pixels and scale the sprite back onto the 1800×645 board.
         const k = tex.width / GEO.px.width;
         if (k > 1) tex.source.autoGenerateMipmaps = true;
         const src = printedRect(p);
-        const crop = new Texture({ source: tex.source, frame: new Rectangle(src.x0 * k, src.y0 * k, (src.x1 - src.x0) * k, (src.y1 - src.y0) * k) });
+        const frame = new Rectangle(src.x0 * k, src.y0 * k, (src.x1 - src.x0) * k, (src.y1 - src.y0) * k);
+        const crop = new Texture({ source: tex.source, frame });
         const s = new Sprite(crop);
+        boardSprites.current.push({ board: p.board, sprite: s, base: tex.source, frame });
         s.scale.set(1 / k);
         if (p.rotation === 180) {
           // Upside down: the crop's far corner is pinned where the turned board's near corner lands.
@@ -1586,6 +1615,8 @@ export function BoardView({
           s.position.set(p.x * GEO.px.width + at.x0, p.y * GEO.px.height + at.y0);
         } else s.position.set(p.x * GEO.px.width + src.x0, p.y * GEO.px.height + src.y0);
         art.addChild(s);
+        // Redrawn for the season, the weather and the SSRs where the plans say so.
+        applySeason();
       };
       // Board art is waited for a moment so the counters do not first appear on a blank map, but never longer: a
       // stalled image must not keep the grid and counters from being drawn (see boardArt.ts). Art that lands later
@@ -1867,6 +1898,12 @@ export function BoardView({
     redrawHeat();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heat]);
+  // The season's art follows the plans' content, not a parent's fresh object of the same plans.
+  const seasonKey = seasonArt ? JSON.stringify(Object.entries(seasonArt).map(([b, p]) => [b, planKey(p)])) : '';
+  useEffect(() => {
+    applySeason();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seasonKey]);
   useEffect(() => {
     const L = layers.current;
     if (L) showUnitLayers(L, !hidePieces);

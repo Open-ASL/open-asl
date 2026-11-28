@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { playSfx } from '../audio/engine';
 import { useAudioSettings, useSampleStatus } from '../audio/useAudio';
 import type { FxLevel } from '../fx/settings';
+import { setSeasonArt, useSeasonArt } from './seasonArt';
 import { setTurretArtwork, useTurretArtwork } from './turretArtwork';
 
 interface Props {
@@ -31,6 +32,7 @@ export function SettingsPanel({ fx, onFx, weatherFx, onWeatherFx, callStrip, onC
   const samples = useSampleStatus();
   const [tab, setTab] = useState<'General' | 'Visuals'>('General');
   const turretArtwork = useTurretArtwork();
+  const seasonArt = useSeasonArt();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -164,6 +166,14 @@ export function SettingsPanel({ fx, onFx, weatherFx, onWeatherFx, callStrip, onC
               </label>
             </div>
             <p className="muted small">Show the turret and barrel turning on the counter. Turn off to use the classic turret facing display.</p>
+            <div className="set-row toggle">
+              <label className="set-label" htmlFor="season-art">Season and SSR terrain on the map</label>
+              <label className="switch">
+                <input id="season-art" type="checkbox" checked={seasonArt} onChange={(e) => setSeasonArt(e.target.checked)} />
+                <span className="knob" />
+              </label>
+            </div>
+            <p className="muted small">Redraw the boards as the scenario plays them: grain out of season as Open Ground, plowed or flooded fields, bare orchards and Ground Snow. Off shows the boards as printed.</p>
             <div className="set-row toggle">
               <span className="set-label">Stack card on hover</span>
               <label className="switch">

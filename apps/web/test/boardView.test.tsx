@@ -106,7 +106,8 @@ vi.mock('pixi.js', () => {
   return { UPDATE_PRIORITY: { UTILITY: -50 }, Application, Assets: { load: vi.fn(async () => node()), unload: async () => {} }, Container: plain, Graphics, Sprite: plain, NineSliceSprite: plain, Text: plain, Texture: plain, Rectangle: plain };
 });
 
-const { BoardView, showLaneLayers, showUnitLayers } = await import('../src/board/BoardView');
+const { BoardView, showLaneLayers, showUnitLayers, showVcLayers } = await import('../src/board/BoardView');
+const { nextVcView, vcViewTitle } = await import('../src/board/vcView');
 const { boardImage, counterImage } = await import('../src/game/assets');
 const { resetArtLoads } = await import('../src/board/boardArt');
 
@@ -316,5 +317,24 @@ describe('board art that never arrives', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the VC button: hiding the Victory Conditions in the hexes', () => {
+  it('steps from everything, to the Control chits alone, to nothing, and back', () => {
+    expect(nextVcView('all')).toBe('control');
+    expect(nextVcView('control')).toBe('none');
+    expect(nextVcView('none')).toBe('all');
+    expect(vcViewTitle('all')).toBe('Hide the victory conditions in hexes');
+  });
+
+  it('the first click takes the stars and tints off and leaves the Control chits; the second takes those off too', () => {
+    const L = { objectives: { visible: true }, control: { visible: true }, pieces: { visible: true } };
+    showVcLayers(L, 'control');
+    expect(L).toEqual({ objectives: { visible: false }, control: { visible: true }, pieces: { visible: true } });
+    showVcLayers(L, 'none');
+    expect(L).toEqual({ objectives: { visible: false }, control: { visible: false }, pieces: { visible: true } });
+    showVcLayers(L, 'all');
+    expect(L).toEqual({ objectives: { visible: true }, control: { visible: true }, pieces: { visible: true } });
   });
 });

@@ -234,6 +234,7 @@ import { deployEntries, type DeployEntry, type DeployOption } from './game/deplo
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import type { MapPoint, Session } from './game/session';
 import type { InkStroke } from './board/ink';
+import { nextVcView, type VcView } from './board/vcView';
 import { SetupTray, type TrayGroup } from './panels/SetupTray';
 import { FortTray, fortMarker, type FortSpec } from './panels/FortTray';
 import { useScatterPlanner } from './panels/ScatterPlanner';
@@ -493,6 +494,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // Markers left off the counters (M held, or the HUD toggle), so the counter underneath can be read.
   const [markersHidden, setMarkersHidden] = useState(false);
   const [peekBare, setPeekBare] = useState(false);
+  // The Victory Conditions in the hexes (stars, tints, Control chits): the HUD's VC button steps through the views.
+  const [vcView, setVcView] = useState<VcView>('all');
   // The dice log: the last rolls, pulled back up over the tray. The briefing: the scenario card, over the board.
   const [diceLog, setDiceLog] = useState(false);
   const [briefing, setBriefing] = useState(false);
@@ -6339,6 +6342,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           outOfPlay={outOfPlay}
           hidePieces={unitsHidden || peekTerrain || !!ss?.hideUnits}
           hideMarkers={markersHidden || peekBare || !!ss?.hideMarkers}
+          vcView={vcView}
           weather={weatherFx && fxLevel !== 'off' ? { kind: weatherFxKind(weather), windAngle } : null}
           ink={ss?.ink}
           pen={ss?.pen ?? null}
@@ -6377,6 +6381,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             onBriefing={() => setBriefing((o) => !o)}
             diceLog={diceLog}
             onToggleDiceLog={() => setDiceLog((o) => !o)}
+            vcView={vcView}
+            onToggleVc={() => setVcView(nextVcView)}
             unitsHidden={unitsHidden || peekTerrain}
             onToggleUnits={() => setUnitsHidden((h) => !h)}
             markersHidden={markersHidden || peekBare}

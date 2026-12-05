@@ -8,6 +8,7 @@ import { GearIcon } from '../ui/GearIcon';
 import { fmtSe, goalText, type SideTally } from '../panels/CasualtyLedger';
 import { WeatherChip, type AslWindView } from './WeatherChip';
 import { Emblem, chitStock } from '../fx/TurnChit';
+import { vcViewTitle, type VcView } from '../board/vcView';
 
 interface Props {
   /** The game's length in force (a rule may change it in play: S36's secret length, once revealed). */
@@ -52,6 +53,9 @@ interface Props {
   /** The dice log (the last rolls) is open; the button toggles it. */
   diceLog: boolean;
   onToggleDiceLog(): void;
+  /** How much of the Victory Conditions the hexes show; the button steps to the next view. */
+  vcView: VcView;
+  onToggleVc(): void;
   /** Counters are hidden so the terrain can be seen. */
   unitsHidden: boolean;
   onToggleUnits(): void;
@@ -235,7 +239,7 @@ export function northWords(north: number): string {
   return n === 0 ? 'North is up' : n === 90 ? 'North is to the right' : n === 180 ? 'North is down' : n === 270 ? 'North is to the left' : `North is ${n}° clockwise from up`;
 }
 
-export function Hud({ scenario, length, phases, phase, turn, attacker, acting, sideName, players, tally, onTally, pf, oba, weather, windAngle, aslWind, fx, onFx, onRotate, onSettings, onShortcuts, onCharts, onBriefing, diceLog, onToggleDiceLog, unitsHidden, onToggleUnits, markersHidden, onToggleMarkers, endPhase, tools, ammoShort, noQuarter, elrNow, integrity }: Props) {
+export function Hud({ scenario, length, phases, phase, turn, attacker, acting, sideName, players, tally, onTally, pf, oba, weather, windAngle, aslWind, fx, onFx, onRotate, onSettings, onShortcuts, onCharts, onBriefing, diceLog, onToggleDiceLog, vcView, onToggleVc, unitsHidden, onToggleUnits, markersHidden, onToggleMarkers, endPhase, tools, ammoShort, noQuarter, elrNow, integrity }: Props) {
   const [code, ...rest] = scenario.title.split(' ');
   const defender = scenario.sides.find((s) => s.side !== attacker)?.side ?? attacker;
   const attackerNat = scenario.sides.find((s) => s.side === attacker)?.nationality ?? attacker;
@@ -357,6 +361,9 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
               ↻
             </button>
           </span>
+          <button className={`units-btn ${vcView === 'all' ? '' : 'on'}`} onClick={onToggleVc} title={vcViewTitle(vcView)} aria-label={vcViewTitle(vcView)}>
+            VC
+          </button>
           <button className={`units-btn ${unitsHidden ? 'on' : ''}`} onClick={onToggleUnits} title={unitsHidden ? 'Show the counters again (or release T)' : 'Hide the counters to see the terrain (or hold T)'} aria-pressed={unitsHidden}>
             {unitsHidden ? 'terrain' : 'units'}
           </button>

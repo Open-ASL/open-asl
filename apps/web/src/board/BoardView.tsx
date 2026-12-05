@@ -21,6 +21,7 @@ import { isUninspectedStandIn } from '../game/lastSeen';
 import { drawInk, drawStroke, type InkStroke } from './ink';
 import { ART_ATTEMPT_MS, loadArt } from './boardArt';
 import { drawLaneRibbon, laneChips, laneCounterMarker, laneGeometry, type LaneDrawing } from './fireLaneArt';
+import type { VcView } from './vcView';
 import { mgFieldsOfFire } from '../game/mgRules';
 import { recordError } from '../diagnostics/errorLog';
 
@@ -255,6 +256,8 @@ interface Props {
   hidePieces?: boolean;
   /** Leave the markers off (status, Motion, CE, Smoke, Acquired Target…) so the counters under them can be read. */
   hideMarkers?: boolean;
+  /** How much of the Victory Conditions the hexes show: all of it, the Control chits alone, or nothing. */
+  vcView?: VcView;
   /**
    * The weather drawn over the board pane: falling snow or rain blown along `windAngle` (screen
    * degrees clockwise from up), or a fog/mist wash. Null draws nothing.
@@ -503,6 +506,12 @@ export function showUnitLayers(L: { highlights: { visible: boolean }; ca: { visi
 }
 
 /** A Fire Lane's ribbon and FP chips go with the markers (ASLRB A9.22), not with the units: hidden when markers are. */
+/** The Victory Conditions in the hexes: the objective stars, outlines and tints, and the Control chits, each on its layer. */
+export function showVcLayers(L: { objectives: { visible: boolean }; control: { visible: boolean } }, view: VcView) {
+  L.objectives.visible = view === 'all';
+  L.control.visible = view !== 'none';
+}
+
 export function showLaneLayers(L: { lanes: { visible: boolean }; laneTop: { visible: boolean } }, on: boolean) {
   L.lanes.visible = on;
   L.laneTop.visible = on;
@@ -1224,6 +1233,7 @@ export function BoardView({
   outOfPlay = [],
   hidePieces = false,
   hideMarkers = false,
+  vcView = 'all',
   weather = null,
   holdFace,
   ink = NO_INK,
@@ -1238,7 +1248,7 @@ export function BoardView({
   const finder = useRef<HTMLButtonElement>(null);
   const appRef = useRef<Application | null>(null);
   const world = useRef<Container | null>(null);
-  const layers = useRef<{ highlights: Graphics; fort: Graphics; fortLabels: Container; control: Graphics; ca: Graphics; lanes: Graphics; pieces: Container; laneTop: Container; fx: Container; top: Graphics; controls: Container } | null>(null);
+  const layers = useRef<{ objectives: Graphics; highlights: Graphics; fort: Graphics; fortLabels: Container; control: Graphics; ca: Graphics; lanes: Graphics; pieces: Container; laneTop: Container; fx: Container; top: Graphics; controls: Container } | null>(null);
   /** The Fire Lanes drawn last, by id (placed ones only): one gone since fades out (ASLRB A9.223). */
   const drawnLanes = useRef(new Map<string, LaneDrawing>());
   const holdFadesRef = useRef(holdFades);
@@ -1829,7 +1839,7 @@ export function BoardView({
       const heatLayer = new Graphics();
       inkLayer.eventMode = penLayer.eventMode = losLayer.eventMode = heatLayer.eventMode = 'none';
       w.addChild(fort, fortLabels, highlights, control, ca, lanes, pieces, laneTop, fxLayer, top, controls, barLayer, heatLayer, inkLayer, losLayer, penLayer);
-      layers.current = { highlights, fort, fortLabels, control, ca, lanes, pieces, laneTop, fx: fxLayer, top, controls };
+      layers.current = { objectives: objLayer, highlights, fort, fortLabels, control, ca, lanes, pieces, laneTop, fx: fxLayer, top, controls };
       inkLayers.current = { ink: inkLayer, pen: penLayer, los: losLayer, heat: heatLayer };
       // The danger map stays on the boards' printed area: a half hex at a cropped edge is not washed past the art.
       const heatMask = new Graphics();
@@ -1845,6 +1855,7 @@ export function BoardView({
       app.ticker.add(() => drawCheckLos(losLayer));
       redrawInk();
       showUnitLayers(layers.current, !hideRef.current);
+      showVcLayers(layers.current, vcViewRef.current);
       // Weather over the whole pane, in screen space above the map; it takes no pointer events.
       const weatherLayer = new Graphics();
       weatherLayer.eventMode = 'none';
@@ -2074,6 +2085,12 @@ export function BoardView({
     const L = layers.current;
     if (L) showUnitLayers(L, !hidePieces);
   }, [hidePieces]);
+  const vcViewRef = useRef(vcView);
+  vcViewRef.current = vcView;
+  useEffect(() => {
+    const L = layers.current;
+    if (L) showVcLayers(L, vcView);
+  }, [vcView]);
   // Any new props may have changed the picture (overlay, ink, highlights, a LOS check): render it.
   useEffect(() => wakeRef.current());
 

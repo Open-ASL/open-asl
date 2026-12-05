@@ -9,14 +9,18 @@ export interface TipBox {
   /** The card's edge nearest its handle, and whether the card runs to the left of that edge. */
   edge: number;
   left: boolean;
+  /** A vertical fallback when no horizontal placement fits. Otherwise keep the original top. */
+  top?: number;
+  /** No clear rectangle fits; the caller may reflow the text and try again. */
+  crowded?: boolean;
 }
 
 /**
  * Where a handle's hint card goes so that it covers no handle, its own included: the card is pushed away from its
  * handle, past every dot it would lie on, on the side asked for. If that runs it off the pane (`min`..`max`), the other
- * side is tried; if both do, the side asked for is kept.
+ * side is tried. If neither fits, search bounded positions above/below the dots as well.
  */
-export function clearTip(want: TipBox, other: number, width: number, top: number, bottom: number, dots: TipDot[], gap: number, min = -Infinity, max = Infinity): TipBox {
+export function clearTip(want: TipBox, other: number, width: number, top: number, bottom: number, dots: TipDot[], gap: number, min = -Infinity, max = Infinity, minY = -Infinity, maxY = Infinity): TipBox {
   const push = (edge: number, left: boolean): number => {
     for (let n = 0; n <= dots.length; n++) {
       const x0 = left ? edge - width : edge;
@@ -27,9 +31,30 @@ export function clearTip(want: TipBox, other: number, width: number, top: number
     }
     return edge;
   };
-  const fits = (edge: number, left: boolean) => (left ? edge - width >= min : edge + width <= max);
+  const fits = (edge: number, left: boolean) => top >= minY && bottom <= maxY && (left ? edge - width >= min : edge + width <= max);
   const a = push(want.edge, want.left);
   if (fits(a, want.left)) return { edge: a, left: want.left };
   const b = push(other, !want.left);
-  return fits(b, !want.left) ? { edge: b, left: !want.left } : { edge: a, left: want.left };
+  if (fits(b, !want.left)) return { edge: b, left: !want.left };
+
+  const height = bottom - top;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
+  const x = clamp(want.left ? want.edge - width : want.edge, min, max - width);
+  const y = clamp(top, minY, maxY - height);
+  // Every obstacle edge is a possible place to tuck the card. Include the pane's edges, so
+  // a crowded group near its centre can use the free space above or below instead of clipping.
+  const xs = [...new Set([x, min, max - width, ...dots.flatMap((d) => [d.x - d.r - gap - width, d.x + d.r + gap])])]
+    .filter((v) => Number.isFinite(v) && v >= min && v + width <= max);
+  const ys = [...new Set([y, minY, maxY - height, ...dots.flatMap((d) => [d.y - d.r - gap - height, d.y + d.r + gap])])]
+    .filter((v) => Number.isFinite(v) && v >= minY && v + height <= maxY);
+  let best: { x: number; y: number; distance: number } | undefined;
+  for (const px of xs) for (const py of ys) {
+    if (dots.some((d) => d.x + d.r + gap > px && d.x - d.r - gap < px + width && d.y + d.r + gap > py && d.y - d.r - gap < py + height)) continue;
+    const distance = (px - x) ** 2 + (py - y) ** 2;
+    if (!best || distance < best.distance) best = { x: px, y: py, distance };
+  }
+  // If the pane has no unobstructed rectangle large enough, keep the text in view. Hiding
+  // part of the explanation off-screen does not make an impossible layout usable.
+  const placed = best ?? { x, y };
+  return { edge: want.left ? placed.x + width : placed.x, left: want.left, top: placed.y, ...(!best ? { crowded: true } : {}) };
 }

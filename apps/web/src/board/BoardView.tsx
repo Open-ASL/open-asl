@@ -21,6 +21,7 @@ import { isUninspectedStandIn } from '../game/lastSeen';
 import { drawInk, drawStroke, type InkStroke } from './ink';
 import { ART_ATTEMPT_MS, loadArt } from './boardArt';
 import { drawLaneRibbon, laneChips, laneCounterMarker, laneGeometry, type LaneDrawing } from './fireLaneArt';
+import { clearTip, type TipDot } from './tipPlacement';
 import { mgFieldsOfFire } from '../game/mgRules';
 import { recordError } from '../diagnostics/errorLog';
 
@@ -1444,7 +1445,7 @@ export function BoardView({
   const textRes = () => (window.devicePixelRatio || 1) * Math.max(1, world.current?.scale.x ?? 1);
 
   /** The hint shown beside a hovered handle, styled like the stack peek: dark card, olive line, brass edge, condensed caps. */
-  function controlTip(text: string, x: number, y: number, left: boolean, k: number): Container {
+  function controlTip(text: string, x: number, y: number, left: boolean, k: number, avoid?: { dots: TipDot[]; leftX: number; rightX: number }): Container {
     const tip = new Text({ text: text.toUpperCase(), resolution: textRes(), style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '600', fontSize: 11 * k, letterSpacing: 0.8 * k, fill: UI.text, wordWrap: true, wordWrapWidth: 220 * k } });
     // A hint that would run off the edge of the pane goes on the other side of the handle instead.
     const w = world.current;
@@ -1454,6 +1455,13 @@ export function BoardView({
       const sx = w.x + x * w.scale.x;
       if (left && sx - span < 0) left = false;
       else if (!left && sx + span > pane) left = true;
+    }
+    if (avoid) {
+      // Among the Bypass corner dots the card keeps clear of every dot, the hovered one too: a card over a dot hides a choice.
+      const s = w?.scale.x ?? 1;
+      const box = clearTip({ edge: left ? avoid.leftX : avoid.rightX, left }, left ? avoid.rightX : avoid.leftX, tip.width + 14 * k, y - tip.height / 2 - 4 * k, y + tip.height / 2 + 4 * k, avoid.dots, 6 * k, w ? -w.x / s : -Infinity, w ? (pane - w.x) / s : Infinity);
+      left = box.left;
+      x = box.edge + (left ? 3 * k : -3 * k);
     }
     tip.anchor.set(left ? 1 : 0, 0.5);
     tip.position.set(x + (left ? -10 * k : 10 * k), y);
@@ -1511,6 +1519,15 @@ export function BoardView({
       if (turret.base && face) turret.base.texture = face;
     }
     const tips: Container[] = [];
+    // The Bypass corner dots, in the handles' own coordinates: a hint card is placed clear of all of them.
+    const dots: TipDot[] = [];
+    for (const c of controls) {
+      const h = c.corner !== undefined ? anyHex(c.hex) : undefined;
+      if (!h || c.corner === undefined) continue;
+      const mp = hexCenter(h, placements);
+      const off = cornerOffset(c.corner);
+      dots.push({ ...xf.current.toView(mp.x + off.x, mp.y + off.y), r: 14 / scale });
+    }
     for (const c of controls) {
       const h = anyHex(c.hex);
       if (!h) continue;
@@ -1545,7 +1562,7 @@ export function BoardView({
           const tb = new Graphics().roundRect(tag.x - tag.width / 2 - 4 * k, tag.y - tag.height / 2 - 1.5 * k, tag.width + 8 * k, tag.height + 3 * k, 3 * k).fill({ color: 0x46d16a, alpha: c.disabled ? 0.5 : 0.95 });
           L.controls.addChild(tb, tag);
         }
-        if (hot && c.hint) tips.push(controlTip(c.hint, p.x + r + 4 * k, p.y - 22 * k, p.x > o.x ? false : true, k));
+        if (hot && c.hint) tips.push(controlTip(c.hint, p.x + r + 4 * k, p.y - 22 * k, p.x > o.x ? false : true, k, { dots, leftX: p.x - r - 9 * k, rightX: p.x + r + 9 * k }));
         const reach = Math.max(r + 3 * k, 22 * k);
         controlHits.current.push({ c, hit: (vx, vy) => (vx - p.x) ** 2 + (vy - p.y) ** 2 <= reach ** 2, dist: (vx, vy) => Math.hypot(vx - p.x, vy - p.y) });
         continue;

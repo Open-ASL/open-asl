@@ -2323,3 +2323,245 @@ button.google:hover:not(:disabled) { filter: none; background: #f2f2f2; }
 .map-display-menu input { width: 18px; height: 18px; accent-color: var(--brass); flex-shrink: 0; }
 .map-display-menu > small { display: block; margin-top: 6px; color: var(--muted); }
 .map-display-menu > label:focus-within { outline: 2px solid var(--brass); outline-offset: -2px; border-radius: 3px; }
+
+/* ================================================================== phone top bar
+   Small screens: the top bar is made compact and scaled for real through --hud-k (a font and
+   padding factor) instead of transform/zoom. Hud.tsx measures the bar with a ResizeObserver and
+   writes --hud-h for the "your call" strip, so a visual transform would leave both that reading
+   and the hit boxes wrong. Every rule below sits inside a max-width query: above 900px nothing
+   applies, --hud-k stays unset, and the desktop bar renders exactly as before. */
+@media (max-width: 900px) {
+  /* The bar's type and spacing follow --hud-k; touch targets keep their own minimum (further down). */
+  .game, .board-pane { --hud-k: 0.86; }
+  /* A notched phone in landscape needs the status-bar inset above the bar. */
+  .hud { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+  /* The tool row wraps instead of running out past .board-pane's overflow: hidden, which clipped
+     its right-hand buttons out of reach. */
+  .hud .hud-tools { flex-wrap: wrap; min-width: 0; max-width: 100%; justify-content: flex-end; }
+  .hud .hud-bar .title-block { padding-right: calc(18px * var(--hud-k, 1)); }
+  .hud .scenario-code { font-size: calc(20px * var(--hud-k, 1)); }
+  .hud .turn-track { padding: 0 calc(18px * var(--hud-k, 1)); gap: calc(12px * var(--hud-k, 1)); }
+  .hud .turn-track .lbl { font-size: calc(11px * var(--hud-k, 1)); }
+  .hud .turn-track .pips { gap: calc(5px * var(--hud-k, 1)); }
+  .hud .turn-track .pip {
+    width: calc(22px * var(--hud-k, 1)); height: calc(22px * var(--hud-k, 1));
+    font-size: calc(12px * var(--hud-k, 1));
+  }
+  .hud .turn-track .pip.half::after { width: calc(9px * var(--hud-k, 1)); height: calc(9px * var(--hud-k, 1)); }
+  .hud .sides { flex-wrap: wrap; min-width: 0; gap: calc(10px * var(--hud-k, 1)); padding: 0 calc(18px * var(--hud-k, 1)); }
+  .hud .side-chip {
+    font-size: calc(13px * var(--hud-k, 1));
+    padding: calc(5px * var(--hud-k, 1)) calc(10px * var(--hud-k, 1)) calc(5px * var(--hud-k, 1)) calc(6px * var(--hud-k, 1));
+  }
+  .hud .side-chip .sw { width: calc(10px * var(--hud-k, 1)); height: calc(10px * var(--hud-k, 1)); }
+  .hud .ratings { font-size: calc(10px * var(--hud-k, 1)); }
+  .hud .ratings .v { font-size: calc(11px * var(--hud-k, 1)); }
+  .hud .phase-strip { padding: 0 calc(12px * var(--hud-k, 1)); gap: calc(4px * var(--hud-k, 1)); }
+  .hud .phase-strip .ph {
+    font-size: calc(12px * var(--hud-k, 1));
+    padding: calc(5px * var(--hud-k, 1)) calc(9px * var(--hud-k, 1));
+  }
+}
+
+@media (max-width: 560px) {
+  .game, .board-pane { --hud-k: 0.74; }
+  .hud { padding: calc(4px + env(safe-area-inset-top, 0px)) 8px 8px; }
+  /* Off the bar: the scenario's long name (the briefing has it), each side's role and player name,
+     and the ELR/SAN table (also in the briefing). The weather's ground tag goes too, but only the
+     ground condition: WeatherChip reuses .ground for Gusts and the EC, which have no other display
+     in play and stay. */
+  .hud .scenario-name,
+  .hud .side-chip .role,
+  .hud .side-chip .player,
+  .hud .ratings,
+  .hud .weather-chip .ground:not(.wind-word):not(.gusts):not(.ec) { display: none; }
+  .hud .hud-bar { gap: 4px 0; }
+  /* Compact sizes; max() keeps the named minimums where the .74 scale would drop below them. */
+  .hud .hud-bar .title-block { padding-right: calc(18px * var(--hud-k, 1)); }
+  .hud .scenario-code { font-size: max(15px, calc(20px * var(--hud-k, 1))); }
+  .hud .turn-track { padding: 0 8px; gap: 6px; }
+  .hud .turn-track .pips { gap: 3px; }
+  .hud .turn-track .pip {
+    width: max(18px, calc(22px * var(--hud-k, 1))); height: max(18px, calc(22px * var(--hud-k, 1)));
+    font-size: max(10px, calc(12px * var(--hud-k, 1)));
+  }
+  .hud .sides { gap: 6px; padding: 0 4px; }
+  .hud .side-chip { gap: 4px; font-size: max(11px, calc(13px * var(--hud-k, 1))); padding: 3px 6px; }
+  .hud .side-chip .sw { width: 8px; height: 8px; }
+  .hud .phase-strip { padding: 0 4px; gap: 3px; }
+  .hud .phase-strip .ph { padding: 3px 4px; font-size: max(10px, calc(12px * var(--hud-k, 1))); }
+  /* A long turn track or the full eight-phase strip can still outgrow one row: wrap their chips
+     rather than let the row run under .board-pane's overflow: hidden. */
+  .hud .turn-track,
+  .hud .phase-strip { min-width: 0; }
+  .hud .turn-track .pips { flex-wrap: wrap; }
+  .hud .phase-strip { flex-wrap: wrap; justify-content: flex-end; }
+  /* The tool row: wrapping (above) keeps every button inside the pane; the buttons keep a 32-36px
+     touch height while their labels and the control gutters shrink. */
+  .hud .hud-tools { gap: 3px; }
+  .hud .hud-tools > * { flex: none; }
+  .hud .hud-tools .map-ctl,
+  .hud .hud-tools .fx-ctl { padding-left: 0; gap: 3px; }
+  .hud .hud-tools .seg button { padding: 3px 5px; min-height: 32px; }
+  .hud .units-btn { padding: 4px 5px; min-height: 32px; }
+  .hud .gear-btn { min-width: 32px; min-height: 32px; }
+  .hud .log-btn { min-height: 36px; margin-left: 0; padding: 3px 8px 3px 6px; }
+  .hud .keys-btn { min-height: 36px; margin: 0; padding: 4px 8px; }
+  .hud .end-btn { min-height: 36px; margin-left: 6px; padding: 5px 10px; }
+  /* One column: the bar (not the end-phase button) takes the full width, so the side chips and the
+     phase strip stay on one row each instead of every group wrapping; the button keeps the right
+     edge just under the bar. */
+  .hud { grid-template-columns: minmax(0, 1fr); }
+  .hud .end-btn { justify-self: end; margin: 2px 0 0; }
+}
+
+/* ================================================================== close combat on phones
+   The Close Combat panel used to fill the board pane, which on a phone is only 55vh tall: the
+   pools stacked, the content scrolled out of reach and the foot buttons (Everyone in / Lock in
+   attacks) could not be tapped. Narrow screens now show it as a bottom drawer over the board: the
+   top of the board stays visible, the panel is capped at 55vh with a scrolling middle, and the
+   foot stays inside the drawer, so both buttons are always in reach. The unit pools fold down to
+   their header, so the middle has room even on a short phone. */
+@media (max-width: 900px) {
+  .cc-overlay {
+    position: fixed;
+    top: var(--hud-h, 60px);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    /* Above the online seat strip (z 60): nothing may cover the drawer's buttons. */
+    z-index: 70;
+    display: flex;
+    align-items: flex-end;
+    padding: 0;
+    backdrop-filter: none;
+    /* Lighter at the top so the board peeks out above the drawer. */
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.04), rgba(0, 0, 0, 0.35) 45%, rgba(0, 0, 0, 0.65));
+  }
+  .cc-panel {
+    width: 100%;
+    height: 55vh;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-radius: 14px 14px 0 0;
+    border-bottom: 0;
+    overflow: hidden;
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.65);
+  }
+  /* The little grab handle of a bottom sheet. */
+  .cc-panel::before {
+    content: '';
+    flex: none;
+    width: 42px;
+    height: 4px;
+    margin: 0 auto 2px;
+    border-radius: 2px;
+    background: var(--line-hi);
+  }
+  .cc-head,
+  .cc-ambush { flex: none; }
+  .cc-head { margin-bottom: 0; }
+  .cc-ambush { margin-bottom: 0; }
+  /* The two pools side by side, the draft/results under them; this middle scrolls. */
+  .cc-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: 'poolA poolB' 'arena arena';
+    gap: 8px;
+    align-content: start;
+  }
+  .cc-body > .cc-pool:first-child { grid-area: poolA; }
+  .cc-body > .cc-pool:last-child { grid-area: poolB; }
+  .cc-body > .cc-arena { grid-area: arena; }
+  .cc-pool { padding: 6px; }
+  .cc-pool .cc-stacks { flex-direction: row; flex-wrap: wrap; }
+  .cc-zone { min-height: 44px; }
+  .cc-mid { min-width: 0; }
+  /* The foot is a flex child of the drawer, not part of the scrolling middle. */
+  .cc-foot {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: stretch;
+    margin: 0;
+    padding: 8px 2px 0;
+    border-top: 1px solid var(--line);
+    background: rgba(12, 15, 12, 0.97);
+  }
+  .cc-foot button { flex: 1 1 0; min-height: 44px; font-size: 13px; }
+  .cc-foot .cc-error { flex: 1 0 100%; margin: 0 0 2px; }
+}
+
+/* Landscape phones have little height: the drawer takes the screen, so its middle has room. */
+@media (max-width: 900px) and (max-height: 520px) {
+  .cc-overlay { top: 0; padding: 6px; align-items: stretch; }
+  .cc-panel { height: 100%; border-radius: 8px; border-bottom: 1px solid var(--line-hi); }
+}
+
+@media (max-width: 560px) {
+  .cc-panel { height: 55vh; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); gap: 6px; }
+  .cc-head { gap: 8px; }
+  .cc-head .kicker { font-size: 10px; letter-spacing: 0.18em; }
+  .cc-head .cc-title { font-size: 20px; }
+  .cc-head .cc-wait { font-size: 10px; }
+  .cc-ambush { gap: 10px; padding: 6px 8px; }
+  .cc-ambush-side .die { width: 24px; height: 24px; }
+  .cc-ambush .cc-verdict { font-size: 14px; }
+  .cc-body { gap: 6px; }
+  /* Two pools share the width down here: keep each pool's header on one line by dropping the role
+     and the count, and shrinking the fold button. */
+  .cc-col-head { gap: 2px 4px; min-width: 0; }
+  .cc-col-head .ct { display: none; }
+  .cc-pool-count { display: none; }
+  .cc-pool { min-width: 0; }
+  .cc-pool-toggle { padding: 1px 4px; font-size: 8px; letter-spacing: 0.06em; }
+  .cc-unit img,
+  .cc-unit i { width: 40px; height: 40px; }
+  .cc-unit.small img,
+  .cc-unit.small i { width: 34px; height: 34px; }
+  .cc-unit small { font-size: 8px; }
+  .cc-col-head .cw { font-size: 15px; }
+  .cc-col-head .ct { font-size: 9px; letter-spacing: 0.12em; }
+  .cc-group { padding: 6px; gap: 6px; }
+  .cc-cards,
+  .cc-draft { gap: 6px; }
+  .cc-odds { font-size: 26px; }
+  .cc-fp,
+  .cc-math { font-size: 10px; }
+  .cc-hint { font-size: 10px; padding: 2px 4px; }
+  p.cc-hint { font-size: 12px; }
+  /* Two long bilingual labels do not fit side by side on a 360-390px phone. */
+  .cc-foot { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 0 0; }
+  .cc-foot button { width: 100%; font-size: 12px; }
+  .cc-foot .cc-error { margin: 0; }
+}
+
+/* Folding a unit pool down to its header (available on every screen size). */
+.cc-col-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.cc-col-head .ct { margin-left: 0; }
+.cc-pool-toggle {
+  margin-left: auto;
+  padding: 1px 6px;
+  min-height: 26px;
+  font: 600 9px var(--font-head);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line-hi);
+  border-radius: 3px;
+}
+.cc-pool-toggle:hover:not(:disabled) { color: var(--text); border-color: var(--brass); }
+.cc-pool-count { font: 600 10px var(--font-head); letter-spacing: 0.06em; }
+.cc-pool.folded { grid-template-rows: auto; }
+.cc-pool.folded .cc-stacks { display: none; }
+.cc-pool.folded .cc-empty { display: none; }

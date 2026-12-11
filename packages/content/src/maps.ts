@@ -1,4 +1,4 @@
-import { HexGridMap, SK4_TERRAIN, type BoardPlacement, type HexGridMapOptions, type HexsideTerrain, type HexTerrainSpec, type MapHex } from '@asl/rules';
+import { HexGridMap, SK4_TERRAIN, withoutBoard, type BoardPlacement, type HexGridMapOptions, type HexsideTerrain, type HexTerrainSpec, type MapHex } from '@asl/rules';
 import boards from './generated/boards.json';
 import { BUILDING_LEVELS } from './buildingLevels';
 import { LOS_3 } from './generated/los-3';
@@ -187,7 +187,7 @@ function cornerRoads(board: string): [string, string][] {
       for (const c of nbrs) {
         if (a >= c || !m.roadHexside(a, c) || (j.includes(a) && j.includes(c))) continue;
         const deadEnd = j.length === 1 && !j.includes(a) && !j.includes(c);
-        const pastEdge = EDGE_ROW.test(a.slice(1)) && EDGE_ROW.test(c.slice(1)) && j.length === 2 && (j.includes(a) || j.includes(c));
+        const pastEdge = EDGE_ROW.test(withoutBoard(a)) && EDGE_ROW.test(withoutBoard(c)) && j.length === 2 && (j.includes(a) || j.includes(c));
         if (!deadEnd && !pastEdge) continue;
         for (const x of [a, c]) if (!j.includes(x)) out.push([id, x]);
       }

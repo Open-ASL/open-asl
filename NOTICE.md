@@ -22,8 +22,8 @@ parts of this repository are derived from it and are redistributed under the sam
 | --- | --- | --- |
 | `apps/web/art/counters/` | Counter art, rendered to WebP | SVG and GIF counter images in the VASL 6.7.3 module (`dist/images/` in the VASL repository), rasterised with the module's own fonts |
 | `apps/web/art/markers/` | Marker art, rendered to WebP | The same |
-| `packages/content/src/generated/los-*.ts` | Per-pixel terrain rasters for line of sight, boards m, n, o and t–z | Each board's `LOSData` in `boards/bdFiles/` of the VASL repository, authors as recorded in each board's `BoardMetadata.xml` |
-| `packages/content/src/generated/boards.json` | Per-hex terrain, road hexsides, building groupings | Derived from the same `LOSData` |
+| `packages/content/src/generated/los-*.ts` | Per-pixel terrain rasters for line of sight, boards 3, m, n, o and t–z | Each board's `LOSData` in `boards/bdFiles/` of the VASL repository, authors as recorded in each board's `BoardMetadata.xml` |
+| `packages/content/src/generated/boards.json` | Per-hex terrain, road hexsides, wall, hedge and cliff hexsides, building groupings | Derived from the same `LOSData` |
 | `packages/content/src/generated/counters.json`, `assets.json` | Counter definitions and the art manifest | The module's `buildFile` and counter metadata |
 
 The conversion is done by `tools/vasl-import` in this repository, so the modified form can be
@@ -59,8 +59,8 @@ The VASL module's `Credits.txt`, reproduced as required:
 
 ## High-resolution board art
 
-`apps/web/art/boards/<letter>.webp` for boards m, n, o, t, u, v, w, x, y and z, and their variants and
-overlays in `apps/web/art/boards/<letter>/` (PTO, winter, out-of-season grain and orchards, scenario maps), are
+`apps/web/art/boards/<board>.webp` for boards 3, m, n, o, t, u, v, w, x, y and z, and their variants and
+overlays in `apps/web/art/boards/<board>/` (PTO, winter, out-of-season grain and orchards, scenario maps), are
 Neal Ulen's high-resolution redraws (https://asl-players.net), at twice the VASL board geometry, used with his
 permission. They may not be redistributed apart from Open ASL without his permission. Each redraw is a
 uniform stretch of the VASL board,

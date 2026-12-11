@@ -1644,6 +1644,12 @@
     "H2H": "markers/H2H.webp"
   },
   "boards": {
+    "3": {
+      "image": "boards/3.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
     "t": {
       "image": "boards/t.webp",
       "width": 1800,

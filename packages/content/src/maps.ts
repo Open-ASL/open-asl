@@ -1,6 +1,7 @@
-import { HexGridMap, SK4_TERRAIN, type BoardPlacement, type HexGridMapOptions, type HexTerrainSpec, type MapHex } from '@asl/rules';
+import { HexGridMap, SK4_TERRAIN, type BoardPlacement, type HexGridMapOptions, type HexsideTerrain, type HexTerrainSpec, type MapHex } from '@asl/rules';
 import boards from './generated/boards.json';
 import { BUILDING_LEVELS } from './buildingLevels';
+import { LOS_3 } from './generated/los-3';
 import { LOS_M } from './generated/los-m';
 import { LOS_N } from './generated/los-n';
 import { LOS_O } from './generated/los-o';
@@ -16,12 +17,14 @@ import { decodeRaster, NON_INHERENT, pixelTracers, type BoardRaster, type Raster
 interface BoardJson {
   hexes: Record<string, HexTerrainSpec>;
   roadHexsides: [string, string][];
+  /** Walls, hedges and cliffs along hexsides; only on a board that has any. */
+  hexsides?: [string, string, HexsideTerrain][];
 }
 
 const BOARDS = boards as unknown as Record<string, BoardJson>;
 /** The feature of a hex a path an SSR draws runs through (SK4 8.2.1). */
 const SSR_PATH = 'path:ssr';
-const RASTERS: Record<string, RasterSource> = { m: LOS_M, n: LOS_N, o: LOS_O, t: LOS_T, u: LOS_U, v: LOS_V, w: LOS_W, x: LOS_X, y: LOS_Y, z: LOS_Z };
+const RASTERS: Record<string, RasterSource> = { 3: LOS_3, m: LOS_M, n: LOS_N, o: LOS_O, t: LOS_T, u: LOS_U, v: LOS_V, w: LOS_W, x: LOS_X, y: LOS_Y, z: LOS_Z };
 const decoded = new Map<string, BoardRaster>();
 
 /**
@@ -247,11 +250,13 @@ export function buildMap(
 ): HexGridMap {
   const terrain: Record<string, HexTerrainSpec> = {};
   let roads: [string, string][] = [];
+  const hexsides: [string, string, HexsideTerrain][] = [];
   for (const p of placements) {
     const b = BOARDS[p.board];
     if (!b) throw new Error(`Unknown board ${p.board}`);
     Object.assign(terrain, b.hexes);
     roads.push(...b.roadHexsides, ...cornerRoads(p.board));
+    hexsides.push(...(b.hexsides ?? []));
     addBuildingLevels(terrain, p.board);
   }
   if (placements.length > 1) roads.push(...seamRoads(placements, terrain, roads));
@@ -373,6 +378,7 @@ export function buildMap(
     terrain,
     roadHexsides: openRoads,
     ...(paths.length ? { pathHexsides: paths } : {}),
+    ...(hexsides.length ? { hexsides } : {}),
     losEffect: (t) => SK4_TERRAIN[t]?.los ?? 'none',
     inherent: (t, h) => !!SK4_TERRAIN[t]?.inherent && !h?.features.includes(NON_INHERENT),
     height: (t) => SK4_TERRAIN[t]?.height,

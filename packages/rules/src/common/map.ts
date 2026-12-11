@@ -96,6 +96,9 @@ export interface HexTerrainSpec {
   bypassBlocked?: number[];
 }
 
+/** Terrain printed along a hexside, as a board's data names it. */
+export type HexsideTerrain = 'wall' | 'hedge' | 'cliff';
+
 export interface HexGridMapOptions {
   boards: BoardPlacement[];
   /** Terrain per hex name; unlisted hexes default to open ground. */
@@ -108,6 +111,8 @@ export interface HexGridMapOptions {
   roadHexsides?: [HexId, HexId][];
   /** Path hexsides (SK4 8.2: a PTO Terrain Woods-Road is a path; Infantry enter a jungle hex along one for 1 MF). */
   pathHexsides?: [HexId, HexId][];
+  /** Printed hexside terrain: the wall, hedge or cliff along the hexside between two adjacent hexes (ASLRB B9, B11). */
+  hexsides?: [HexId, HexId, HexsideTerrain][];
   /**
    * Scenario compass: which side of the assembled map (board-relative, row 1 = 'N', column A = 'W')
    * each scenario direction refers to. Identity when omitted. A board turned 90° counterclockwise so
@@ -170,6 +175,7 @@ export class HexGridMap implements GameMap {
   private byCube = new Map<string, MapHex>();
   private alias = new Map<HexId, HexId>();
   private roads = new Set<string>();
+  private sides = new Map<string, HexsideTerrain[]>();
   private paths = new Set<string>();
   /** Offboard virtual hexes by id, and their ids per board-relative side. */
   private off = new Map<HexId, MapHex & { sides: string[] }>();
@@ -219,6 +225,12 @@ export class HexGridMap implements GameMap {
     }
     for (const [a, b] of opts.roadHexsides ?? []) this.roads.add(this.pairKey(this.canon(a), this.canon(b)));
     for (const [a, b] of opts.pathHexsides ?? []) this.paths.add(this.pairKey(this.canon(a), this.canon(b)));
+    for (const [a, b, kind] of opts.hexsides ?? []) {
+      // Only between two hexes in play: a wall along the edge of a cut-down map has no hex beyond it.
+      if (!this.byId.has(this.canon(a)) || !this.byId.has(this.canon(b))) continue;
+      const k = this.pairKey(this.canon(a), this.canon(b));
+      this.sides.set(k, [...(this.sides.get(k) ?? []), kind]);
+    }
     this.buildOffboard();
     this.buildStaging();
   }
@@ -480,9 +492,9 @@ export class HexGridMap implements GameMap {
     return res;
   }
 
-  /** No hexside terrain on any board yet (walls, hedges: none on boards t–z). */
-  hexside(_a: HexId, _b: HexId): undefined {
-    return undefined;
+  /** The printed hexside terrain between two adjacent hexes (board 3's walls, hedges and cliff; none on boards m–o and t–z). */
+  hexside(a: HexId, b: HexId): { kind: HexsideTerrain }[] | undefined {
+    return this.sides.get(this.pairKey(this.canon(a), this.canon(b)))?.map((kind) => ({ kind }));
   }
 
   /** LOS between heights is memoized like `los()` (permanent terrain; the season is part of the key). */

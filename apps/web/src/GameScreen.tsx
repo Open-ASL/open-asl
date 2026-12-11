@@ -199,7 +199,7 @@ import { carryEntries, hardenCauseText, hardenEntries, hardenMark, hardenQuestio
 import { elrShown, integrityCell, regainAsk } from './game/integrity';
 import { choiceMarks, noQuarterBadges, prisonerEntries, surrenderClick, surrenderHover, surrenderView, type PrisonerEntry } from './game/prisoners';
 import { counterImage, markerImage } from './game/assets';
-import { hasLeftMap, streetBuildings } from '@asl/rules';
+import { hasLeftMap, streetBuildings, withoutBoard } from '@asl/rules';
 import { DirectorPicker, GunComposer } from './panels/GunComposer';
 import type { SmokeThrow } from '@asl/rules';
 import { DISRUPTED_NO_LOW_CRAWL, VOL_BREAK_DECISION, ammoShortage, isDisrupted } from '@asl/rules';
@@ -3101,7 +3101,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         drmRange: targetDrmRange(env, attack, drm.value),
         parts: [
           // Full ASL Snap Shot (ASLRB A8.15): say what it is aimed at and why its numbers differ.
-          ...(fireDecl.snap ? [t('screen.firePreview.snap', { hexside: fireDecl.snap.map((h) => h.replace(/^[a-z]+/, '')).join('-') })] : []),
+          ...(fireDecl.snap ? [t('screen.firePreview.snap', { hexside: fireDecl.snap.map((h) => withoutBoard(h)).join('-') })] : []),
           ...drm.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!),
           // A target's own DRM (-1 vs a FT possessor) is on its result alone: named per unit (SK1 4.2, ASLRB A22.4).
           ...targetOwnDrms(env, attack, drm.value),
@@ -3323,7 +3323,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     return { x: c.x + o.x, y: c.y + o.y };
   }
   /** "R3" for "uR3". */
-  const short = (h: HexId) => h.replace(/^[a-z]+/, '');
+  const short = (h: HexId) => withoutBoard(h);
   /** The hex across hexside `k` of `hex`. */
   const acrossSideOf = (hex: HexId, k: number) => sideHex(statics.map, hex, k) ?? '?';
 
@@ -3593,7 +3593,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           hint: step.confirm.enabled ? t('screen.search.confirmHint', { label: step.confirm.label }) : t('screen.search.leaveOutExactly', { count: data.leaveOut }),
           onClick: () => step.confirm.enabled && run({ type: 'search.hexes', leaveOut: step.confirm.leaveOut }),
         });
-        return { selectedHex: own, highlights, selectedPieces: new Set<PieceId>(), los: null, controls, badges: [{ hex: own, text: t('screen.search.ownAlways', { title: step.title, hex: own.replace(/^[a-z]+/, '') }) }] };
+        return { selectedHex: own, highlights, selectedPieces: new Set<PieceId>(), los: null, controls, badges: [{ hex: own, text: t('screen.search.ownAlways', { title: step.title, hex: withoutBoard(own) }) }] };
       }
       highlights.set(own, AMBER);
       return { selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, badges: [{ hex: own, text: t('screen.search.theirChoice', { side: sideNameOf(env, decision.owner), dr: data.dr, n: data.leaveOut }) }] };

@@ -17,6 +17,7 @@ import {
   pieceLabel,
   slipAwayIllegal,
   statics,
+  withoutBoard,
   type MoveState,
 } from '@asl/rules';
 import { t } from '../i18n';
@@ -59,7 +60,7 @@ export function shortName(env: QueryEnv, id: PieceId): string {
   return pieceLabel(env, p).replace(/^\S+ /, '').replace(/ leader$/, '');
 }
 const names = (env: QueryEnv, ids: PieceId[]) => ids.map((u) => shortName(env, u)).join(', ');
-const hexName = (h: string) => hexOfLoc(h).replace(/^[a-z]/, '');
+const hexName = (h: string) => withoutBoard(hexOfLoc(h));
 
 /**
  * The label of a step that is a Minimum Move for some of the stack (A4.134), or null. `units` are the units that take the

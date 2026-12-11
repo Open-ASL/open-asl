@@ -13,6 +13,7 @@ import { UNKNOWN_DEF_ID, type CounterDef, type GameMap, type ScenarioDef, type S
 import { isBroken, isGoodOrder, mmc, pieceOf, ppOf, setTags, smc, squadEquivalents } from './status';
 import { isRoadHex, terrainOf } from './terrain';
 import { hexNamer } from '../labels';
+import { withoutBoard } from '../common/map';
 import { isVisibleTo } from './known';
 
 declare module '@asl/engine' {
@@ -801,7 +802,7 @@ export function constraintViolation(env: QueryEnv, side: SideId, placements: Rec
             .find((a) => a.counts.some((c) => c.have < c.need));
           if (short) {
             const missing = short.counts.filter((c) => c.have < c.need).map((c) => `${c.need} ${c.label} (${c.have} now)`);
-            return `At least ${missing.join(', ')} must set up within ${c.range} hexes of ${short.anchor.replace(/^[a-z]+/, '')}`;
+            return `At least ${missing.join(', ')} must set up within ${c.range} hexes of ${withoutBoard(short.anchor)}`;
           }
           break;
         }
@@ -2222,7 +2223,7 @@ export interface ObjectiveArea {
   group: number;
 }
 
-const hexName = (id: HexId) => id.replace(/^[a-z]+/, '');
+const hexName = (id: HexId) => withoutBoard(id);
 
 /**
  * The map objectives of a scenario's victory conditions: each listed hex, expanded to

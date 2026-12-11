@@ -38,6 +38,12 @@ export function parseHexName(name: string): { board: string; col: string; row: n
   return { board: m[1]!, col: m[2]!, row: Number(m[3]) };
 }
 
+/**
+ * A hex or Location id without its board id (yN5 → N5, 24B3 → B3, uK4:1 → K4:1; an offboard hex beyond column A, y#-11 →
+ * #-11); any other text is returned as it is.
+ */
+export const withoutBoard = (id: string): string => id.replace(/^(?:[a-z]+|\d+)(?=[A-Z#])/, '');
+
 export interface BoardPlacement {
   board: string;
   /** Position in board units: x along the long axis (boards overlap by one column), y across. */

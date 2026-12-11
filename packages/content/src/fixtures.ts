@@ -3980,6 +3980,32 @@ DEV_FIXTURES.push(
   },
 );
 
+/**
+ * The board 3 test bed (T25) setup: the Americans in the village behind its walls and hedges (the 9-1's stack at the
+ * stairwell of the Multi-Story Building M2-N1-N2; the two 7-4-7s with a DC in Q4, inside its ring of hedges, and in O5),
+ * the Germans on the western hill, up to its level 2 crest. The 7-4-7s are numbered as the OB lists them: 1 the MMG's,
+ * 2 the HMG's, 3 the LMG's, 4 and 5 the DCs', 6 to 8 without a SW.
+ */
+function board3Setup(f: FixtureBuilder) {
+  const id = (side: SideId, k: string) => f.unit(side, k.split('#')[0]!, Number(k.split('#')[1] ?? 1));
+  const amAt: Record<string, string> = { 'am.L91': '3M2', 'am.747#1': '3M2', 'am.747#2': '3N2', 'am.747#3': '3N3', 'am.747#4': '3Q4', 'am.747#5': '3O5', 'am.747#6': '3P6', 'am.747#7': '3R3', 'am.L70': '3S3', 'am.747#8': '3S3' };
+  f.setup('am', Object.fromEntries(Object.entries(amAt).map(([k, hex]) => [id('am', k), hex])), {}, { noCz: 'all' });
+  const geAt: Record<string, string> = { 'ge.L92': '3H3', 'ge.838': '3H3', 'ge.548': '3H3', 'ge.467#1': '3H2', 'ge.467#2': '3G3', 'ge.467#3': '3H4', 'ge.L80': '3H5', 'ge.447#1': '3H5', 'ge.447#2': '3D3' };
+  f.setup('ge', Object.fromEntries(Object.entries(geAt).map(([k, hex]) => [id('ge', k), hex])));
+}
+
+DEV_FIXTURES.push({
+  id: 'board3-start',
+  scenarioId: 'asl-testbed-board3',
+  title: 'Board 3: the village behind its walls and hedges',
+  description:
+    'German Turn 1 Movement Phase on ASL board 3. The Americans hold the village: the 9-1 with a 7-4-7 and the MMG in M2, the stairwell hex of the Multi-Story Building M2-N1-N2 (levels 1 and 2), the HMG next door in N2, a 7-4-7 with the LMG in N3 inside the walls, a 7-4-7 with a DC in Q4 inside its ring of hedges and another in O5, the rest in the buildings east of them. The Germans are on the western hill, the HMG and MMG on its level 2 crest (H2, G3), a 4-4-7 on the cliff top in D3 and the 8-0 with a 4-4-7 in the H5 shellholes. The walls, hedges and shellholes play by their rules (B9, B2); no rule reads the cliff yet.',
+  build(f) {
+    board3Setup(f);
+    f.until('MPh', { turn: 1, attacker: 'ge' });
+  },
+});
+
 export function fixtureActions(engine: Engine, state: GameState, fixtureId: string): Action[] {
   const fx = DEV_FIXTURES.find((x) => x.id === fixtureId);
   if (!fx) throw new Error(`No dev fixture "${fixtureId}"`);

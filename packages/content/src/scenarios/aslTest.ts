@@ -1201,4 +1201,51 @@ export const ASL_TESTBED_VICTORY_SCENARIO: ScenarioDef = {
 };
 
 /** The scenarios that play under the Full ASL ruleset. */
-export const ASL_SCENARIOS: ScenarioDef[] = [ASL_TESTBED_SCENARIO, ASL_TESTBED_FIRE_SCENARIO, ASL_TESTBED_MINES_SCENARIO, ASL_TESTBED_PILLBOX_SCENARIO, ASL_TESTBED_VEHICLES_SCENARIO, ASL_TESTBED_DEPLOY_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_STACKING_SCENARIO, ASL_TESTBED_BRITISH_SCENARIO, ASL_TESTBED_MORALE_SCENARIO, ASL_TESTBED_CC_SCENARIO, ASL_TESTBED_PRISONERS_SCENARIO, ASL_TESTBED_HOB_SCENARIO, ASL_TESTBED_INTEGRITY_SCENARIO, ASL_TESTBED_CONCEALMENT_SCENARIO, ASL_TESTBED_SEARCH_SCENARIO, ASL_TESTBED_CONCEALMENT_VEHICLES_SCENARIO, ASL_TESTBED_FLAME_SCENARIO, ASL_TESTBED_DEMOLITION_SCENARIO, ASL_TESTBED_SMOKE_SCENARIO, ASL_TESTBED_RUSSIANS_SCENARIO, ASL_TESTBED_COMMONWEALTH_SCENARIO, ASL_TESTBED_LATE_WAR_SCENARIO, ASL_TESTBED_VICTORY_SCENARIO];
+/** The multi-hex stone buildings of board 3's village: the Multi-Story Building M2-N1-N2 and the Two Story Houses R3-S3 and R5-R6. */
+export const TESTBED_BOARD3_VC_BUILDINGS = multiHexBuildingsWhere('3', { rows: ['K', 'V'], terrain: 'building-stone' });
+
+/**
+ * The test bed on ASL board 3, the first board with printed hexside terrain: walls and hedges round the village, a
+ * cliff (C4-D3), shellholes, hills to level 2 and a Multi-Story Building (M2-N1-N2). No special rules (no fortifications,
+ * no HIP), so a game starts at once. Americans hold the village on/between hexrows K and V: a 9-1 and a 7-0 with eight
+ * 7-4-7 squads, three of them with the MMG, the HMG and the LMG and two with a DC each (to be thrown across a hedge). The
+ * Germans are the test bed's, and come off the western hill from hexrows A to H, so the attack crosses the walls and
+ * hedges. Walls, hedges and shellholes play by B9 and B2; the cliff (B11) is not built yet.
+ */
+export const ASL_TESTBED_BOARD3_SCENARIO: ScenarioDef = {
+  ...ASL_TESTBED_SCENARIO,
+  id: 'asl-testbed-board3',
+  number: 'T25',
+  title: 'T25 Full ASL Test Bed: Board 3',
+  place: 'Training ground, Normandy',
+  boards: [{ board: '3', position: '0,0' }],
+  sides: [
+    { side: 'am', name: 'American', nationality: 'am', elr: 1, san: 7, setupFirst: true },
+    { side: 'ge', name: 'German', nationality: 'ge', elr: 1, san: 7 },
+  ],
+  forces: [
+    {
+      id: 'am',
+      side: 'am',
+      units: [
+        { def: 'am.L91', count: 1 },
+        { def: 'am.L70', count: 1 },
+        { def: 'am.747', count: 1, withSw: ['am.MMG'] },
+        { def: 'am.747', count: 1, withSw: ['am.HMG'] },
+        { def: 'am.747', count: 1, withSw: ['am.LMG'] },
+        { def: 'am.747', count: 2, withSw: ['am.DC'] },
+        { def: 'am.747', count: 3 },
+      ],
+      setup: { kind: 'area', description: 'set up on/between hexrows K and V', hexes: hexesWhere('3', { rows: ['K', 'V'] }) },
+    },
+    ...ASL_TESTBED_SCENARIO.forces
+      .filter((f) => f.side === 'ge')
+      .map((f) => ({ ...f, setup: { kind: 'area' as const, description: 'set up on/between hexrows A and H', hexes: hexesWhere('3', { rows: ['A', 'H'] }) } })),
+  ],
+  victoryText: 'Test bed victory: the Germans win at game end if they Control at least two of the three multi-hex stone buildings on/between hexrows K and V (M2-N1-N2, R3-S3, R5-R6).',
+  victory: [{ kind: 'controlBuildings', side: 'ge', buildings: TESTBED_BOARD3_VC_BUILDINGS, atLeast: 2 }],
+  ssr: [],
+  notes: [...ASL_TESTBED_SCENARIO.notes!, 'Board 3: its walls and hedges play by ASLRB B9 (Wall Advantage, the wall and hedge TEM, one MF more to cross) and its shellholes by B2 (entered at one MF or at two). The cliff C4-D3 is on the map but no rule reads it yet.'],
+};
+
+export const ASL_SCENARIOS: ScenarioDef[] = [ASL_TESTBED_SCENARIO, ASL_TESTBED_FIRE_SCENARIO, ASL_TESTBED_MINES_SCENARIO, ASL_TESTBED_PILLBOX_SCENARIO, ASL_TESTBED_VEHICLES_SCENARIO, ASL_TESTBED_DEPLOY_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_STACKING_SCENARIO, ASL_TESTBED_BRITISH_SCENARIO, ASL_TESTBED_MORALE_SCENARIO, ASL_TESTBED_CC_SCENARIO, ASL_TESTBED_PRISONERS_SCENARIO, ASL_TESTBED_HOB_SCENARIO, ASL_TESTBED_INTEGRITY_SCENARIO, ASL_TESTBED_CONCEALMENT_SCENARIO, ASL_TESTBED_SEARCH_SCENARIO, ASL_TESTBED_CONCEALMENT_VEHICLES_SCENARIO, ASL_TESTBED_FLAME_SCENARIO, ASL_TESTBED_DEMOLITION_SCENARIO, ASL_TESTBED_SMOKE_SCENARIO, ASL_TESTBED_RUSSIANS_SCENARIO, ASL_TESTBED_COMMONWEALTH_SCENARIO, ASL_TESTBED_LATE_WAR_SCENARIO, ASL_TESTBED_VICTORY_SCENARIO, ASL_TESTBED_BOARD3_SCENARIO];

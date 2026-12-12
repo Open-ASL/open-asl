@@ -12,6 +12,7 @@ export * from './scenarios/commercial';
 export * from './scenarios/skFree';
 export * from './scenarios/lma';
 export * from './scenarios/jayExamples';
+export * from './scenarios/ootp';
 export * from './scenarios/aslTest';
 export * from './scenarios/areas';
 export * from './ssr';

@@ -96,7 +96,7 @@ export const OOTP_2: ScenarioDef = {
     { side: 'am', text: 'Americans add a 9-1 leader to their at start force', changes: [ { op: 'addUnits', force: 'amatstart', def: 'am.L91', count: 1 }]}
   ],
   designer: 'horsefield',
-  credit: 'Scenario concept thanks to Charles B. MacDonald.',
+  credit: 'Designer: horsefield. Scenario concept thanks to Charles B. MacDonald.',
   victoryText: 'The Germans win at game end if they control at least ten stone building hexes on board y on or between hexrows H and Q.',
   /** Where and when the action takes place, as the card's dateline gives them, e.g. "Vierville, France" and "7 June 1944". */
   place: 'Krewinkel, Belgium',

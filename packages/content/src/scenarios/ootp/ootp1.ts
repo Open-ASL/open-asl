@@ -38,7 +38,7 @@ export const OOTP_1: ScenarioDef = {
   number: 'OotP1',
   title: 'Goffigon Hold',
   designer: 'horsefield',
-  credit: 'Design: horsefield',
+  credit: 'Design: horsefield. Scenario concept thanks to Charles B. MacDonald.',
   place: 'Near the German Border, east of Rocherather Baracken, Belgium',
   date: '17 December 1944',
   history:

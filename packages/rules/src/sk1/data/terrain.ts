@@ -14,9 +14,10 @@ export const SK1_TERRAIN: Record<string, TerrainDef> = {
   plowed: { id: 'plowed', name: 'Plowed Field', mf: 1.5, tem: 0, los: 'none', openGround: true },
   /**
    * Scenario terrain (S35 SSR 1: "Orchards are shellholes, which have no effect on LOS, provide a +1 TEM for infantry units,
-   * and cost 2 MF to enter"; ASLRB B2). Not Open Ground (B2.4: entered at 2 MF). Vehicles pay the Open Ground rate.
+   * and cost 2 MF to enter"; ASLRB B2). Not Open Ground (B2.4: entered at 2 MF). The TEM is for Infantry only (B2.3 too):
+   * none on a To Hit DR against a vehicle, none for its crew. Vehicles pay the Open Ground rate.
    */
-  shellholes: { id: 'shellholes', name: 'Shellholes', mf: 2, tem: 1, los: 'none', openGround: false },
+  shellholes: { id: 'shellholes', name: 'Shellholes', mf: 2, tem: 1, infantryTem: true, los: 'none', openGround: false },
   'building-stone': {
     id: 'building-stone',
     name: 'Stone Building',

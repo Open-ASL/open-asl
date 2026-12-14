@@ -313,6 +313,8 @@ export interface TerrainDef {
   /** Infantry MF to enter. */
   mf: number;
   tem: number;
+  /** The TEM is for Infantry only (shellholes: S35 SSR 1 "for infantry units", ASLRB B2.3): a vehicle and its crew get none. */
+  infantryTem?: true;
   los: LosEffect;
   /** Counts as Open Ground for FFMO/Interdiction. */
   openGround: boolean;

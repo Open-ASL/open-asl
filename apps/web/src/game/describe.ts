@@ -2900,6 +2900,9 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       case 'asl.move.minimum':
         out.push({ seq: e.seq, kind: 'info', text: `  ${t('game.describe.moveMinimum', { units: (p['units'] as string[]).map(name).join(', '), count: (p['units'] as string[]).length, hex: hexLabel(String(p['to'])), cost: String(p['cost']) })}` });
         break;
+      case 'asl.shellholes.open':
+        out.push({ seq: e.seq, kind: 'info', text: `  ${(p['units'] as string[]).map(name).join(', ')} ${(p['units'] as string[]).length > 1 ? 'enter' : 'enters'} the shellhole hex ${hexLabel(String(p['hex']))} at the one-MF rate: not in the shellholes this MPh, no TEM and open to FFMO until pinned (ASLRB B2.4)` });
+        break;
       case 'asl.move.doubleTime':
         out.push({ seq: e.seq, kind: 'info', text: `  » ${t('game.describe.moveDoubleTime', { units: (p['units'] as string[]).map(name).join(', ') })}` });
         break;

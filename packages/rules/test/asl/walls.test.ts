@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { aslCoreModules, buildAttack, piecesModule, turnModule } from '../../src';
+import type { Action, Engine, GameState, RuleModule } from '@asl/engine';
+import { aslCoreModules, buildAttack, cornerBetween, fortCounters, piecesModule, statics, turnModule, type FortPlacement } from '../../src';
+import { entrenchedFirerBlocked } from '../../src/asl/roadblocks';
 import { firerLos } from '../../src/sk1/fire';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
-import { makeEngine, type PieceSpec } from '../fixtures';
+import { act, makeEngine, type PieceSpec } from '../fixtures';
 
 /*
  * Printed walls and hedges (ASLRB B9.1-B9.3), the rulebook's own examples. Boards 6 and 12 are not in the repository: each
@@ -64,5 +65,140 @@ describe('B9.2 EX: walls and hedges lying lengthwise along a LOS', () => {
     expect(los(without.engine, without.state, 'yZ9', 'yX6').clear).toBe(false);
     const moved = game(pieces, [...WALLS, ...HEDGES.filter((h) => !(h[0] === 'yY9' && h[1] === 'yZ8')), ['yY8', 'yY9', 'hedge']]);
     expect(los(moved.engine, moved.state, 'yZ9', 'yX6').clear).toBe(false);
+  });
+});
+
+/*
+ * The examples on board 3 itself (B9.31, B9.32, B9.321, B9.35). The hexes of the illustrations with the terrain, levels
+ * and wall and hedge hexsides of board 3's data (`content/test/board3.test.ts` checks the data).
+ */
+const BOARD3: Record<string, { terrain: string; elevation?: number; features?: string[] }> = {
+  '3T3': { terrain: 'building-wood' },
+  '3T4': { terrain: 'building-stone' },
+  '3V4': { terrain: 'open', elevation: 1 },
+  '3X1': { terrain: 'woods' },
+  '3X2': { terrain: 'shellholes' },
+  '3Y3': { terrain: 'shellholes' },
+  '3Z1': { terrain: 'building-wood' },
+  '3Z4': { terrain: 'grain' },
+};
+const SIDES3: Side[] = [
+  ['3T2', '3T3', 'wall'], ['3T3', '3U3', 'wall'], ['3T3', '3U4', 'wall'], ['3U4', '3V4', 'wall'], ['3U5', '3V4', 'wall'],
+  ['3U2', '3U3', 'hedge'], ['3Y2', '3Z1', 'hedge'], ['3Y2', '3Z2', 'hedge'], ['3Y3', '3Z2', 'hedge'], ['3Y3', '3Z3', 'hedge'], ['3Y4', '3Z3', 'hedge'], ['3Z3', '3Z4', 'hedge'], ['3W3', '3X2', 'hedge'],
+];
+const game3 = (pieces: PieceSpec[], startPhase: string, first = 'ge') => makeEngine({ board: '3', terrain: BOARD3 as never, hexsides: SIDES3, scenario: { ...GE_RU, firstSide: first }, modules: ASL, startPhase, pieces });
+/** The whole DRM of Prep Fire by `firers` at `target`'s Location, as that unit takes it. */
+const drmAt = (engine: Engine, state: GameState, firers: string[], target: string) => {
+  const env = engine.env(state);
+  const attack = buildAttack(env, { units: firers, sw: [], target: (state.pieces[target]!.loc as { hex: string }).hex }, 'prep', state.pieces[firers[0]!]!.side);
+  const a = env.explain('fire.drm', { attack }, 0);
+  const u = env.explain('fire.unitDrm', { attack, unit: target }, 0);
+  return { total: a.value + u.value, ids: [...a.trace, ...u.trace].filter((t) => !t.suppressedBy && t.before !== t.after).map((t) => t.id) };
+};
+const check = (engine: Engine, s: GameState, a: Record<string, unknown>) => {
+  const d = engine.currentDecision(s)!;
+  return engine.validate(s, { side: d.owner, decisionId: d.id, ...a } as never);
+};
+
+describe('B9.31, B9.32 EX: the 4-6-7 with Wall Advantage in 3T3', () => {
+  const german = (wa = true): PieceSpec => ({ id: 'g', def: 'ge.467', side: 'ge', hex: '3T3', ...(wa ? { tags: { wa: '3T3' } } : {}) });
+  it('the 4-4-7 in U3 across the wall: its fire at T3 takes the wall\'s +2 and not the building\'s +2 on top', () => {
+    const { engine, state } = game3([german(), { id: 'r', def: 'ru.447', side: 'ru', hex: '3U3' }], 'PFPh', 'ru');
+    expect(drmAt(engine, state, ['r'], 'g').total).toBe(2);
+  });
+  it('fire from T4, which does not cross the wall: with WA no TEM at all; without it the building\'s +2', () => {
+    const withWa = game3([german(), { id: 'r', def: 'ru.447', side: 'ru', hex: '3T4' }], 'PFPh', 'ru');
+    expect(drmAt(withWa.engine, withWa.state, ['r'], 'g').total).toBe(0);
+    const without = game3([german(false), { id: 'r', def: 'ru.447', side: 'ru', hex: '3T4' }], 'PFPh', 'ru');
+    expect(drmAt(without.engine, without.state, ['r'], 'g').total).toBe(2);
+  });
+  it('the 4-6-7 fires at the 4-4-7 in U3 across the wall it holds WA over: no wall TEM for the Russian', () => {
+    const { engine, state } = game3([german(), { id: 'r', def: 'ru.447', side: 'ru', hex: '3U3' }], 'PFPh', 'ge');
+    expect(drmAt(engine, state, ['g'], 'r').total).toBe(0);
+  });
+  it('a unit in V4 may not claim WA: it is a level above its wall hexsides (B9.35)', () => {
+    const { engine, state } = game3([{ id: 'g', def: 'ge.467', side: 'ge', hex: '3V4' }, { id: 'r', def: 'ru.447', side: 'ru', hex: '3Z1' }], 'MPh', 'ge');
+    expect(check(engine, state, { type: 'wa.claim', unit: 'g' })).toMatch(/No wall hexside of its hex at its level/);
+  });
+});
+
+describe('B9.321, B9.31 EX: the 4-6-7 with Wall Advantage in the shellholes of 3Y3', () => {
+  const german: PieceSpec = { id: 'g', def: 'ge.467', side: 'ge', hex: '3Y3', tags: { wa: '3Y3' } };
+  const russian: PieceSpec = { id: 'r', def: 'ru.447', side: 'ru', hex: '3Z2' };
+  it('the 4-4-7 in Z2 cannot claim WA over the hedge the 4-6-7 holds it over, and has no hedge TEM against it', () => {
+    const { engine, state } = game3([german, russian], 'MPh', 'ru');
+    expect(check(engine, state, { type: 'wa.claim', unit: 'r' })).toMatch(/B9\.321/);
+    expect(drmAt(engine, state, ['g'], 'r').total).toBe(0);
+  });
+  it('holding WA the 4-6-7 has the hedge\'s +1 against the 4-4-7 and not the shellholes\' +1 as well; against fire that crosses no hedge it has nothing', () => {
+    const { engine, state } = game3([german, russian, { id: 'r2', def: 'ru.447', side: 'ru', hex: '3X3' }], 'PFPh', 'ru');
+    expect(drmAt(engine, state, ['r'], 'g').total).toBe(1);
+    expect(drmAt(engine, state, ['r2'], 'g').total).toBe(0);
+  });
+  it('fired on by the 4-6-7 and a unit in X2 as one Fire Group, the 4-4-7 has the hedge TEM (A.5)', () => {
+    const { engine, state } = game3([german, russian, { id: 'g2', def: 'ge.467', side: 'ge', hex: '3X2' }], 'PFPh', 'ge');
+    expect(drmAt(engine, state, ['g'], 'r').total).toBe(0);
+    expect(drmAt(engine, state, ['g', 'g2'], 'r').total).toBe(1);
+  });
+});
+
+/** Test actions: a fortification counter placed outright, and a unit put beneath the entrenchment of its hex. */
+const testModule: RuleModule = {
+  id: 'test.walls',
+  install(r) {
+    r.action<Action & { fortSide: string; counters: FortPlacement[] }>({
+      type: 'test.fortPlace',
+      decisionKinds: ['phase'],
+      resolve(ctx, a) {
+        const n = fortCounters(ctx).length;
+        ctx.emit('asl.fort.placed', { side: a.fortSide, counters: a.counters.map((c, i) => ({ ...c, id: `${a.fortSide}.fort${n + i + 1}`, side: a.fortSide })) });
+      },
+    });
+    r.action<Action & { id: string; hex: string }>({
+      type: 'test.beneath',
+      decisionKinds: ['phase'],
+      resolve(ctx, a) {
+        ctx.emit('piece.moved', { id: a.id, loc: { kind: 'hex', hex: a.hex, pos: { ent: 'foxhole' } } });
+      },
+    });
+  },
+};
+
+describe('B9.2, B9.21 EX: the hedges of 3Z3 and the 4-4-7 in X1', () => {
+  const german: PieceSpec = { id: 'g', def: 'ge.467', side: 'ge', hex: '3Z3' };
+  const russian: PieceSpec = { id: 'r', def: 'ru.447', side: 'ru', hex: '3X1' };
+  const game = (startPhase = 'PFPh', first = 'ru') => makeEngine({ board: '3', terrain: BOARD3 as never, hexsides: SIDES3, scenario: { ...GE_RU, firstSide: first }, modules: [...ASL, testModule], startPhase, pieces: [german, russian] });
+  const hexsides = (engine: Engine, state: GameState) => engine.env(state).query('los.hexsides', {}, []);
+
+  it('a Snap Shot from X1 at a unit entering Z3: its hedges never block a LOS to any part of their own hex', () => {
+    const { engine, state } = game();
+    const env = engine.env(state);
+    expect(firerLos(env, '3X1', { target: '3Z3' }).clear).toBe(true);
+    expect(firerLos(env, '3X1', { target: '3Z3', snap: ['3Z3', '3Z4'] }).clear).toBe(true);
+  });
+
+  it('the corner Z3-Z4-AA4: seen from X1 as a point of Z3, blocked by the Y3-Z3 hedge as a point of Z4 (C.5)', () => {
+    const { engine, state } = game();
+    const map = statics(engine.env(state)).map;
+    const from = { hex: '3X1', height: 0 };
+    const opts = { hexsides: hexsides(engine, state) };
+    const inZ3 = map.losAt!(from, { hex: '3Z3', height: 0, vertex: cornerBetween(map, '3Z3', '3Z4', '3AA4')! }, opts);
+    expect(inZ3.clear).toBe(true);
+    const inZ4 = map.losAt!(from, { hex: '3Z4', height: 0, vertex: cornerBetween(map, '3Z4', '3Z3', '3AA4')! }, opts);
+    expect(inZ4).toMatchObject({ clear: false, obstacle: { terrain: 'hedge', hexside: ['3Y3', '3Z3'] } });
+  });
+
+  it('beneath a foxhole in Z3 the 4-6-7 and the 4-4-7 in X1 do not see each other; the 4-4-7 still sees the hex and its foxhole', () => {
+    let { engine, state } = game();
+    state = act(engine, state, { type: 'test.fortPlace', fortSide: 'ge', counters: [{ kind: 'foxhole', hex: '3Z3', hidden: false }] }).state;
+    state = act(engine, state, { type: 'test.beneath', id: 'g', hex: '3Z3' }).state;
+    const env = engine.env(state);
+    expect(entrenchedFirerBlocked(env, 'g', '3X1')).toMatch(/B9\.21/);
+    // The Russian fire at Z3 finds no target there: the unit beneath the foxhole is not seen.
+    expect(buildAttack(env, { units: ['r'], sw: [], target: '3Z3' }, 'prep', 'ru').targets).toEqual([]);
+    expect(firerLos(env, '3X1', { target: '3Z3' }).clear).toBe(true);
+    // On top of the ground they see each other.
+    const above = makeEngine({ board: '3', terrain: BOARD3 as never, hexsides: SIDES3, scenario: { ...GE_RU, firstSide: 'ru' }, modules: ASL, startPhase: 'PFPh', pieces: [german, russian] });
+    expect(buildAttack(above.engine.env(above.state), { units: ['r'], sw: [], target: '3Z3' }, 'prep', 'ru').targets).toEqual(['g']);
   });
 });

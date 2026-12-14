@@ -899,24 +899,48 @@ export function hexsideCrossing(map: Pick<GameMap, 'hex'>, from: LosEnd, to: Los
   return out;
 }
 
+/** The two vertices of a hexside obstacle, in map pixels. */
+function hexsideEnds(map: Pick<GameMap, 'hex'>, o: HexsideObstacle): [{ x: number; y: number }, { x: number; y: number }] {
+  const ha = map.hex(o.a)!;
+  return [losEndPoint(ha, { hex: o.a, height: 0, vertex: o.k }), losEndPoint(ha, { hex: o.a, height: 0, vertex: o.k + 1 })];
+}
+/** Whether point `z` is a corner of hex `id`. */
+const cornerOf = (map: Pick<GameMap, 'hex'>, id: HexId, z: { x: number; y: number }): boolean =>
+  !!map.hex(id) && [0, 1, 2, 3, 4, 5].some((v) => near(losEndPoint(map.hex(id)!, { hex: id, height: 0, vertex: v }), z));
+/** Whether a hexside obstacle touches hex `id`: one of its two vertices is a corner of that hex (its own hexsides included). */
+export function hexsideTouches(map: Pick<GameMap, 'hex'>, o: HexsideObstacle, id: HexId): boolean {
+  return hexsideEnds(map, o).some((z) => cornerOf(map, id, z));
+}
+
 /**
  * Whether a hexside obstacle blocks the thread (B9.2, A6.21, B29.2, B9.6): only a same-level LOS at its level, never through
- * a hexside of the viewing or target hex (nor an extension into the end's own hex, read as part of the same wall), and
- * along the hexside only when neither end hex touches it.
+ * a hexside of the viewing or target hex (nor an extension into the end's own hex, read as part of the same wall).
+ * Lying lengthwise along the thread it blocks when it touches neither end hex, or when it touches one and the corner at its
+ * far end has a wall or hedge on all three of its hexspines (B9.2); `all` is every hexside obstacle of the map, for that
+ * count. A thread that reaches a corner along such a wall or hedge is not blocked there by the others that end at the
+ * corner, short of all three (the B9.2 EX: the hedge of Y8-Z8 does not stop the LOS that came along Z8-Y9).
  */
-export function hexsideBlocks(map: Pick<GameMap, 'hex'>, hi: LosEnd, lo: LosEnd, o: HexsideObstacle, c: HexsideCrossing): boolean {
+export function hexsideBlocks(map: Pick<GameMap, 'hex'>, hi: LosEnd, lo: LosEnd, o: HexsideObstacle, c: HexsideCrossing, all: HexsideObstacle[] = [o]): boolean {
   if (hi.height !== lo.height || hi.height > o.level) return false;
   const ends = [hi.hex, lo.hex];
-  if (c.crossed && !ends.includes(o.a) && !ends.includes(o.b)) return true;
+  const [P, Q] = hexsideEnds(map, o);
+  const endCorner = (z: { x: number; y: number }) => ends.some((id) => cornerOf(map, id, z));
+  const wallsAt = (z: { x: number; y: number }) => all.filter((x) => map.hex(x.a) && hexsideEnds(map, x).some((w) => near(w, z))).length;
+  if (c.crossed && !ends.includes(o.a) && !ends.includes(o.b)) {
+    const A = losEndPoint(map.hex(hi.hex)!, hi);
+    const B = losEndPoint(map.hex(lo.hex)!, lo);
+    const h = segmentHit(A, B, P, Q);
+    const X = h ? { x: A.x + (B.x - A.x) * h.t, y: A.y + (B.y - A.y) * h.t } : null;
+    const V = X && near(X, P, 1.5) ? P : X && near(X, Q, 1.5) ? Q : null;
+    // Through the hexside itself, or through its corner without a wall or hedge leading the thread there.
+    const led = !!V && !endCorner(V) && all.some((s) => s.id !== o.id && map.hex(s.a) && hexsideEnds(map, s).some((w) => near(w, V)) && hexsideEnds(map, s).some(endCorner) && hexsideCrossing(map, hi, lo, s).along);
+    if (!led || wallsAt(V!) >= 3) return true;
+  }
   if (c.along) {
-    const ha = map.hex(o.a)!;
-    const P = losEndPoint(ha, { hex: o.a, height: 0, vertex: o.k });
-    const Q = losEndPoint(ha, { hex: o.a, height: 0, vertex: o.k + 1 });
-    const touches = (id: HexId) => [0, 1, 2, 3, 4, 5].some((v) => {
-      const z = losEndPoint(map.hex(id)!, { hex: id, height: 0, vertex: v });
-      return near(z, P) || near(z, Q);
-    });
-    if (!ends.some(touches)) return true;
+    const touchP = endCorner(P);
+    const touchQ = endCorner(Q);
+    if (!touchP && !touchQ) return true;
+    if ((!touchP && wallsAt(P) >= 3) || (!touchQ && wallsAt(Q) >= 3)) return true;
   }
   // The extension: never a LOS into or out of the centre dot of its own hex (B9.2 read for the extension).
   const centreEnd = (id: HexId) => (hi.hex === id && hi.vertex === undefined && hi.side === undefined) || (lo.hex === id && lo.vertex === undefined && lo.side === undefined);
@@ -931,7 +955,7 @@ function withHexsides(map: Pick<GameMap, 'hex'>, hi: LosEnd, lo: LosEnd, res: Lo
     const c = hexsideCrossing(map, hi, lo, o);
     if (!c.crossed && !c.along && c.vertexFrom === undefined && !c.extension) continue;
     crossings.push(c);
-    if (!block && hexsideBlocks(map, hi, lo, o, c)) block = { o };
+    if (!block && hexsideBlocks(map, hi, lo, o, c, obstacles)) block = { o };
   }
   if (!crossings.length) return res;
   if (!res.clear || !block) return { ...res, hexsides: crossings };

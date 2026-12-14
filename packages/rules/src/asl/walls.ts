@@ -1,0 +1,98 @@
+import type { HexId, QueryEnv, RuleModule } from '@asl/engine';
+import { defOf, isVehicleDef, statics } from '../common/pieces';
+import { sideToward } from '../common/hexCorners';
+import type { GameMap, HexsideObstacle } from '../common/statics';
+import { levelOf } from '../sk2/elevation';
+
+/*
+ * Printed walls and hedges (ASLRB B9.1-B9.42). Full ASL only: no Starter Kit board has one.
+ *
+ * A board's wall and hedge hexsides (`GameMap.hexside`) join the hexside obstacles every wall rule reads
+ * (`'los.hexsides'`, `HexsideObstacle`), beside the roadblocks, "a stone wall in all respects" (B29.3): the LOS (B9.2,
+ * B9.21), the TEM (B9.3, B9.31, B9.33, B9.34), Wall Advantage (B9.32-B9.324, `asl/wallAdvantage.ts`) and a vehicle's Hull
+ * Down status behind a wall (B9.36, `asl/hullDown.ts`) are those of `asl/roadblocks.ts`.
+ * - B9.1: the hexside with both its corners is the wall or hedge, whatever its drawing does at its ends. A printed wall or
+ *   hedge is never removed: it is no counter, so nothing that removes a roadblock reaches it.
+ * - B9.3: a wall's TEM is +2, a hedge's +1.
+ * - B9.35: between hexes at different Base Levels the wall or hedge stands on the lower one unless it is a Hillside one
+ *   (B9.6). Board 3 has four such hexsides (U4-V4, U5-V4, L5-M6, L6-M6), each with lower-level ground drawn between it
+ *   and the Crest Line, so none is a Hillside wall or hedge and every printed one is given the lower level.
+ * - B9.4: Infantry crossing one pay one MF more, after the cost of the hex entered and any doubling.
+ * Not here: a vehicle crossing a wall or hedge (B9.4 and the Terrain Chart: refused until its MP costs and Bog Check are
+ * built); gaps and roads through a wall or hedge (B9.1, B9.3, B9.4: none on board 3); a Hillside wall or hedge of a
+ * board (B9.6: none on board 3).
+ */
+
+type Printed = { a: HexId; b: HexId; k: number; kind: 'wall' | 'hedge' };
+const printedMemo = new WeakMap<GameMap, Printed[]>();
+
+/** The printed wall and hedge hexsides of the map, each once (from the hex with the lower id). */
+function printedHexsides(map: GameMap): Printed[] {
+  let out = printedMemo.get(map);
+  if (out) return out;
+  out = [];
+  for (const h of map.hexes()) {
+    for (const n of map.neighbors(h.id)) {
+      if (!(h.id < n)) continue;
+      const k = sideToward(map, h.id, n);
+      if (k === null) continue;
+      for (const s of map.hexside?.(h.id, n) ?? []) if (s.kind === 'wall' || s.kind === 'hedge') out.push({ a: h.id, b: n, k, kind: s.kind });
+    }
+  }
+  out.sort((x, y) => (`${x.a}|${x.b}` < `${y.a}|${y.b}` ? -1 : 1));
+  printedMemo.set(map, out);
+  return out;
+}
+
+/** The printed walls and hedges as hexside obstacles (B9.1, B9.3, B9.35). */
+export function printedWallObstacles(env: QueryEnv): HexsideObstacle[] {
+  return printedHexsides(statics(env).map).map((p) => ({
+    id: `${p.kind}:${p.a}|${p.b}`,
+    kind: p.kind,
+    a: p.a,
+    b: p.b,
+    k: p.k,
+    level: Math.min(levelOf(env, p.a), levelOf(env, p.b)),
+    hillside: false,
+    tem: p.kind === 'wall' ? 2 : 1,
+    extension: [],
+  }));
+}
+
+/** The printed wall or hedge on the hexside between two adjacent hexes, if any. */
+export function printedWallBetween(env: QueryEnv, from: HexId, to: HexId): 'wall' | 'hedge' | null {
+  const s = statics(env).map.hexside?.(from, to)?.find((x) => x.kind === 'wall' || x.kind === 'hedge');
+  return s ? (s.kind as 'wall' | 'hedge') : null;
+}
+
+export const aslWallsModule: RuleModule = {
+  id: 'asl.walls',
+  ref: 'ASLRB B9.1-B9.42',
+  summary: 'Printed walls and hedges: hexside obstacles with the LOS, TEM, Wall Advantage and Hull Down of a wall; Infantry pay one MF more to cross.',
+  requires: ['asl.roadblocks', 'sk1.movement'],
+  install(r) {
+    r.contribute({ id: 'asl.walls.los', query: 'los.hexsides', ref: 'ASLRB B9.1, B9.2', apply: (v, _c, env) => [...v, ...printedWallObstacles(env)] });
+    r.contribute({
+      id: 'asl.walls.cross',
+      query: 'move.cost',
+      ref: 'ASLRB B9.4',
+      label: ({ from, to }, env) => `+1 MF crossing a ${from ? (printedWallBetween(env, from, to) ?? 'wall') : 'wall'} (B9.4)`,
+      when: ({ unit, from, to }, env) => {
+        if (!from || from === to) return false;
+        const p = env.state.pieces[unit];
+        return !!p && !isVehicleDef(defOf(env, p)) && !!printedWallBetween(env, from, to);
+      },
+      apply: (v) => v + 1,
+    });
+    r.contribute({
+      id: 'asl.walls.vehicle',
+      query: 'vehicle.stepIllegal',
+      ref: 'ASLRB B9.4',
+      apply(v, { ms, to }, env) {
+        if (v || !ms.hex) return v;
+        const kind = printedWallBetween(env, ms.hex, to);
+        return kind ? `A vehicle crossing a ${kind} is not built yet (${ms.hex}–${to}; ASLRB B9.4)` : null;
+      },
+    });
+  },
+};

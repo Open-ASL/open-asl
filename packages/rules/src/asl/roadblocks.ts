@@ -2,7 +2,7 @@ import type { Ctx, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@
 import { byId, defOf, isVehicleDef, otherSide, personnelAt, statics } from '../common/pieces';
 import { acrossSide, cornerPoint, sideToward } from '../common/hexCorners';
 import { hexOfLoc, isGroundLoc, locOf, type LocId } from '../common/location';
-import { hexPixel, hexsideBlocks, hexsideCrossing } from '../common/map';
+import { hexPixel, hexsideBlocks, hexsideCrossing, hexsideTouches } from '../common/map';
 import type { HexsideCrossing, HexsideObstacle, LosEnd } from '../common/statics';
 import { FP, buildAttack, ffmoApplies, firerLos, iftColumn, type AttackResolvedFn, type FireAttackCtx, type FireDeclaration, type FireMode } from '../sk1/fire';
 import { MOVE_ENTER, moveInternals, type MoveEnterFn } from '../sk1/movement';
@@ -123,20 +123,25 @@ function wallTems(env: QueryEnv, attack: FireAttackCtx, unit: Piece): WallTem[] 
   if (!isGroundLoc(attack.target) || unit.loc.kind !== 'hex') return [];
   const hex = unit.loc.hex;
   const unseen = attack.losBlind ? new Set(roadblocks(env).filter((c) => !knownTo(c, attack.side)).map((c) => c.id)) : null;
-  const obs = env.query('los.hexsides', {}, []).filter((o) => (((o.a === hex || o.b === hex) && levelOf(env, hex) === o.level) || o.extension.some((e) => e.hex === hex)) && !unseen?.has(o.id));
+  const map = statics(env).map;
+  // The hexsides of its hex, the extensions into it, and (B9.3 "hexside or hexspine", B9.42) the walls and hedges that only
+  // touch its hex at a corner: those give their TEM when the fire runs exactly along them (the B9.2 EX: the hedge of
+  // Z8-Y9 for units in Y8 and Z9).
+  const touching = (o: HexsideObstacle) => o.a !== hex && o.b !== hex && levelOf(env, hex) === o.level && hexsideTouches(map, o, hex);
+  const obs = env.query('los.hexsides', {}, []).filter((o) => ((((o.a === hex || o.b === hex) && levelOf(env, hex) === o.level) || o.extension.some((e) => e.hex === hex) || touching(o)) && !unseen?.has(o.id)));
   if (!obs.length) return [];
   const base = heightOf(env, hex);
-  const map = statics(env).map;
   const out: WallTem[] = [];
   for (const o of obs) {
     const inWallHex = (o.a === hex || o.b === hex) && levelOf(env, hex) === o.level;
+    const lengthwise = touching(o);
     let best: WallTem | null = null;
     for (const part of attack.parts) {
       const from = firerPoint(env, part.firer);
       if (!from) continue;
       const los = firerLos(env, locOf(env.state, pieceOf(env, part.firer))!, { target: attack.target, ...(attack.snap ? { snap: attack.snap } : {}) });
       const c = los.hexsides?.find((x) => x.id === o.id) ?? hexsideCrossing(map, from, { hex, height: base }, o);
-      const wall = inWallHex && crossingApplies(c, hex, o);
+      const wall = (inWallHex && crossingApplies(c, hex, o)) || (lengthwise && c.along);
       // The extension's TEM applies only to Direct Fire (B29.3 EXC), to a unit in its hex fired on across it.
       const ext = !wall && !attack.ordnance?.indirect && !!c.extension?.includes(hex);
       if (!wall && !ext) continue;
@@ -162,7 +167,8 @@ export function vehicleWallTem(env: QueryEnv, vehicleId: PieceId, from: LocId, f
   const v = pieceOf(env, vehicleId);
   if (v.loc.kind !== 'hex') return null;
   const hex = v.loc.hex;
-  const obs = env.query('los.hexsides', {}, []).filter((o) => ((o.a === hex || o.b === hex) && levelOf(env, hex) === o.level) || o.extension.some((e) => e.hex === hex));
+  // "Hedges do not create HD status" (B9.36).
+  const obs = env.query('los.hexsides', {}, []).filter((o) => o.kind !== 'hedge' && (((o.a === hex || o.b === hex) && levelOf(env, hex) === o.level) || o.extension.some((e) => e.hex === hex)));
   if (!obs.length) return null;
   const map = statics(env).map;
   const base = heightOf(env, hex);
@@ -499,7 +505,8 @@ export const aslRoadblocksModule: RuleModule = {
       label: ({ attack, unit }, env) => {
         const w = wallTemDelta(env, attack, unit);
         if (!w.o) return w.wa ? 'claiming Wall Advantage: no in-hex TEM (B9.31)' : '';
-        return `${w.delta >= 0 ? '+' : ''}${w.delta} ${w.wa ? 'wall TEM with Wall Advantage' : 'wall TEM'} (roadblock ${sideName(env, w.o.a, w.o.b)}, +${w.tem} in place of the in-hex TEM)`;
+        const what = w.o.kind === 'hedge' ? 'hedge' : 'wall';
+        return `${w.delta >= 0 ? '+' : ''}${w.delta} ${w.wa ? `${what} TEM with Wall Advantage` : `${what} TEM`} (${w.o.kind} ${sideName(env, w.o.a, w.o.b)}, +${w.tem} in place of the in-hex TEM)`;
       },
       when: ({ attack, unit }, env) => wallTemDelta(env, attack, unit).delta !== 0 || (wallTemDelta(env, attack, unit).tem > 0 && !attack.ordnance && ffmoApplies(env, attack)),
       apply(v, { attack, unit }, env) {

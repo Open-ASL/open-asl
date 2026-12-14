@@ -2434,6 +2434,9 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       case 'asl.move.minimum':
         out.push({ seq: e.seq, kind: 'info', text: `  ${(p['units'] as string[]).map(name).join(', ')} ${(p['units'] as string[]).length > 1 ? 'make' : 'makes'} a Minimum Move into ${hexLabel(String(p['to']))} (${p['cost']} MF): pinned and CX once the First Fire at it is over (ASLRB A4.134)` });
         break;
+      case 'asl.shellholes.open':
+        out.push({ seq: e.seq, kind: 'info', text: `  ${(p['units'] as string[]).map(name).join(', ')} ${(p['units'] as string[]).length > 1 ? 'enter' : 'enters'} the shellhole hex ${hexLabel(String(p['hex']))} at the one-MF rate: not in the shellholes this MPh, no TEM and open to FFMO until pinned (ASLRB B2.4)` });
+        break;
       case 'asl.move.doubleTime':
         out.push({ seq: e.seq, kind: 'info', text: `  » ${(p['units'] as string[]).map(name).join(', ')}: Double Time (+1 MF): CX (ASLRB A4.5)` });
         break;

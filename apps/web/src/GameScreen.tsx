@@ -80,6 +80,8 @@ import {
   roadBonusEarned,
   assaultMoving,
   isOrchardRoad,
+  isShellholes,
+  shellholeRateChoice,
   isWoodsRoad,
   firstFireTargets,
   firstFireTargetsAt,
@@ -4516,6 +4518,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setWheel({ hex, at: e.screen, title: `Into ${hexLabel(hex)}`, items: [action(minNote, () => run({ type: 'move.step', to: hex }, true), { icon: '➜', hint: 'One hex as the whole MPh, at any cost; it counts the full cost as spent (ASLRB A4.134)' })] });
           return;
         }
+        // Full ASL: into a shellhole hex Infantry choose the rate, in the shellholes or not (ASLRB B2.4).
+        if (askShellholes(hex, e.screen)) return;
         // Along the road into a Woods-Road hex: the road or its woods (SK1 1.1.1).
         if (askRoadOrWoods(woodsRoadEntry(hex), hex, e.screen)) return;
         // Full ASL: straight beneath the foxhole or trench of the hex (Assault Movement, B27.4; connecting trenches, B27.54).
@@ -4533,6 +4537,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         return;
       }
       if (legal.some((a) => a.type === 'move.manhandle' && a['to'] === hex)) {
+        // Full ASL: a Gun pushed into a shellhole hex goes in at the shellholes' rate or at one MF (ASLRB B2.4).
+        if (askShellholePush(hex, e.screen)) return;
         run({ type: 'move.manhandle', to: hex }, true);
         return;
       }
@@ -4851,6 +4857,60 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (hidden) names.push(hidden === 1 ? 'a concealed unit' : `${hidden} concealed units`);
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]!;
     return `Enemy ${list} ${ids.length === 1 ? 'is' : 'are'}`;
+  };
+  /**
+   * A moving stack clicking a shellhole hex in full ASL (ASLRB B2.4): Infantry choose the rate. At the shellholes' own
+   * rate they are in them (+1 TEM, no FFMO); at one MF, or along a road at the road rate, they are not for the rest of
+   * the MPh. Along a road the plain step is the road's and the `woods` form takes the shellholes; elsewhere the plain
+   * step takes them and `declared: 1` is the one-MF rate. A rate the stack cannot take is shown with the reason.
+   */
+  const askShellholes = (hex: HexId, at: { x: number; y: number } | undefined) => {
+    if (!at || !ms?.hex || ms.vehicle || !fullAslRules || !isShellholes(env, hex)) return false;
+    const road = !shellholeRateChoice(env, ms, hex);
+    const inHoles = { type: 'move.step', to: hex, ...(road ? { woods: true } : {}) };
+    const open = { type: 'move.step', to: hex, ...(road ? {} : { declared: 1 }) };
+    const whyIn = plain(session.check(inHoles));
+    const whyOpen = plain(session.check(open));
+    if (whyIn && whyOpen) return false;
+    const cost = (a: { woods?: boolean; declared?: number }) => env.query('move.stepCost', { ms, to: hex, ...(a.woods ? { woods: true } : {}), ...(a.declared !== undefined ? { declared: a.declared } : {}) }, 0);
+    const items: WheelItem[] = [
+      action(`Into the shellholes (${cost(inHoles)} MF)`, () => run(inHoles, true), {
+        icon: '⌂',
+        ...(whyIn ? { disabled: true, hint: whyIn } : { hint: `+1 Shellholes TEM against Defensive First Fire and no FFMO${road ? '; gives up the road bonus' : ''} (ASLRB B2.3, B2.4)` }),
+      }),
+      action(road ? `Along the road (${cost(open)} MF)` : `Enter at one MF (${cost(open)} MF)`, () => run(open, true), {
+        icon: road ? '═' : '➜',
+        ...(whyOpen ? { disabled: true, hint: whyOpen } : { hint: `Not in the shellholes for the rest of this MPh: no TEM and -1 FFMO, until pinned${road ? '; keeps the road bonus' : ''} (ASLRB B2.4)` }),
+      }),
+    ];
+    setPeek(null);
+    setSelectedHex(hex);
+    setWheel({ hex, at, title: `Into ${hexLabel(hex)}`, items });
+    return true;
+  };
+  /** A stack pushing a Gun clicking a shellhole hex in full ASL (ASLRB B2.4, B2.3): the same choice of rate, at twice the MF. */
+  const askShellholePush = (hex: HexId, at: { x: number; y: number } | undefined) => {
+    if (!at || !ms?.hex || !ms.manhandle || !fullAslRules || !isShellholes(env, hex)) return false;
+    const inHoles = { type: 'move.manhandle', to: hex };
+    const open = { type: 'move.manhandle', to: hex, declared: 1 };
+    const whyIn = plain(session.check(inHoles));
+    const whyOpen = plain(session.check(open));
+    if (whyIn && whyOpen) return false;
+    const cost = (declared?: number) => Math.max(...ms.units.map((u) => env.query('move.cost', { unit: u, from: ms.hex!, to: hex, viaRoad: false, ...(declared !== undefined ? { declared } : {}) }, 1))) * 2;
+    const items: WheelItem[] = [
+      action(`Push into the shellholes (${cost()} MF)`, () => run(inHoles, true), {
+        icon: '⌂',
+        ...(whyIn ? { disabled: true, hint: whyIn } : { hint: 'No FFMO; +1 on the Manhandling DR; no Shellholes TEM while Manhandling (ASLRB B2.3, B2.4)' }),
+      }),
+      action(`Push in at one MF (${cost(1)} MF)`, () => run(open, true), {
+        icon: '➜',
+        ...(whyOpen ? { disabled: true, hint: whyOpen } : { hint: 'Not in the shellholes for the rest of this MPh: -1 FFMO until pinned; no +1 on the Manhandling DR (ASLRB B2.4)' }),
+      }),
+    ];
+    setPeek(null);
+    setSelectedHex(hex);
+    setWheel({ hex, at, title: `Into ${hexLabel(hex)}`, items });
+    return true;
   };
   /** A moving stack clicking a foxhole or trench hex it may also enter beneath (ASLRB B27.4, B27.54): the plain step or the combined one. */
   const askBeneath = (hex: HexId, at: { x: number; y: number } | undefined) => {

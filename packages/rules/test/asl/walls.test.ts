@@ -202,3 +202,46 @@ describe('B9.2, B9.21 EX: the hedges of 3Z3 and the 4-4-7 in X1', () => {
     expect(buildAttack(above.engine.env(above.state), { units: ['r'], sw: [], target: '3Z3' }, 'prep', 'ru').targets).toEqual(['g']);
   });
 });
+
+describe('B9.33 EX: a firer\'s elevation advantage reduces the hedge TEM', () => {
+  // Board 12's O7 (a building with levels 1 and 2), O8, P7 and P8, as read from the illustration: the hedge zigzags between
+  // the 7s and the 8s, on O7-O8, O8-P7 and P7-P8; every hex at one Base Level.
+  const TALL = { yO7: { terrain: 'building-stone', buildingId: 'O7', building: { upper: 2, stairwell: 'inherent' }, obstacleHeight: 2.5 } };
+  const HEDGE: Side[] = [['yO7', 'yO8', 'hedge'], ['yO8', 'yP7', 'hedge'], ['yP7', 'yP8', 'hedge']];
+  const game = (level: number, extra: PieceSpec[] = []) =>
+    makeEngine({ board: 'y', terrain: TALL as never, hexsides: HEDGE, scenario: GE_RU, modules: [...ASL, testModule], startPhase: 'PFPh', pieces: [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yO7', level }, { id: 'r', def: 'ru.447', side: 'ru', hex: 'yO8' }, { id: 'r2', def: 'ru.447', side: 'ru', hex: 'yP8' }, ...extra] });
+
+  it('from level 2 of O7 into O8 the hedge is ignored: height 2 exceeds the range of 1', () => {
+    const { engine, state } = game(2);
+    expect(wallTem(engine, state, 'g', 'r')).toMatchObject({ drm: 0 });
+  });
+  it('from level 2 at P8 the +1 stands: height 2 does not exceed the range of 2', () => {
+    const { engine, state } = game(2);
+    expect(wallTem(engine, state, 'g', 'r2')).toMatchObject({ drm: 1 });
+  });
+  it('from level 1 into O8 the +1 stands: an advantage of 1 does not exceed the range of 1', () => {
+    const { engine, state } = game(1);
+    expect(wallTem(engine, state, 'g', 'r')).toMatchObject({ drm: 1 });
+  });
+  it('a unit beneath a foxhole in P7 has its TEM reduced to +1 against the 4-6-7 on level 2', () => {
+    let { engine, state } = game(2, [{ id: 'r3', def: 'ru.447', side: 'ru', hex: 'yP7' }]);
+    state = act(engine, state, { type: 'test.fortPlace', fortSide: 'ru', counters: [{ kind: 'foxhole', hex: 'yP7', hidden: false }] }).state;
+    state = act(engine, state, { type: 'test.beneath', id: 'r3', hex: 'yP7' }).state;
+    expect(drmAt(engine, state, ['g'], 'r3').total).toBe(1);
+  });
+});
+
+describe('B9.4 EX: the hexside\'s one MF is added to the cost of the hex, never doubled', () => {
+  it('up across a Crest Line and a hedge into Open Ground costs three MF: 1 + (2 x 1)', () => {
+    // Board 55's H7 and I8 as read from the example: I8 Open Ground one level above H7, a hedge between them.
+    const { engine, state } = makeEngine({ board: 'y', terrain: { yI8: { terrain: 'open', elevation: 1 } } as never, hexsides: [['yH7', 'yI8', 'hedge']], scenario: GE_RU, modules: ASL, startPhase: 'MPh', pieces: [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yH7' }, { id: 'r', def: 'ru.447', side: 'ru', hex: 'yA1' }] });
+    const env = engine.env(state);
+    expect(env.query('move.cost', { unit: 'g', from: 'yH7', to: 'yI8', viaRoad: false }, 1)).toBe(3);
+    // Without the hedge it is the doubled cost of the hex alone.
+    const bare = makeEngine({ board: 'y', terrain: { yI8: { terrain: 'open', elevation: 1 } } as never, scenario: GE_RU, modules: ASL, startPhase: 'MPh', pieces: [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yH7' }, { id: 'r', def: 'ru.447', side: 'ru', hex: 'yA1' }] });
+    expect(bare.engine.env(bare.state).query('move.cost', { unit: 'g', from: 'yH7', to: 'yI8', viaRoad: false }, 1)).toBe(2);
+    // The step itself: three of the squad's four MF.
+    const s = act(engine, act(engine, state, { type: 'move.start', units: ['g'] }).state, { type: 'move.step', to: 'yI8' }).state;
+    expect(s.pieces['g']!.loc).toMatchObject({ hex: 'yI8' });
+  });
+});

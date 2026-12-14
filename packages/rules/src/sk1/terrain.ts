@@ -119,6 +119,15 @@ export const terrainOf = (env: QueryEnv, loc: HexId | LocId): TerrainDef => {
   return t;
 };
 
+/**
+ * The hex's TEM for a target that is not Infantry (a vehicle, its crew): without a TEM that is for Infantry only
+ * (`TerrainDef.infantryTem`: shellholes, S35 SSR 1, ASLRB B2.3).
+ */
+export const nonInfantryTem = (env: QueryEnv, loc: HexId | LocId): number => {
+  const t = terrainOf(env, loc);
+  return env.query('hex.tem', { hex: loc }, 0) - (t.infantryTem ? t.tem : 0);
+};
+
 export const hasFeature = (env: QueryEnv, hex: HexId, f: string) =>
   statics(env).map.hex(hex)?.features.some((x) => x === f || x.startsWith(`${f}:`)) ?? false;
 

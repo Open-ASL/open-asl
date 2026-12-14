@@ -60,7 +60,7 @@ import {
   vehicleIfe,
   actionIllegal,
 } from '../sk1/status';
-import { isWoodsRoad, smoke58Counters, smoke58Markers, splitHindrance, targetHexHindrance, terrainOf, type TargetHindrance } from '../sk1/terrain';
+import { isWoodsRoad, nonInfantryTem, smoke58Counters, smoke58Markers, splitHindrance, targetHexHindrance, terrainOf, type TargetHindrance } from '../sk1/terrain';
 import { AMMO_NAME, AMMO_OUT, ammoColumn, ammoKinds, ammoOut, ammoStatus, defaultAmmo, isSmokeAmmo, leavesResidual, specialAmmoOf } from './ammo';
 import { caChangeDrm, inCoveredArc, mountLabel, nearestSpine, spineChange } from './arc';
 import { emplacementThDrm, revealGun } from './guns';
@@ -371,6 +371,8 @@ export function enemyVehicleAt(env: QueryEnv, hex: HexId, side: SideId, moving?:
  * Vehicle Target Type, a vehicle in Motion included. On the Area Target Type it modifies the IFT DR instead.
  */
 export const temOnToHit = (sc: ShotCtx) => sc.shot.targetType === 'ITT' || sc.shot.targetType === 'VTT';
+/** The target hex's TEM on a To Hit DR (case 17): on the Vehicle Target Type without a TEM that is for Infantry only (shellholes: S35 SSR 1, ASLRB B2.3). */
+const thTem = (sc: ShotCtx, env: QueryEnv) => (sc.shot.targetType === 'VTT' ? nonInfantryTem(env, sc.target) : env.query('hex.tem', { hex: sc.target }, 0));
 
 /**
  * Who a Woods-Road hex's TEM is judged for: the moving Infantry unit that entered it along the road, or, on the Vehicle
@@ -1424,7 +1426,7 @@ export const ordnanceModule: RuleModule = {
     th('apcr-range', 'case 11', (sc) => `+1 ${AMMO_NAME[sc.ammo]} at 13 hexes or more`, (sc) => (sc.ammo === 'APCR' || sc.ammo === 'APDS') && sc.range >= 13, () => 1);
     th('intensive', 'case 9', '+2 Intensive Fire', (sc) => !!sc.shot.intensive, () => 2);
     th('backblast', 'SK4 4.4.3', '+2 firing from a building (no Backblast)', (sc, env) => !sc.shot.backblast && shotBackblast(env, sc) === 'choice', () => 2);
-    th('tem', 'case 17', (sc, env) => `+${env.query('hex.tem', { hex: sc.target }, 0)} TEM (${terrainOf(env, sc.target).name})`, (sc, env) => temOnToHit(sc) && env.query('hex.tem', { hex: sc.target }, 0) !== 0 && !onWoodsRoad(env, woodsRoadMover(env, sc), [sc.loc ?? sc.hex], sc.target, !!sc.losBlind), (sc, env) => env.query('hex.tem', { hex: sc.target }, 0));
+    th('tem', 'case 17', (sc, env) => `+${thTem(sc, env)} TEM (${terrainOf(env, sc.target).name})`, (sc, env) => temOnToHit(sc) && thTem(sc, env) !== 0 && !onWoodsRoad(env, woodsRoadMover(env, sc), [sc.loc ?? sc.hex], sc.target, !!sc.losBlind), (sc, env) => thTem(sc, env));
     th('emplacement', 'SK4 6.3', (sc, env) => `+${emplacementThDrm(env, sc.target, sc.side)} Emplacement TEM`, (sc, env) => sc.shot.targetType === 'ITT' && emplacementThDrm(env, sc.target, sc.side) > 0, (sc, env) => emplacementThDrm(env, sc.target, sc.side), thSecret('emplacement'));
     // Case 18 in two parts: the Hindrance outside the target hex lowers Residual FP (`OUTSIDE_TH`); the target hex's own
     // Smoke does not (SK1 3.3.1, ASLRB A8.26).

@@ -21,11 +21,13 @@ import { T2, coveredArc, isHidden, ACQ_CLEAR } from './status';
 declare module '@asl/engine' {
   interface QueryCatalog {
     /** Manhandling DRM for pushing a Gun from `from` into `to` with `units` (SK4 6.5, chart). */
-    'manhandle.drm': { ctx: { gun: PieceId; units: PieceId[]; from: HexId; to: HexId; cost: number }; value: number };
+    'manhandle.drm': { ctx: { gun: PieceId; units: PieceId[]; from: HexId; to: HexId; cost: number; declared?: number }; value: number };
+    /** Full ASL: the MF rates, other than the terrain's own, that a stack pushing a Gun may declare for hex `to` (a shellhole hex at one MF, ASLRB B2.4). None in the Starter Kit. */
+    'manhandle.rates': { ctx: { ms: MoveState; to: HexId }; value: number[] };
   }
 }
 
-export type ManhandleAction = Action & { type: 'move.manhandle'; to: HexId; ca?: number };
+export type ManhandleAction = Action & { type: 'move.manhandle'; to: HexId; ca?: number; /** Full ASL: the MF rate declared for the hex (`manhandle.rates`). */ declared?: number };
 
 /** Why a stack cannot start manhandling `gunId` (null when it may). */
 export function manhandleStartIllegal(env: QueryEnv, units: PieceId[], gunId: PieceId, assault: boolean): string | null {
@@ -113,14 +115,16 @@ export const manhandleModule: RuleModule = {
         if (!ms || !ms.manhandle || !ms.hex || env.state.phase !== 'MPh') return [];
         return statics(env)
           .map.neighbors(ms.hex)
-          .filter((to) => !pushIllegal(env, ms, to))
-          .map((to) => ({ type: 'move.manhandle', to }));
+          .flatMap((to) => [
+            ...(pushIllegal(env, ms, to) ? [] : [{ type: 'move.manhandle', to }]),
+            ...env.query('manhandle.rates', { ms, to }, []).filter((declared) => !pushIllegal(env, ms, to, declared)).map((declared) => ({ type: 'move.manhandle', to, declared })),
+          ]);
       },
       validate(env, a) {
         const ms = moveState(env);
         if (!ms || !ms.manhandle) return 'No Gun is being manhandled';
         if (a.ca !== undefined && (!Number.isInteger(a.ca) || a.ca < 0 || a.ca >= SPINES)) return 'Covered Arc is a hexspine 0-5';
-        return pushIllegal(env, ms, a.to);
+        return pushIllegal(env, ms, a.to, a.declared);
       },
       resolve(ctx, a) {
         const ms = moveState(ctx)!;
@@ -128,8 +132,9 @@ export const manhandleModule: RuleModule = {
         const g = pieceOf(ctx, gunId);
         const def = gun(ctx, g)!;
         const from = ms.hex!;
-        const cost = pushCost(ctx, ms, a.to);
-        const drmRes = ctx.explain('manhandle.drm', { gun: gunId, units: ms.units, from, to: a.to, cost }, 0);
+        const cost = pushCost(ctx, ms, a.to, a.declared);
+        const rate = a.declared !== undefined ? { declared: a.declared } : {};
+        const drmRes = ctx.explain('manhandle.drm', { gun: gunId, units: ms.units, from, to: a.to, cost, ...rate }, 0);
         const roll = ctx.roll(`Manhandle ${gunId} into ${a.to}`);
         const final = roll.total + drmRes.value;
         const outcome: 'moved' | 'stopped' | 'failed' = final < def.m ? 'moved' : final === def.m ? 'stopped' : 'failed';
@@ -147,7 +152,7 @@ export const manhandleModule: RuleModule = {
         if (outcome === 'failed') {
           // Nobody moves this turn: the MF are spent where they stand and the stack is done. It is halted, so its move
           // ends once the defender has had its First Fire chance at that expenditure (SK1 3.3.1), not before.
-          moveInternals.spendInPlace(ctx, ms, cost, { manhandle: { gun: gunId, mustStop: true }, halted: true });
+          moveInternals.spendInPlace(ctx, ms, cost, { manhandle: { gun: gunId, mustStop: true, ...(ms.manhandle!.declared !== undefined ? { declared: ms.manhandle!.declared } : {}) }, halted: true });
           moveInternals.afterMfExpenditure(ctx);
           return;
         }
@@ -167,7 +172,7 @@ export const manhandleModule: RuleModule = {
           mfHere: cost,
           firedHere: {},
           residualDrmHere: null,
-          manhandle: { gun: gunId, mustStop: outcome === 'stopped' },
+          manhandle: { gun: gunId, mustStop: outcome === 'stopped', ...rate },
           // A push that stops the Gun ends the stack's move there, after the defender's First Fire chance in the new hex.
           ...(outcome === 'stopped' ? { halted: true } : {}),
         };
@@ -177,16 +182,17 @@ export const manhandleModule: RuleModule = {
     });
 
     /** Double the terrain cost (SK4 6.5), never the road rate. */
-    function pushCost(env: QueryEnv, ms: MoveState, to: HexId): number {
-      return Math.max(...ms.units.map((u) => env.query('move.cost', { unit: u, from: ms.hex, to, viaRoad: false }, 1))) * 2;
+    function pushCost(env: QueryEnv, ms: MoveState, to: HexId, declared?: number): number {
+      return Math.max(...ms.units.map((u) => env.query('move.cost', { unit: u, from: ms.hex, to, viaRoad: false, ...(declared !== undefined ? { declared } : {}) }, 1))) * 2;
     }
-    function pushIllegal(env: QueryEnv, ms: MoveState, to: HexId): string | null {
+    function pushIllegal(env: QueryEnv, ms: MoveState, to: HexId, declared?: number): string | null {
       if (!ms.manhandle) return 'No Gun is being manhandled';
       if (ms.manhandle.mustStop) return 'The Gun cannot be pushed any further this turn';
       if (!ms.hex) return 'The Gun must be on the map';
       const base = moveInternals.stepIllegal(env, ms, to);
       if (base) return base;
-      const cost = pushCost(env, ms, to);
+      if (declared !== undefined && !env.query('manhandle.rates', { ms, to }, []).includes(declared)) return 'That MF rate may not be declared for this hex';
+      const cost = pushCost(env, ms, to, declared);
       for (const u of ms.units) {
         const left = (ms.allowance[u] ?? 0) - (ms.spent[u] ?? 0);
         if (cost > left) return `${u} lacks the MF (${left}) to push the Gun in (${cost})`;

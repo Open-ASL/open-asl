@@ -57,11 +57,12 @@ declare module '@asl/engine' {
     'move.moreToDo': { ctx: Record<string, never>; value: boolean };
     /**
      * The MF/MP a step of the moving stack into Location `to` costs (`declared`: extra MP a vehicle announces, SK4
-     * 3.3.2). `to` is a hex id at ground level; full ASL steps may name an upper building level ('uK4:1').
+     * 3.3.2; in full ASL the MF rate Infantry declare for a shellhole hex, ASLRB B2.4). `to` is a hex id at ground level;
+     * full ASL steps may name an upper building level ('uK4:1').
      */
     'move.stepCost': { ctx: { ms: MoveState; to: LocId; declared?: number; woods?: boolean; bypass?: HexId[]; beneath?: boolean; noTb?: boolean; mines?: MineEntry }; value: number };
     /** Full ASL: further `move.step` forms into `to` (a step that goes straight beneath an entrenchment, ASLRB B27.4); none in the Starter Kit. */
-    'move.stepVariants': { ctx: { ms: MoveState; to: LocId }; value: { type: 'move.step'; to: LocId; beneath?: true; noTb?: true; mines?: MineEntry; hexsides?: [number, number]; ovr?: OvrNtc }[] };
+    'move.stepVariants': { ctx: { ms: MoveState; to: LocId }; value: { type: 'move.step'; to: LocId; declared?: number; beneath?: true; noTb?: true; mines?: MineEntry; hexsides?: [number, number]; ovr?: OvrNtc }[] };
     /** Fields a rules module adds to a stack's state as it starts moving (full ASL: its entrenchment position); `{}` in the Starter Kit. */
     'move.startState': { ctx: { units: PieceId[] }; value: Partial<MoveState> };
     /** Full ASL: why a unit may not Recover a weapon (ASLRB B27.13: not across a foxhole's rim); null in the Starter Kit. */
@@ -87,7 +88,7 @@ declare module '@asl/engine' {
      */
     'move.smokeListed': { ctx: Record<string, never>; value: boolean };
     /** Why a moving stack may not step into Location `to` beyond the base rules, or null (PTO: a Gun manhandled into bamboo). */
-    'move.stepIllegal': { ctx: { ms: MoveState; to: LocId; beneath?: boolean; mines?: MineEntry; hexsides?: [number, number] }; value: string | null };
+    'move.stepIllegal': { ctx: { ms: MoveState; to: LocId; /** Full ASL: the MF rate Infantry declare for the step (a shellhole hex at one MF, ASLRB B2.4). */ declared?: number; beneath?: boolean; mines?: MineEntry; hexsides?: [number, number] }; value: string | null };
     /**
      * Infantry stacking limit in a hex for a side: squad equivalents and SMC (SK4 2.0: three and four; PTO Dense jungle and
      * bamboo two squad equivalents, SK4 8.2.1).
@@ -154,6 +155,11 @@ declare module '@asl/engine' {
      */
     'move.bypassSteps': { ctx: { ms: MoveState }; value: { type: 'move.step'; to: LocId; bypass: HexId[] }[] };
     /**
+     * Full ASL: whether Infantry entering road hex `to` along the road may take its other terrain at that terrain's rate
+     * instead, as in a Woods-Road hex (a shellhole hex, ASLRB B2.4). The Starter Kit names only Woods-Road and Orchard-Road.
+     */
+    'move.roadTerrainChoice': { ctx: { to: LocId }; value: boolean };
+    /**
      * Why a step is refused for Bypass reasons (ASLRB A4.3, A4.31, A4.32): a `bypass` step, or any step of a stack that is
      * in Bypass (only the obstacle of its hex or a hex at its corner may be entered from there). Null when it is not.
      */
@@ -208,7 +214,7 @@ export interface MoveState {
    */
   hazardous?: true;
   /** A Gun being manhandled by the stack (SK2, SK4 6.5): which, and whether the last push ended its movement. */
-  manhandle?: { gun: PieceId; mustStop: boolean };
+  manhandle?: { gun: PieceId; mustStop: boolean; /** Full ASL: the MF rate declared for the hex the Gun was last pushed into (a shellhole hex at one MF, ASLRB B2.4). */ declared?: number };
   /** Movement ended where it stands (bounced off a hidden Gun's hex, SK4 6.4): no more steps. */
   halted?: boolean;
   /**
@@ -246,6 +252,8 @@ export interface MoveState {
   ent?: true;
   /** Full ASL: the stack's latest expenditure took it from beneath one trench to a connecting one (ASLRB B27.54: no FFNAM/FFMO, Snap Shot or Interdiction). */
   trenchMove?: true;
+  /** Full ASL: the shellhole hex the stack entered at the one-MF rate; while it stands there it is not in the shellholes (ASLRB B2.4). */
+  shellholeOpen?: HexId;
   /** Full ASL: the stack's latest expenditure entered its hex through a Trail Break at the reduced cost (ASLRB B13.4212: -1 to Defensive First Fire). */
   tb?: true;
   /** Full ASL: the step being made declines a Trail Break's reduced cost (ASLRB B13.4212); never kept in the state. */
@@ -976,7 +984,7 @@ export const movementModule: RuleModule = {
             ...(stepRefusal(env, ms, to) ? [] : [{ type: 'move.step', to }]),
             ...(woodsRoadChoice(env, ms, to) && !stepRefusal(env, ms, to, undefined, true) ? [{ type: 'move.step', to, woods: true }] : []),
             // Full ASL: the step straight beneath the entrenchment of the hex (ASLRB B27.4), where a module offers it.
-            ...env.query('move.stepVariants', { ms, to }, []).filter((v) => !stepRefusal(env, ms, v.to, undefined, false, undefined, v.beneath, v.noTb, v.mines, v.hexsides)),
+            ...env.query('move.stepVariants', { ms, to }, []).filter((v) => !stepRefusal(env, ms, v.to, v.declared, false, undefined, v.beneath, v.noTb, v.mines, v.hexsides)),
           ]),
           ...(ms.hex && !ms.vehicle ? env.query('move.bypassSteps', { ms }, []) : []),
         ];
@@ -1570,7 +1578,7 @@ function roadSideTo(env: QueryEnv, ms: MoveState, to: LocId): boolean {
  * Roads and Orchard-Road, ASLRB B3.43, B14.6). The `woods` flag of `move.step` makes that choice in either hex.
  */
 export function woodsRoadChoice(env: QueryEnv, ms: MoveState, to: LocId): boolean {
-  return !ms.vehicle && isGroundLoc(to) && !statics(env).map.offboardHex(to) && (isWoodsRoad(env, to) || isOrchardRoad(env, to)) && roadSideTo(env, ms, to);
+  return !ms.vehicle && isGroundLoc(to) && !statics(env).map.offboardHex(to) && (isWoodsRoad(env, to) || isOrchardRoad(env, to) || env.query('move.roadTerrainChoice', { to }, false)) && roadSideTo(env, ms, to);
 }
 
 function stepCost(env: QueryEnv, ms: MoveState, to: LocId, woods = false, noTb = false) {
@@ -1657,10 +1665,10 @@ function stepIllegal(env: QueryEnv, ms: MoveState, to: LocId, pushing = false, d
   // holding only a concealed enemy stack may be *attempted* (SK4 8.3.2: both "?" come off and the mover stops short).
   if (knownEnemyAt(env, to, env.state.attacker).length > 0 && !env.query('move.enemyEntryAllowed', { ms, to }, false)) return isGroundLoc(to) && !ms.level ? (ms.sub === 'pb' && hexOfLoc(to) === ms.hex ? 'An enemy unit is in the hex outside the pillbox: a unit inside may only advance out (ASLRB B30.6)' : 'Cannot enter an enemy-occupied hex in the MPh') : parseLoc(to).sub === 'pb' ? 'Enemy Infantry hold the pillbox: no unit may enter it (ASLRB B30.44)' : 'Cannot enter an enemy-occupied Location in the MPh (ASLRB A4.14)';
   if (ms.assault && ms.hexesEntered >= 1) return 'Assault Movement is limited to one hex';
-  const extra = env.query('move.stepIllegal', { ms, to, ...(beneath ? { beneath: true } : {}), ...(mines ? { mines } : {}), ...(hexsides ? { hexsides } : {}) }, mines || hexsides ? 'No minefields in the Starter Kit' : null);
+  const extra = env.query('move.stepIllegal', { ms, to, ...(declared !== undefined ? { declared } : {}), ...(beneath ? { beneath: true } : {}), ...(mines ? { mines } : {}), ...(hexsides ? { hexsides } : {}) }, mines || hexsides ? 'No minefields in the Starter Kit' : null);
   if (extra) return extra;
   // The step's cost with every module's addition (full ASL: the extra MF of a step straight beneath an entrenchment).
-  const cost = env.query('move.stepCost', { ms, to, ...(woods ? { woods: true } : {}), ...(beneath ? { beneath: true } : {}), ...(noTb ? { noTb: true } : {}), ...(mines ? { mines } : {}) }, stepCost(env, ms, to, woods, !!noTb));
+  const cost = env.query('move.stepCost', { ms, to, ...(declared !== undefined ? { declared } : {}), ...(woods ? { woods: true } : {}), ...(beneath ? { beneath: true } : {}), ...(noTb ? { noTb: true } : {}), ...(mines ? { mines } : {}) }, stepCost(env, ms, to, woods, !!noTb));
   // Road bonus is only usable if this step keeps the move on road hexsides (taking the woods of a Woods-Road
   // hex claims its protective benefits and gives up the bonus, SK1 3.3), and never for a step into Smoke:
   // the bonus is forfeited by a unit that "has to pay the extra movement costs for entering Smoke" (SK1 1.1.1).

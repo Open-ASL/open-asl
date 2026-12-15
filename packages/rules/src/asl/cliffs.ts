@@ -90,7 +90,10 @@ export const aslCliffsModule: RuleModule = {
     // B11.4: no move, rout, advance or Bypass across it; no vehicle.
     r.contribute({ id: 'asl.cliffs.step', query: 'move.stepIllegal', ref: 'ASLRB B11.4', apply: (v, { ms, to }, env) => v ?? (ms.hex && cliffBetween(env, ms.hex, hexOfLoc(to)) ? CROSS : null) });
     r.contribute({ id: 'asl.cliffs.vehicle', query: 'vehicle.stepIllegal', ref: 'ASLRB B11.4', apply: (v, { ms, to }, env) => v ?? (ms.hex && cliffBetween(env, ms.hex, to) ? CROSS : null) });
-    r.contribute({ id: 'asl.cliffs.bypass', query: 'move.bypassIllegal', ref: 'ASLRB B11.4', apply: (v, { ms, to }, env) => v ?? (ms.hex && cliffBetween(env, ms.hex, hexOfLoc(to)) ? CROSS : null) });
+    // After the Bypass rules' own answer (`asl.bypass.illegal`, which starts afresh): entering the hex across the cliff by
+    // one of its corners is crossing the cliff all the same.
+    r.contribute({ id: 'asl.cliffs.bypass', query: 'move.bypassIllegal', layer: 50, ref: 'ASLRB B11.4', apply: (v, { ms, to }, env) => v ?? (ms.hex && cliffBetween(env, ms.hex, hexOfLoc(to)) ? CROSS : null) });
+    r.contribute({ id: 'asl.cliffs.no-bypass-steps', query: 'move.bypassSteps', layer: 900, ref: 'ASLRB B11.4', apply: (v, { ms }, env) => (ms.hex ? v.filter((a) => !cliffBetween(env, ms.hex!, hexOfLoc(a.to))) : v) });
     r.contribute({ id: 'asl.cliffs.rout', query: 'rout.stepIllegal', ref: 'ASLRB B11.4', apply: (v, { from, to }, env) => v ?? (cliffBetween(env, hexOfLoc(from), hexOfLoc(to)) ? CROSS : null) });
     r.contribute({
       id: 'asl.cliffs.advance',

@@ -99,6 +99,8 @@ function entersOpposite(env: QueryEnv, fromHex: HexId, f: { lower: HexId; upper:
 }
 
 const isInfantry = (env: QueryEnv, p: Piece) => !!mmc(env, p) || !!smc(env, p);
+/** A "?" counter of a concealed stack: it goes where its units go and is no unit itself. */
+const isCz = (p: Piece) => p.defId === 'asl.cz' || p.defId === 'asl.cz5';
 const wounded = (p: Piece) => ((p.tags[T.wounds] as number | undefined) ?? 0) > 0;
 
 /** What the moving stack's climb across the hexside to `across` would be, or why it may not Climb (B11.4-B11.43). */
@@ -109,7 +111,7 @@ export function climbPlan(env: QueryEnv, a: Pick<ClimbAction, 'across' | 'corner
   if (!ms.hex || ms.off) return 'A climb starts on the map';
   if (ms.halted || ms.ending) return 'The stack has ended its movement';
   if (ms.hexesEntered > 0 || ms.mfHere > 0 || ms.units.some((u) => (ms.spent[u] ?? 0) > 0)) return "Climbing takes all of a unit's MF: nothing may be spent before it (ASLRB B11.43)";
-  const units = ms.units.map((u) => pieceOf(env, u));
+  const units = ms.units.map((u) => pieceOf(env, u)).filter((p) => !isCz(p));
   for (const p of units) {
     if (!isInfantry(env, p) || isBroken(p) || !isGoodOrder(env, p)) return `${p.id} is not Good Order Infantry: it may not Climb (ASLRB B11.4)`;
     if (wounded(p)) return `${p.id} is wounded: it may not Climb (ASLRB B11.41)`;
@@ -182,8 +184,8 @@ export const aslClimbingModule: RuleModule = {
         const ms = moveState(env);
         if (!ms?.hex || env.state.phase !== 'MPh' || ms.vehicle) return [];
         const map = statics(env).map;
-        const on = pieceOf(env, ms.units[0]!);
-        const face = climbFace(on);
+        const on = ms.units.map((u) => pieceOf(env, u)).find((p) => isClimbing(p));
+        const face = on ? climbFace(on) : null;
         const sides = face ? [face.upper] : map.neighbors(ms.hex).filter((n) => cliffBetween(env, ms.hex!, n));
         const out: ClimbAction[] = [];
         for (const across of sides) {
@@ -204,10 +206,11 @@ export const aslClimbingModule: RuleModule = {
       resolve(ctx, a) {
         const plan = climbPlan(ctx, a) as Exclude<ReturnType<typeof climbPlan>, string>;
         let ms = moveState(ctx)!;
-        const units = [...ms.units].sort();
-        // From the top the stack is put on the face, in the lower hex (B11.43).
+        const all = [...ms.units].sort();
+        const units = all.filter((u) => !isCz(pieceOf(ctx, u)));
+        // From the top the stack is put on the face, in the lower hex (B11.43), its "?" with it.
         if (plan.starting && ms.hex !== plan.lower) {
-          for (const u of units) ctx.emit('piece.moved', { id: u, loc: { kind: 'hex', hex: plan.lower } });
+          for (const u of all) ctx.emit('piece.moved', { id: u, loc: { kind: 'hex', hex: plan.lower } });
           ms = { ...moveState(ctx)!, from: ms.hex, hex: plan.lower };
           ctx.emit('sk1.move.state', { state: ms });
         }
@@ -261,7 +264,8 @@ export const aslClimbingModule: RuleModule = {
     // B11.4: no other movement or advance; no SW recovered or transferred.
     const ONLY = 'A Climbing unit moves only by Climbing (ASLRB B11.4)';
     r.contribute({ id: 'asl.climb.step', query: 'move.stepIllegal', ref: 'ASLRB B11.4', apply: (v, { ms }, env) => v ?? (anyClimbing(env, ms) ? ONLY : null) });
-    r.contribute({ id: 'asl.climb.bypass', query: 'move.bypassIllegal', ref: 'ASLRB B11.4', apply: (v, { ms }, env) => v ?? (anyClimbing(env, ms) ? ONLY : null) });
+    r.contribute({ id: 'asl.climb.bypass', query: 'move.bypassIllegal', layer: 50, ref: 'ASLRB B11.4', apply: (v, { ms }, env) => v ?? (anyClimbing(env, ms) ? ONLY : null) });
+    r.contribute({ id: 'asl.climb.no-bypass-steps', query: 'move.bypassSteps', layer: 900, ref: 'ASLRB B11.4', apply: (v, { ms }, env) => (anyClimbing(env, ms) ? [] : v) });
     r.contribute({ id: 'asl.climb.advance', query: 'advance.illegal', ref: 'ASLRB B11.432', apply: (v, { units }, env) => v ?? (units.some((u) => isClimbing(env.state.pieces[u])) ? 'A Climbing unit advances only off its Climb counter (ASLRB B11.432)' : null) });
     r.contribute({ id: 'asl.climb.recover', query: 'recover.illegal', ref: 'ASLRB B11.4', apply: (v, { unit }, env) => v ?? (isClimbing(env.state.pieces[unit]) ? 'A Climbing unit may not recover a SW (ASLRB B11.4)' : null) });
     r.contribute({

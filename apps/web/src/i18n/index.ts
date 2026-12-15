@@ -16,6 +16,10 @@ import { en } from './en';
  * stays one message with its bold word inside, which a translator can move.
  *
  * Tables built when a module loads hold keys, not text: the text is looked up when it is shown.
+ *
+ * The player picks the language in the settings. It holds for the page's lifetime: picking another stores it and
+ * reloads the page, so no text already on screen is left in the old language. The other languages' catalogs are loaded
+ * only by the players who pick them: this module waits for the one it needs before any other module reads a message.
  */
 
 /** A message's plural forms, by `Intl.PluralRules` category. `other` is required: it is the form of last resort. */
@@ -53,9 +57,72 @@ type Args<K extends MessageKey, V> = [ParamNames<K>] extends [never]
   ? []
   : [params: { [P in ParamNames<K>]: P extends 'count' ? number : V }];
 
-const locale = 'en';
-const catalog: Catalog = en;
+/**
+ * Every message's translation in one language: a message left out shows in English. A key English does not have, or
+ * plural forms where English has a plain text (or the other way round), fails `pnpm typecheck`.
+ */
+export type Translation = TranslationOf<typeof en>;
+
+/** One area's translation, checked against its English catalog the same way. */
+export type TranslationOf<C extends Catalog> = {
+  readonly [K in keyof C]?: C[K] extends string ? string : PluralMessage;
+};
+
+/** The languages a player can pick, each named in itself, with its BCP 47 tag (plural rules, dates) and catalog. */
+export const LANGUAGES = {
+  en: { name: 'English', locale: 'en', load: undefined },
+  fr: { name: 'Français', locale: 'fr', load: () => import('./fr').then((m) => m.fr) },
+} as const satisfies Record<
+  string,
+  { name: string; locale: string; load: (() => Promise<Translation>) | undefined }
+>;
+
+export type Language = keyof typeof LANGUAGES;
+
+const STORED = 'asl.language';
+
+function storedLanguage(): Language {
+  try {
+    const stored = localStorage.getItem(STORED);
+    if (stored && Object.hasOwn(LANGUAGES, stored)) return stored as Language;
+  } catch {
+    // No storage (a private window, a test): English.
+  }
+  return 'en';
+}
+
+async function load(language: Language): Promise<Catalog> {
+  const loader = LANGUAGES[language].load;
+  if (!loader) return en;
+  try {
+    return (await loader()) as Catalog;
+  } catch {
+    // The catalog did not load (offline, a stale build): the interface stays usable, in English.
+    return en;
+  }
+}
+
+/** The language of this page: the player's choice, English until they make one. */
+export const language: Language = storedLanguage();
+/** Its BCP 47 tag. */
+export const locale: string = LANGUAGES[language].locale;
+/** The locale for dates: the browser's own while the interface is in English, as before languages could be picked. */
+export const dateLocale: string | undefined = language === 'en' ? undefined : locale;
+
+/** Stores the player's language and reloads the page in it. */
+export function setLanguage(next: Language) {
+  if (next === language) return;
+  try {
+    localStorage.setItem(STORED, next);
+  } catch {
+    return; // Nowhere to keep the choice: the reload would come back in the same language.
+  }
+  location.reload();
+}
+
+const catalog: Catalog = await load(language);
 const pluralRules = new Intl.PluralRules(locale);
+if (typeof document !== 'undefined') document.documentElement.lang = locale;
 
 /** The message's text: for one with plural forms, the form `count` takes. */
 function pick(key: string, params: Readonly<Record<string, unknown>> | undefined): string {
@@ -65,6 +132,16 @@ function pick(key: string, params: Readonly<Record<string, unknown>> | undefined
   const form = typeof count === 'number' ? pluralRules.select(count) : 'other';
   return message[form] ?? message.other;
 }
+
+// English lists keep the log's own style, with no comma before "and" or "or": the British form.
+const listLocale = language === 'en' ? 'en-GB' : locale;
+const andFormat = new Intl.ListFormat(listLocale, { type: 'conjunction' });
+const orFormat = new Intl.ListFormat(listLocale, { type: 'disjunction' });
+
+/** Names joined the way the language lists them: "A and B", "A, B and C"; in French "A, B et C". */
+export const listAnd = (items: readonly string[]): string => andFormat.format(items);
+/** Choices joined the way the language lists them: "A or B", "A, B or C"; in French "A, B ou C". */
+export const listOr = (items: readonly string[]): string => orFormat.format(items);
 
 /** A placeholder with no value stays as written, braces and all, so a missing value shows rather than vanishes. */
 const PLACEHOLDER = /\{(\w+)\}/g;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { SideBadge } from '../lobby-v2/SideBadge';
 import { Link, useNavigate } from 'react-router';
-import { COMPUTER_NAME, formatLeft, type MatchDoc } from '@asl/platform';
+import { formatLeft, type MatchDoc } from '@asl/platform';
 import { useMember } from '../auth/AuthProvider';
 import { api, errorOf } from '../firebase';
 import { PHASE_NAME } from '../game/describe';
@@ -85,7 +85,7 @@ function MatchItem({ id, match }: { id: string; match: MatchDoc }) {
         <span className="code">
           <ScenarioLink scenarioId={match.scenarioId} balance={match.balance}>{code} <span style={{ fontWeight: 400 }}>{rest.join(' ')}</span></ScenarioLink>
         </span>
-        <span className="mode-chip">{match.mode === 'hotseat' ? t('lobby.matchList.hotseat') : match.mode === 'online' ? t('lobby.matchList.online') : COMPUTER_NAME}</span>
+        <span className="mode-chip">{match.mode === 'hotseat' ? t('lobby.matchList.hotseat') : match.mode === 'online' ? t('lobby.matchList.online') : t('ui.computer')}</span>
         {yourMove && <span className="mode-chip your-move">{t('lobby.matchList.yourMove')}</span>}
         <span className="sub">{status()}{optionalRulesNote(match.scenarioId, match.balance) ? ` · ${optionalRulesNote(match.scenarioId, match.balance)}` : ''}</span>
         <span className="players">
@@ -95,7 +95,7 @@ function MatchItem({ id, match }: { id: string; match: MatchDoc }) {
             <span>
               <Link to={`/app/profile/${match.createdBy}`}>{match.seats[seats.find(([s]) => s !== match.computer?.side)?.[0] ?? '']?.displayName}</Link>
               <span className="muted"> {t('lobby.matchList.vs')} </span>
-              <span className={`side-${match.computer?.side}`}>{COMPUTER_NAME} <SideBadge scenario={scenario} side={match.computer?.side ?? ''} /></span>
+              <span className={`side-${match.computer?.side}`}>{t('ui.computer')} <SideBadge scenario={scenario} side={match.computer?.side ?? ''} /></span>
             </span>
           ) : open && match.randomSides && match.host ? (
             <span>

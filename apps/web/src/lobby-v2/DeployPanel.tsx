@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { fixturesFor, isTraining, optionOff, optionalRulesOf } from '@asl/content';
 import { scenarioRuleset, type ScenarioDef } from '@asl/rules';
-import { COMPUTER_AVAILABLE, COMPUTER_NAME, COMPUTER_OPPONENTS, RANDOM_SIDE, rankFor, type Competition, type MatchMode, type MatchVisibility, type Pace } from '@asl/platform';
+import { COMPUTER_AVAILABLE, COMPUTER_OPPONENTS, RANDOM_SIDE, rankFor, type Competition, type MatchMode, type MatchVisibility, type Pace } from '@asl/platform';
 import { useMember } from '../auth/AuthProvider';
 import { api, errorOf } from '../firebase';
 import { UserPicker } from '../lobby/UserPicker';
@@ -107,7 +107,7 @@ export function DeployPanel({ scenario, challengeUid, initialSide, vsComputer = 
       {scenario.balance.map((b) => <label key={b.side} className={`switch ${b.unavailable ? 'off' : ''}`} title={b.unavailable}>
         <input type="checkbox" disabled={!!b.unavailable || busy} checked={!b.unavailable && balance.includes(b.side)} onChange={(e) => setBalance(e.target.checked ? [...balance, b.side] : balance.filter((x) => x !== b.side))} />
         <span className="knob" />
-        <span><b>{sideName(b.side)}</b>: {b.text}{b.unavailable && <span className="muted small"> {t('lobby.deployPanel.notYet', { reason: b.unavailable })}</span>}</span>
+        <span>{tx('panels.briefing.balanceItem', { side: <b>{sideName(b.side)}</b>, text: b.text })}{b.unavailable && <span className="muted small"> {t('lobby.deployPanel.notYet', { reason: b.unavailable })}</span>}</span>
       </label>)}
     </div>}
 
@@ -146,15 +146,15 @@ export function DeployPanel({ scenario, challengeUid, initialSide, vsComputer = 
         onClick={() => { if (busy || !humanChoices.length) return; setMode('computer'); void start('computer', false, humanSide, computerVisibility); }}
         onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !busy && humanChoices.length) { e.preventDefault(); setMode('computer'); void start('computer', false, humanSide, computerVisibility); } }}>
         <span className="mode-kicker">{t('lobby.deployPanel.playNow')}</span>
-        <b>{COMPUTER_NAME}</b>
+        <b>{t('ui.computer')}</b>
         {humanChoices.length
-          ? <p>{t('lobby.deployPanel.computerText', { side: sideName(humanSide), computer: COMPUTER_NAME, otherSide: sideName(otherSide(humanSide)) })}</p>
-          : <p>{t('lobby.deployPanel.computerCannot', { computer: COMPUTER_NAME })}</p>}
+          ? <p>{t('lobby.deployPanel.computerText', { side: sideName(humanSide), computer: t('ui.computer'), otherSide: sideName(otherSide(humanSide)) })}</p>
+          : <p>{t('lobby.deployPanel.computerCannot', { computer: t('ui.computer') })}</p>}
         {humanChoices.length > 1 && <div className="mode-side" onClick={(e) => e.stopPropagation()}><span className="option-label">{t('lobby.deployPanel.youPlay')}</span><div className="seg">{humanChoices.map((id) => <button key={id} type="button" className={humanSide === id ? 'on' : ''} disabled={busy} onClick={() => setComputerSide(id)}>{badge(id)}</button>)}</div></div>}
         {humanChoices.length > 0 && <div className="mode-side" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><span className="option-label">{t('lobby.deployPanel.visibility')}</span><div className="seg"><button type="button" className={computerVisibility === 'public' ? 'on' : ''} disabled={busy} onClick={() => setComputerVisibility('public')}>{t('lobby.deployPanel.public')}</button><button type="button" className={computerVisibility === 'private' ? 'on' : ''} disabled={busy} onClick={() => setComputerVisibility('private')}>{t('lobby.deployPanel.private')}</button></div></div>}
         {humanChoices.length > 0 && <div onClick={(e) => e.stopPropagation()}>{hints('bot', [humanSide])}</div>}
-        {humanChoices.length > 0 && <p className="deploy-note mode-note">{computerVisibility === 'public' ? t('lobby.deployPanel.computerPublic', { computer: COMPUTER_NAME }) : t('lobby.deployPanel.computerPrivate', { computer: COMPUTER_NAME })}</p>}
-        <span className="mode-cta">{busy && mode === 'computer' ? t('lobby.deployPanel.opening') : humanChoices.length ? t('lobby.deployPanel.startComputer', { computer: COMPUTER_NAME }) : t('lobby.availability.off')}</span>
+        {humanChoices.length > 0 && <p className="deploy-note mode-note">{computerVisibility === 'public' ? t('lobby.deployPanel.computerPublic', { computer: t('ui.computer') }) : t('lobby.deployPanel.computerPrivate', { computer: t('ui.computer') })}</p>}
+        <span className="mode-cta">{busy && mode === 'computer' ? t('lobby.deployPanel.opening') : humanChoices.length ? t('lobby.deployPanel.startComputer', { computer: t('ui.computer') }) : t('lobby.availability.off')}</span>
       </div>}
       <button className={`mode-card ${mode === 'person' ? 'on' : ''}`} disabled={busy} onClick={() => setMode(mode === 'person' ? null : 'person')}>
         <span className="mode-kicker">{t('lobby.matchList.online')}</span>

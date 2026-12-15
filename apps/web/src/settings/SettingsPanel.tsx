@@ -6,7 +6,7 @@ import type { FxLevel } from '../fx/settings';
 import { setTurretArtwork, useTurretArtwork } from './turretArtwork';
 import { setStackCardHold, useStackCardHold } from './stackCardHold';
 import { HEX_ROOM_MAX, HEX_ROOM_STEP, setHexRoom, useHexRoom } from './hexRoom';
-import { t, type MessageKey } from '../i18n';
+import { LANGUAGES, language, setLanguage, t, type Language, type MessageKey } from '../i18n';
 
 const TAB_LABEL = { General: 'settings.tab.general', Visuals: 'settings.tab.visuals' } as const satisfies Record<string, MessageKey>;
 const FX_LABEL = { full: 'settings.motion.full', fast: 'settings.motion.fast', off: 'settings.motion.off' } as const satisfies Record<FxLevel, MessageKey>;
@@ -92,6 +92,22 @@ export function SettingsPanel({ fx, onFx, weatherFx, onWeatherFx, callStrip, onC
           ))}
         </div>
         <div role="tabpanel" id="settings-panel-General" aria-labelledby="settings-tab-General" hidden={tab !== 'General'}>
+          <section>
+            <h3>{t('settings.language.title')}</h3>
+            <div className="set-row toggle">
+              <span className="set-label">{t('settings.language.label')}</span>
+              <span className="seg" role="group" aria-label={t('settings.language.label')}>
+                {(Object.keys(LANGUAGES) as Language[]).map((l) => (
+                  <button key={l} lang={LANGUAGES[l].locale} className={language === l ? 'on' : ''} aria-pressed={language === l}
+                    onClick={() => setLanguage(l)}>
+                    {LANGUAGES[l].name}
+                  </button>
+                ))}
+              </span>
+            </div>
+            <p className="muted small">{t('settings.language.help')}</p>
+          </section>
+
           <section>
             <h3>{t('settings.sound.title')}</h3>
             <div className="set-row toggle">

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { t, tx, type Message } from '../src/i18n';
+import { LANGUAGES, t, tx, type Catalog, type Message } from '../src/i18n';
 import { areas, en } from '../src/i18n/en';
+import { fr } from '../src/i18n/fr';
 
 const forms = (m: Message): string[] => (typeof m === 'string' ? [m] : Object.values(m));
 
@@ -20,6 +21,40 @@ describe('the English catalog', () => {
       for (const text of forms(message))
         expect(text.replace(/\{\w+\}/g, ''), key).not.toMatch(/[{}]/);
     }
+  });
+});
+
+const names = (text: string) => new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]));
+
+describe('the French catalog', () => {
+  it('fills the same placeholders as the English, form by form', () => {
+    for (const [key, message] of Object.entries(fr as Catalog)) {
+      const english = (en as Catalog)[key]!;
+      if (typeof message === 'string') {
+        expect(names(message), key).toEqual(names(english as string));
+        continue;
+      }
+      for (const [form, text] of Object.entries(message)) {
+        const source =
+          typeof english === 'string'
+            ? english
+            : (english[form as keyof typeof english] ?? english.other);
+        expect(names(text), `${key}.${form}`).toEqual(names(source));
+      }
+    }
+  });
+
+  it('writes no brace but its placeholders, and no empty message', () => {
+    for (const [key, message] of Object.entries(fr as Catalog)) {
+      for (const text of forms(message)) {
+        expect(text.replace(/\{\w+\}/g, ''), key).not.toMatch(/[{}]/);
+        expect(text.trim(), key).not.toBe('');
+      }
+    }
+  });
+
+  it('is the catalog the French language loads', async () => {
+    expect(await LANGUAGES.fr.load()).toBe(fr);
   });
 });
 

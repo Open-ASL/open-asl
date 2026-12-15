@@ -1,0 +1,293 @@
+import type { Action, HexId, Piece, PieceId, QueryEnv, RuleModule } from '@asl/engine';
+import { mod6, sideToward } from '../common/hexCorners';
+import { hexOfLoc } from '../common/location';
+import { byId, defOf, statics, swHeldBy } from '../common/pieces';
+import { PHASE_DECISION } from '../common/turn';
+import { eliminate } from '../sk1/morale';
+import { moveInternals, moveState, ppCarried, type MoveState } from '../sk1/movement';
+import { T, isBroken, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
+import { levelOf } from '../sk2/elevation';
+import { cliffBetween } from './cliffs';
+import { isGurkha } from './nationality';
+
+/*
+ * Climbing (ASLRB B11.4-B11.434). Full ASL only. The one way across a cliff hexside.
+ * - B11.4, B11.43: only Good Order Infantry, with all of its MF: the moving stack declares it before spending any
+ *   (`move.climb`). The units stand in the lower hex of the hexside, on the cliff face at a level (the Climb counter:
+ *   the `climb` tag), beside one corner of the hexside (`climbAt`). A stack at the foot starts at the lower hex's level, one
+ *   at the top is put on the face at the upper hex's.
+ * - B11.41: the Falling DR, made in the MPh the climb is declared and in each MPh after, by each unit: 9 or less, one
+ *   level up or down; 10 or 11, no progress, still Climbing; 12 or more, eliminated with the SW it possesses. No leader
+ *   modifies it. Not broken or wounded; no more PP than its IPC less one.
+ * - B11.433: a Commando (a Gurkha here) makes no progress only on a 12, and falls only on a 13 or more.
+ * - B11.42, B11.434: on the face a unit is CX and using Hazardous Movement (-2), is never pinned, has no favourable TEM,
+ *   and is eliminated if it breaks or is wounded. B11.4: it recovers and transfers no SW, and moves or advances only by
+ *   Climbing.
+ * - B11.431: it fires only in its own AFPh, inherent Small Arms only, never beyond Normal Range.
+ * - B11.432: in the APh a unit at the level of the upper hex may advance across the hexside, and one at the level of the
+ *   lower hex may step off the face; either way it is CX. Stepping off is its choice.
+ * Not here: the LOS to and from the Climbing corner and the bar on fire through the cliff hexside (B11.42, B11.431), the
+ * Indirect Fire immunity above the base level (B11.42), stacking limits per level and unpossessed equipment on the face
+ * (B11.43), the pin on stepping off under another movement penalty (B11.432), berserk units, the weather DRM (B11.41:
+ * no weather in the game), scaling buildings and bridges (B11.4).
+ */
+
+/** The level a unit stands at on a cliff face (the Climb counter's number). */
+export const CLIMB = 'climb';
+/** The hexside and corner of that face: `<upper hex>|<corner of the lower hex>`. */
+export const CLIMB_AT = 'climbAt';
+/** Event: a unit's Falling DR and what came of it (B11.41). */
+export const CLIMB_EVENT = 'asl.climb';
+
+export type ClimbAction = Action & { type: 'move.climb'; across: HexId; corner: number; dir?: 'up' | 'down' };
+export type ClimbOffAction = Action & { type: 'climb.off'; units: PieceId[] };
+
+export const isClimbing = (p: Piece | undefined): boolean => !!p && typeof p.tags[CLIMB] === 'number';
+export const climbLevel = (p: Piece): number => p.tags[CLIMB] as number;
+/** The face a Climbing unit is on: the lower hex it stands in, the upper hex, and its corner of the lower hex. */
+export function climbFace(p: Piece): { lower: HexId; upper: HexId; corner: number } | null {
+  if (!isClimbing(p) || p.loc.kind !== 'hex' || typeof p.tags[CLIMB_AT] !== 'string') return null;
+  const [upper, corner] = (p.tags[CLIMB_AT] as string).split('|');
+  return { lower: p.loc.hex, upper: upper!, corner: Number(corner) };
+}
+
+/** The two corners (of the lower hex) of the cliff hexside between `lower` and `upper`, or null when it is no cliff. */
+export function climbCorners(env: QueryEnv, lower: HexId, upper: HexId): [number, number] | null {
+  if (!cliffBetween(env, lower, upper)) return null;
+  const k = sideToward(statics(env).map, lower, upper);
+  return k === null ? null : [mod6(k), mod6(k + 1)];
+}
+
+const isInfantry = (env: QueryEnv, p: Piece) => !!mmc(env, p) || !!smc(env, p);
+const wounded = (p: Piece) => ((p.tags[T.wounds] as number | undefined) ?? 0) > 0;
+
+/** What the moving stack's climb across the hexside to `across` would be, or why it may not Climb (B11.4-B11.43). */
+export function climbPlan(env: QueryEnv, a: Pick<ClimbAction, 'across' | 'corner' | 'dir'>): { lower: HexId; upper: HexId; low: number; high: number; from: number; dir: 'up' | 'down'; starting: boolean } | string {
+  const ms = moveState(env);
+  if (!ms || env.state.phase !== 'MPh') return 'No stack is moving';
+  if (ms.vehicle || ms.manhandle) return 'Only Good Order Infantry Climb (ASLRB B11.4)';
+  if (!ms.hex || ms.off) return 'A climb starts on the map';
+  if (ms.halted || ms.ending) return 'The stack has ended its movement';
+  if (ms.hexesEntered > 0 || ms.mfHere > 0 || ms.units.some((u) => (ms.spent[u] ?? 0) > 0)) return "Climbing takes all of a unit's MF: nothing may be spent before it (ASLRB B11.43)";
+  const units = ms.units.map((u) => pieceOf(env, u));
+  for (const p of units) {
+    if (!isInfantry(env, p) || isBroken(p) || !isGoodOrder(env, p)) return `${p.id} is not Good Order Infantry: it may not Climb (ASLRB B11.4)`;
+    if (wounded(p)) return `${p.id} is wounded: it may not Climb (ASLRB B11.41)`;
+    const ipc = env.query('unit.ipc', { unit: p.id }, 0);
+    if (ppCarried(env, p.id) > ipc - 1) return `${p.id} carries more than its IPC less one (${ipc - 1} PP): it may not Climb (ASLRB B11.41)`;
+  }
+  const on = units.filter((p) => isClimbing(p));
+  if (on.length && on.length !== units.length) return 'Units on the cliff face and units off it Climb separately';
+  const starting = on.length === 0;
+  let lower: HexId;
+  let upper: HexId;
+  if (starting) {
+    if (!cliffBetween(env, ms.hex, a.across)) return `${ms.hex}–${a.across} is no cliff hexside (ASLRB B11.4)`;
+    [lower, upper] = levelOf(env, ms.hex) <= levelOf(env, a.across) ? [ms.hex, a.across] : [a.across, ms.hex];
+  } else {
+    const faces = on.map((p) => climbFace(p)!);
+    if (faces.some((f) => f.upper !== faces[0]!.upper || f.corner !== faces[0]!.corner) || on.some((p) => climbLevel(p) !== climbLevel(on[0]!))) return 'Units at different places on the cliff face Climb separately';
+    lower = ms.hex;
+    upper = faces[0]!.upper;
+    if (a.across !== upper) return `The stack is Climbing the ${lower}–${upper} hexside`;
+    if (a.corner !== faces[0]!.corner) return 'The stack keeps the corner of the hexside it is Climbing at';
+  }
+  const corners = climbCorners(env, lower, upper);
+  if (!corners || !corners.includes(a.corner)) return 'A climb is made at one of the two corners of the cliff hexside (ASLRB B11.42)';
+  const low = levelOf(env, lower);
+  const high = levelOf(env, upper);
+  if (high <= low) return 'A cliff is climbed between two levels (ASLRB B11.43)';
+  const from = starting ? (ms.hex === lower ? low : high) : climbLevel(on[0]!);
+  const dir = a.dir ?? (from <= low ? 'up' : from >= high ? 'down' : undefined);
+  if (!dir) return 'Partway up the cliff the stack says whether it ascends or descends (ASLRB B11.43)';
+  if ((dir === 'up' && from >= high) || (dir === 'down' && from <= low)) return dir === 'up' ? 'The stack is at the top of the cliff: it advances across in the APh (ASLRB B11.432)' : 'The stack is at the foot of the cliff: it steps off in the APh (ASLRB B11.432)';
+  return { lower, upper, low, high, from, dir, starting };
+}
+
+/** What a Final Falling DR does (B11.41; a Commando, B11.433). */
+export function fallingResult(final: number, commando: boolean): 'climbs' | 'stays' | 'falls' {
+  if (commando) return final >= 13 ? 'falls' : final === 12 ? 'stays' : 'climbs';
+  return final >= 12 ? 'falls' : final >= 10 ? 'stays' : 'climbs';
+}
+
+/** Why the units may not leave the cliff face now (B11.432), or null: in their APh, at the level of the top or of the foot. */
+export function climbOffIllegal(env: QueryEnv, a: ClimbOffAction): string | null {
+  if (env.state.phase !== 'APh') return 'A unit leaves its Climb counter in its APh (ASLRB B11.432)';
+  if (!a.units.length) return 'Name the units leaving the cliff face';
+  for (const u of a.units) {
+    const p = env.state.pieces[u];
+    const f = p && climbFace(p);
+    if (!p || p.side !== a.side || !f) return `${u} is not Climbing`;
+    const level = climbLevel(p);
+    if (level !== levelOf(env, f.upper) && level !== levelOf(env, f.lower)) return `${u} is partway up the cliff: it leaves it at the level of the top or of the foot (ASLRB B11.432)`;
+  }
+  return null;
+}
+
+const anyClimbing = (env: QueryEnv, ms: MoveState) => ms.units.some((u) => isClimbing(env.state.pieces[u]));
+
+export const aslClimbingModule: RuleModule = {
+  id: 'asl.climbing',
+  ref: 'ASLRB B11.4-B11.434',
+  summary: 'Climbing a cliff hexside: all MF, a Falling DR each MPh for a level up or down, CX and Hazardous Movement on the face, off it in the APh.',
+  requires: ['asl.cliffs', 'sk1.movement', 'sk1.fire', 'sk1.morale'],
+  install(r) {
+    r.event<{ unit: PieceId; lower: HexId; upper: HexId; corner: number; from: number; to: number; dr: number[]; final: number; outcome: 'climbs' | 'stays' | 'falls'; dir: 'up' | 'down'; commando?: true }>({ type: CLIMB_EVENT, apply() {} });
+    r.event<{ units: PieceId[]; lower: HexId; upper: HexId; to: HexId }>({ type: 'asl.climb.off', apply() {} });
+
+    r.action<ClimbAction>({
+      type: 'move.climb',
+      decisionKinds: [PHASE_DECISION],
+      legal(env) {
+        const ms = moveState(env);
+        if (!ms?.hex || env.state.phase !== 'MPh' || ms.vehicle) return [];
+        const map = statics(env).map;
+        const on = pieceOf(env, ms.units[0]!);
+        const face = climbFace(on);
+        const sides = face ? [face.upper] : map.neighbors(ms.hex).filter((n) => cliffBetween(env, ms.hex!, n));
+        const out: ClimbAction[] = [];
+        for (const across of sides) {
+          const [lower, upper] = face ? [face.lower, face.upper] : levelOf(env, ms.hex) <= levelOf(env, across) ? [ms.hex, across] : [across, ms.hex];
+          for (const corner of face ? [face.corner] : (climbCorners(env, lower, upper) ?? [])) {
+            for (const dir of ['up', 'down'] as const) {
+              const a = { type: 'move.climb' as const, across, corner, dir };
+              if (typeof climbPlan(env, a) !== 'string') out.push(a as ClimbAction);
+            }
+          }
+        }
+        return out;
+      },
+      validate(env, a) {
+        const plan = climbPlan(env, a);
+        return typeof plan === 'string' ? plan : null;
+      },
+      resolve(ctx, a) {
+        const plan = climbPlan(ctx, a) as Exclude<ReturnType<typeof climbPlan>, string>;
+        let ms = moveState(ctx)!;
+        const units = [...ms.units].sort();
+        // From the top the stack is put on the face, in the lower hex (B11.43).
+        if (plan.starting && ms.hex !== plan.lower) {
+          for (const u of units) ctx.emit('piece.moved', { id: u, loc: { kind: 'hex', hex: plan.lower } });
+          ms = { ...moveState(ctx)!, from: ms.hex, hex: plan.lower };
+          ctx.emit('sk1.move.state', { state: ms });
+        }
+        for (const u of units) setTags(ctx, u, { [CLIMB]: plan.from, [CLIMB_AT]: `${plan.upper}|${a.corner}`, [T.cx]: true });
+        // All of its MF (B11.43): the move is over where it stands, Hazardous Movement to the First Fire it draws.
+        const left = Math.max(1, ...units.map((u) => (ms.allowance[u] ?? 0) - (ms.spent[u] ?? 0)));
+        moveInternals.spendInPlace(ctx, moveState(ctx)!, left, { halted: true, hazardous: true });
+        for (const u of units) {
+          const p = pieceOf(ctx, u);
+          const commando = isGurkha(p);
+          const roll = ctx.roll(`Falling DR for ${u}`);
+          const outcome = fallingResult(roll.total, commando);
+          const to = outcome === 'climbs' ? plan.from + (plan.dir === 'up' ? 1 : -1) : plan.from;
+          ctx.emit(CLIMB_EVENT, { unit: u, lower: plan.lower, upper: plan.upper, corner: a.corner, from: plan.from, to, dr: roll.dice, final: roll.total, outcome, dir: plan.dir, ...(commando ? { commando: true as const } : {}) });
+          if (outcome === 'climbs') setTags(ctx, u, { [CLIMB]: to });
+          else if (outcome === 'falls') {
+            for (const s of swHeldBy(ctx.state, u).sort(byId)) ctx.emit('piece.eliminated', { id: s.id });
+            eliminate(ctx, u, 'fell from the cliff (ASLRB B11.41)');
+          }
+        }
+        moveInternals.pruneMovers(ctx);
+        moveInternals.afterMfExpenditure(ctx);
+      },
+    });
+
+    r.action<ClimbOffAction>({
+      type: 'climb.off',
+      decisionKinds: [PHASE_DECISION],
+      legal(env, d) {
+        if (env.state.phase !== 'APh') return [];
+        return Object.values(env.state.pieces)
+          .filter((p) => p.side === d.owner && isClimbing(p))
+          .sort(byId)
+          .map((p) => ({ type: 'climb.off', units: [p.id] }) as ClimbOffAction)
+          .filter((a) => !climbOffIllegal(env, { ...a, side: d.owner } as ClimbOffAction));
+      },
+      validate: (env, a) => climbOffIllegal(env, a),
+      resolve(ctx, a) {
+        for (const u of [...a.units].sort()) {
+          const p = pieceOf(ctx, u);
+          const f = climbFace(p)!;
+          const top = climbLevel(p) === levelOf(ctx, f.upper);
+          setTags(ctx, u, { [CLIMB]: null, [CLIMB_AT]: null, [T.cx]: true });
+          // At the top it advances across the hexside; at the foot it is on the ground of the lower hex (B11.432).
+          if (top) ctx.emit('piece.moved', { id: u, loc: { kind: 'hex', hex: f.upper } });
+          ctx.emit('asl.climb.off', { units: [u], lower: f.lower, upper: f.upper, to: top ? f.upper : f.lower });
+        }
+      },
+    });
+
+    // B11.4: no other movement or advance; no SW recovered or transferred.
+    const ONLY = 'A Climbing unit moves only by Climbing (ASLRB B11.4)';
+    r.contribute({ id: 'asl.climb.step', query: 'move.stepIllegal', ref: 'ASLRB B11.4', apply: (v, { ms }, env) => v ?? (anyClimbing(env, ms) ? ONLY : null) });
+    r.contribute({ id: 'asl.climb.bypass', query: 'move.bypassIllegal', ref: 'ASLRB B11.4', apply: (v, { ms }, env) => v ?? (anyClimbing(env, ms) ? ONLY : null) });
+    r.contribute({ id: 'asl.climb.advance', query: 'advance.illegal', ref: 'ASLRB B11.432', apply: (v, { units }, env) => v ?? (units.some((u) => isClimbing(env.state.pieces[u])) ? 'A Climbing unit advances only off its Climb counter (ASLRB B11.432)' : null) });
+    r.contribute({ id: 'asl.climb.recover', query: 'recover.illegal', ref: 'ASLRB B11.4', apply: (v, { unit }, env) => v ?? (isClimbing(env.state.pieces[unit]) ? 'A Climbing unit may not recover a SW (ASLRB B11.4)' : null) });
+    r.contribute({
+      id: 'asl.climb.transfer',
+      query: 'transfer.illegal',
+      ref: 'ASLRB B11.4',
+      apply: (v, { from, to }, env) => v ?? (isClimbing(env.state.pieces[from]) || isClimbing(env.state.pieces[to]) ? 'A Climbing unit may not transfer a SW (ASLRB B11.4)' : null),
+    });
+    // B11.431: fire only in its AFPh, inherent Small Arms, within Normal Range.
+    r.contribute({
+      id: 'asl.climb.fire',
+      query: 'fire.illegal',
+      ref: 'ASLRB B11.431',
+      apply(v, { decl, mode }, env) {
+        if (v) return v;
+        const firers = decl.units.map((u) => env.state.pieces[u]).filter((p): p is Piece => isClimbing(p));
+        const holders = decl.sw.map((s) => env.state.pieces[s]).filter((s) => s?.loc.kind === 'held' && isClimbing(env.state.pieces[(s.loc as { by: PieceId }).by]));
+        if (!firers.length && !holders.length) return null;
+        if (holders.length) return 'A Climbing unit may not use a SW (ASLRB B11.4)';
+        if (mode !== 'advancing') return 'A Climbing unit fires only in its AFPh (ASLRB B11.431)';
+        const map = statics(env).map;
+        for (const p of firers) {
+          const d = defOf(env, p);
+          const range = 'range' in d ? (d.range as number) : 0;
+          if (p.loc.kind === 'hex' && map.distance(p.loc.hex, hexOfLoc(decl.target)) > range) return `${p.id} is Climbing: it never fires beyond its Normal Range (ASLRB B11.431)`;
+        }
+        return null;
+      },
+    });
+    // B11.42: Hazardous Movement on the face, in every phase.
+    r.contribute({
+      id: 'asl.climb.hazardous',
+      query: 'fire.unitDrm',
+      ref: 'ASLRB B11.42',
+      label: '-2 Hazardous Movement (Climbing)',
+      when: ({ unit }, env) => isClimbing(env.state.pieces[unit]),
+      apply: (v) => v - 2,
+    });
+    // B11.434: always CX on the face, whatever takes a CX counter off elsewhere.
+    r.on({
+      id: 'asl.climb.cx',
+      event: 'turn.phaseStarted',
+      handler(ctx) {
+        for (const p of Object.values(ctx.state.pieces).filter((x) => isClimbing(x) && x.tags[T.cx] !== true).sort(byId)) setTags(ctx, p.id, { [T.cx]: true });
+      },
+    });
+    // B11.42: never pinned; broken or wounded on the face, eliminated.
+    let busy = false;
+    r.on({
+      id: 'asl.climb.status',
+      event: 'piece.tagged',
+      handler(ctx) {
+        if (busy) return;
+        busy = true;
+        try {
+          for (const p of Object.values(ctx.state.pieces).filter((x) => isClimbing(x)).sort(byId)) {
+            if (p.loc.kind !== 'hex') continue;
+            if (isBroken(p) || wounded(p)) {
+              for (const s of swHeldBy(ctx.state, p.id).sort(byId)) ctx.emit('piece.eliminated', { id: s.id });
+              eliminate(ctx, p.id, `${isBroken(p) ? 'broken' : 'wounded'} while Climbing (ASLRB B11.42)`);
+            } else if (isPinned(p)) setTags(ctx, p.id, { [T.pinned]: null });
+          }
+        } finally {
+          busy = false;
+        }
+      },
+    });
+  },
+};

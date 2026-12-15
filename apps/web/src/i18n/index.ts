@@ -68,16 +68,31 @@ export type TranslationOf<C extends Catalog> = {
   readonly [K in keyof C]?: C[K] extends string ? string : PluralMessage;
 };
 
-/** The languages a player can pick, each named in itself, with its BCP 47 tag (plural rules, dates) and catalog. */
-export const LANGUAGES = {
-  en: { name: 'English', locale: 'en', load: undefined },
-  fr: { name: 'Français', locale: 'fr', load: () => import('./fr').then((m) => m.fr) },
-} as const satisfies Record<
-  string,
-  { name: string; locale: string; load: (() => Promise<Translation>) | undefined }
->;
+/** A language a player can pick: its name in itself, its BCP 47 tag (plural rules, dates) and its catalog (English: none). */
+export interface LanguageInfo {
+  readonly name: string;
+  readonly locale: string;
+  readonly load: (() => Promise<Translation>) | undefined;
+}
 
-export type Language = keyof typeof LANGUAGES;
+export type Language = 'en' | 'fr' | 'fr-integral';
+
+/** The languages a player can pick. */
+export const LANGUAGES: Readonly<Record<Language, LanguageInfo>> = {
+  en: { name: 'English', locale: 'en', load: undefined },
+  /** The French of the rules' French translation (Cote 1664): ASL's terms of art and abbreviations stay in English. */
+  fr: {
+    name: 'Français ASL traditionnel',
+    locale: 'fr',
+    load: () => import('./fr').then((m) => m.fr),
+  },
+  /** The same French with every term in French as well, for newcomers. */
+  'fr-integral': {
+    name: 'Français intégral',
+    locale: 'fr',
+    load: () => import('./fr-integral').then((m) => m.frIntegral),
+  },
+};
 
 const STORED = 'asl.language';
 

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { LANGUAGES, t, tx, type Catalog, type Message } from '../src/i18n';
 import { areas, en } from '../src/i18n/en';
 import { fr } from '../src/i18n/fr';
+import { frIntegral } from '../src/i18n/fr-integral';
 
 const forms = (m: Message): string[] => (typeof m === 'string' ? [m] : Object.values(m));
 
@@ -26,9 +27,12 @@ describe('the English catalog', () => {
 
 const names = (text: string) => new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]));
 
-describe('the French catalog', () => {
+describe.each([
+  ['fr', fr],
+  ['fr-integral', frIntegral],
+] as const)('the French catalog %s', (lang, french) => {
   it('fills the same placeholders as the English, form by form', () => {
-    for (const [key, message] of Object.entries(fr as Catalog)) {
+    for (const [key, message] of Object.entries(french as Catalog)) {
       const english = (en as Catalog)[key]!;
       if (typeof message === 'string') {
         expect(names(message), key).toEqual(names(english as string));
@@ -45,7 +49,7 @@ describe('the French catalog', () => {
   });
 
   it('writes no brace but its placeholders, and no empty message', () => {
-    for (const [key, message] of Object.entries(fr as Catalog)) {
+    for (const [key, message] of Object.entries(french as Catalog)) {
       for (const text of forms(message)) {
         expect(text.replace(/\{\w+\}/g, ''), key).not.toMatch(/[{}]/);
         expect(text.trim(), key).not.toBe('');
@@ -53,8 +57,20 @@ describe('the French catalog', () => {
     }
   });
 
-  it('is the catalog the French language loads', async () => {
-    expect(await LANGUAGES.fr.load()).toBe(fr);
+  it('is the catalog its language loads', async () => {
+    expect(await LANGUAGES[lang].load?.()).toBe(french);
+  });
+});
+
+describe('the fully French catalog', () => {
+  it('gives every message, in French where the traditional French keeps a term in English', () => {
+    expect(Object.keys(frIntegral)).toEqual(Object.keys(fr));
+    for (const [key, message] of Object.entries(frIntegral as Catalog)) {
+      for (const text of forms(message)) {
+        // The rulebook's title and the phases' English abbreviations are the plainest marks of the traditional text.
+        expect(text, key).not.toMatch(/\bASLRB\b|\b(?:PFPh|MPh|DFPh|AFPh|RPh|RtPh|APh|CCPh)\b/);
+      }
+    }
   });
 });
 

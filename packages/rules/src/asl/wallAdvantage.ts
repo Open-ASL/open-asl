@@ -8,6 +8,7 @@ import { visibleEnemyAt } from '../sk1/known';
 import { FP, type AttackResolvedFn } from '../sk1/fire';
 import { moveInternals, moveState } from '../sk1/movement';
 import { fireMarker, isBroken, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
+import { nonInfantryTem } from '../sk1/terrain';
 import { levelOf } from '../sk2/elevation';
 import { isTi } from './labor';
 import { isPrisoner } from './prisoners';
@@ -122,7 +123,8 @@ export function waIneligible(env: QueryEnv, p: Piece, withOthers = false): strin
     // B9.32: of vehicles only "a vehicle eligible to receive in-hex TEM of ≥ 1" is barred (Height Advantage excepted: it is
     // no in-hex TEM here); a wreck is no unit. Column/Convoy, bridges and VBM do not exist here.
     if (p.tags['wreck'] === true) return 'A wreck is not a unit';
-    if (env.query('hex.tem', { hex: locOf(env.state, p)! }, 0) >= 1) return 'In-hex TEM of +1 or more: no WA for a vehicle (ASLRB B9.32)';
+    // A TEM for Infantry only (shellholes, B2.3) is no in-hex TEM of a vehicle's.
+    if (nonInfantryTem(env, locOf(env.state, p)!) >= 1) return 'In-hex TEM of +1 or more: no WA for a vehicle (ASLRB B9.32)';
   } else if (!mmc(env, p) && !smc(env, p) && !isCzPiece(p)) return 'Not an Infantry unit';
   if (p.loc.level || p.loc.sub === 'pb') return p.loc.sub === 'pb' ? 'A unit in a pillbox may not claim WA (ASLRB B9.32)' : 'Only a ground-level unit may claim WA (ASLRB B9.32)';
   if (wallSidesOf(env, p).length === 0) return 'No wall hexside of its hex at its level (ASLRB B9.32, B9.6)';
@@ -137,7 +139,8 @@ export function waIneligible(env: QueryEnv, p: Piece, withOthers = false): strin
 }
 
 /** A unit unable to claim an in-hex TEM of at least +1 must claim WA (B9.323). */
-export const mandatoryWa = (env: QueryEnv, p: Piece): boolean => p.loc.kind === 'hex' && env.query('hex.tem', { hex: locOf(env.state, p)! }, 0) < 1;
+export const mandatoryWa = (env: QueryEnv, p: Piece): boolean =>
+  p.loc.kind === 'hex' && (isVehicleDef(defOf(env, p)) ? nonInfantryTem(env, locOf(env.state, p)!) : env.query('hex.tem', { hex: locOf(env.state, p)! }, 0)) < 1;
 
 const othersClaim = (env: QueryEnv, p: Piece) => Object.values(env.state.pieces).some((q) => q.id !== p.id && q.side === p.side && locOf(env.state, q) === locOf(env.state, p) && hasWa(env, q) && !isBroken(q) && armed(env, q));
 

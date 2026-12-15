@@ -215,3 +215,42 @@ describe('B2.4, B2.3: a stack pushing a Gun into a shellhole hex', () => {
     expect(check(engine, s, { type: 'move.manhandle', to: 'uD7', declared: 1 })).toMatch(/may not be declared/);
   });
 });
+
+describe("B9.33: a firer's elevation advantage against the shellholes' TEM", () => {
+  // D7 the shellholes, at level 0. The Russian fires from a hill: the TEM is lost when his height above D7 exceeds the range.
+  const drm = (firerHex: string, terrain: Record<string, HexTerrainSpec>) => {
+    const { engine, state } = game([{ ...german, hex: 'uD7' }, { ...russian, hex: firerHex }], { terrain: { ...GROUND, ...terrain } });
+    const env = engine.env(state);
+    const attack = buildAttack(env, { units: ['r'], sw: [], target: 'uD7' }, 'prep', 'ru');
+    const a = env.explain('fire.drm', { attack }, 0);
+    const u = env.explain('fire.unitDrm', { attack, unit: 'g' }, 0);
+    return { total: a.value + u.value, ids: [...a.trace, ...u.trace].filter((t) => !t.suppressedBy && t.before !== t.after).map((t) => t.id) };
+  };
+
+  it('from level 2 in the next hex the TEM is lost; from level 1 there, or from level 2 two hexes off, it stands', () => {
+    const lost = drm('uD6', { uD6: { terrain: 'open', elevation: 2 } });
+    expect(lost.total).toBe(0);
+    expect(lost.ids).toContain('asl.shellholes.elevation');
+    const level1 = drm('uD6', { uD6: { terrain: 'open', elevation: 1 } });
+    expect(level1.total).toBe(1);
+    expect(level1.ids).not.toContain('asl.shellholes.elevation');
+    const twoOff = drm('uD5', { uD5: { terrain: 'open', elevation: 2 } });
+    expect(twoOff.total).toBe(1);
+    expect(twoOff.ids).not.toContain('asl.shellholes.elevation');
+  });
+
+  it('a stack entering at two MF under that fire has no TEM and takes FFMO as in Open Ground; then it ends its move', () => {
+    // 4 FP, DR 6+5 = 11: +1 TEM lost to the elevation, -1 FFNAM, -1 FFMO: Final DR 9.
+    const { engine, state } = game([german, { ...russian, hex: 'uD6' }], { terrain: { ...GROUND, uD6: { terrain: 'open', elevation: 2 } }, dice: [6, 5] });
+    let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    s = act(engine, s, { type: 'move.step', to: 'uD7' }).state;
+    const r = act(engine, s, { type: 'defFire', decl: { units: ['r'], sw: [], target: 'uD7' } });
+    const res = ev(r, 'sk1.fire.result').find((x) => x['unit'] === 'g')!;
+    expect(res['finalDr']).toBe(9);
+    expect((res['explain'] as { id: string }[]).map((x) => x.id)).toEqual(expect.arrayContaining(['asl.shellholes.elevation', 'asl.shellholes.elevation.ffmo']));
+    s = r.state;
+    for (let i = 0; i < 6 && engine.currentDecision(s)!.kind !== 'phase'; i++) s = act(engine, s, { type: 'defPass' }).state;
+    if (moveState(engine.env(s))) s = act(engine, s, { type: 'move.end' }).state;
+    expect(s.pieces['g']!.loc).toMatchObject({ kind: 'hex', hex: 'uD7' });
+  });
+});

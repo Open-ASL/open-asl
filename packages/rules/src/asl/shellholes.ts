@@ -1,10 +1,13 @@
 import type { HexId, PieceId, QueryEnv, RuleModule } from '@asl/engine';
-import { hexOfLoc, isGroundLoc, type LocId } from '../common/location';
-import { statics } from '../common/pieces';
+import { hexOfLoc, isGroundLoc, locOf, type LocId } from '../common/location';
+import { defOf, isVehicleDef, statics } from '../common/pieces';
 import type { FireAttackCtx } from '../sk1/fire';
 import { MOVE_ENTER, moveInternals, moveState, movingInfo, type MoveEnterFn, type MoveState } from '../sk1/movement';
 import { isBroken, isPinned, pieceOf } from '../sk1/status';
 import { terrainOf } from '../sk1/terrain';
+import { heightOf } from '../sk2/elevation';
+import { isEntrenched } from './entrenchments';
+import { wallTemDelta } from './roadblocks';
 
 /*
  * Shellholes (ASLRB B2.2-B2.4). Full ASL only: the Starter Kit knows shellholes from S35 SSR 1, entered at two MF, and
@@ -23,7 +26,10 @@ import { terrainOf } from '../sk1/terrain';
  * - A stack pushing a Gun into a shellhole hex has the same choice (`move.manhandle` with `declared: 1`): the pushing cost
  *   is twice the rate chosen, and the Manhandling DR takes the shellholes' +1 only at their own rate. B2.3: no TEM for
  *   Infantry Manhandling a Gun at either rate; the shellholes' rate spares them the FFMO.
- * Not here: the one-MF entry of a routing unit and its Interdiction (B2.4), a Snap Shot at a one-MF entry, and the entry
+ * - B9.33 (its last sentence): a firer's elevation advantage takes the shellholes' TEM away as it lowers a wall's, one per
+ *   full level by which its height above the base level of the hex exceeds the range; at 0 the unit is in Open Ground for
+ *   FFMO. Judged for fire on the IFT by units and their SW, and for a Fire Group by the firer that leaves the most.
+ * Not here: that reduction for ordnance (the TEM on its To Hit DR) and for Interdiction; the one-MF entry of a routing unit and its Interdiction (B2.4), a Snap Shot at a one-MF entry, and the entry
  * combined with a step beneath an entrenchment (B27.4); shellholes made in play by HE (B2.1); Cavalry, horse-drawn
  * vehicles, shellholes in a gully (B2.4, B19.4). While a stack stands in the hex at the one-MF rate the hex has no TEM
  * for every question asked of it, not for that stack alone.
@@ -57,6 +63,24 @@ const manhandlingIn = (env: QueryEnv, hex: LocId): boolean => {
 /** Whether Defensive First Fire `attack` takes the FFMO of a one-MF entry (B2.4): at a moving stack out of the shellholes, with no Hindrance. */
 export const shellholeFfmo = (env: QueryEnv, attack: FireAttackCtx): boolean =>
   !!attack.moving && !attack.moving.vehicle && !attack.moving.pinned && !attack.moving.noFfnamFfmo && !attack.snap && attack.hindrance === 0 && outOfShellholes(env, attack.target);
+
+/** Whether `unit`, in the shellholes, loses their TEM to the elevation of every firer of `attack` (B9.33). */
+function temLostToElevation(env: QueryEnv, attack: FireAttackCtx, unit: PieceId): boolean {
+  if (!isShellholes(env, attack.target) || attack.ordnance || attack.mine || attack.dc || attack.dcThrown || !attack.parts.length || attack.snap) return false;
+  const p = pieceOf(env, unit);
+  // A vehicle never has the TEM (B2.3); beneath an entrenchment, behind a wall or hedge, or claiming WA, the unit is not
+  // under the shellholes' TEM to begin with.
+  if (isVehicleDef(defOf(env, p)) || isEntrenched(p) || env.query('hex.tem', { hex: attack.target }, 0) < 1) return false;
+  const w = wallTemDelta(env, attack, unit);
+  if (w.o || w.wa) return false;
+  const map = statics(env).map;
+  const hex = hexOfLoc(attack.target);
+  const base = heightOf(env, hex);
+  return attack.parts.every((part) => {
+    const from = locOf(env.state, pieceOf(env, part.firer));
+    return !!from && Math.floor(heightOf(env, from) - base) - map.distance(hexOfLoc(from), hex) >= terrainOf(env, hex).tem;
+  });
+}
 
 export const aslShellholesModule: RuleModule = {
   id: 'asl.shellholes',
@@ -123,6 +147,24 @@ export const aslShellholesModule: RuleModule = {
       apply: (v) => v - 1,
     });
     // A unit pinned there is in the shellholes while the rest of its stack is not: it gets back the TEM and the FFMO.
+    // B9.33: the firer's elevation advantage against the shellholes' TEM, and the FFMO that follows at 0.
+    r.contribute({
+      id: 'asl.shellholes.elevation',
+      query: 'fire.unitDrm',
+      ref: 'ASLRB B9.33',
+      label: "no Shellholes TEM: the firer's elevation exceeds the range (ASLRB B9.33)",
+      when: ({ attack, unit }, env) => temLostToElevation(env, attack, unit),
+      apply: (v, { attack }, env) => v - terrainOf(env, attack.target).tem,
+    });
+    r.contribute({
+      id: 'asl.shellholes.elevation.ffmo',
+      query: 'fire.unitDrm',
+      ref: 'ASLRB B9.33',
+      label: '-1 FFMO: no Shellholes TEM left (ASLRB B9.33)',
+      when: ({ attack, unit }, env) =>
+        !!attack.moving && !attack.moving.vehicle && !attack.moving.pinned && !attack.moving.noFfnamFfmo && attack.hindrance === 0 && !isPinned(pieceOf(env, unit)) && temLostToElevation(env, attack, unit),
+      apply: (v) => v - 1,
+    });
     r.contribute({
       id: 'asl.shellholes.pinned',
       query: 'fire.unitDrm',

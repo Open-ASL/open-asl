@@ -443,6 +443,13 @@ function hexIndirectTem(env: QueryEnv, hex: HexId, froms: LosEnd[]): number | nu
   const reds = froms.map((f) => Math.max(0, Math.floor(f.height - base) - map.distance(f.hex, hex)));
   return Math.max(0, o.tem - 1 - (reds.length ? Math.min(...reds) : 0));
 }
+/** The kind of the one hexside obstacle whose TEM a unit takes against Indirect Fire (B9.34: only one, the best). */
+function indirectKind(env: QueryEnv, unitId: PieceId): HexsideObstacle['kind'] {
+  const p = pieceOf(env, unitId);
+  if (p.loc.kind !== 'hex') return 'wall';
+  const hex = p.loc.hex;
+  return env.query('los.hexsides', {}, []).filter((x) => (x.a === hex || x.b === hex) && levelOf(env, hex) === x.level).sort((x, y) => y.tem - x.tem)[0]?.kind ?? 'wall';
+}
 /** The B9.34 TEM `unit` takes against this Indirect Fire attack, or null. */
 function indirectTem(env: QueryEnv, attack: FireAttackCtx, unitId: PieceId): number | null {
   const p = pieceOf(env, unitId);
@@ -471,6 +478,23 @@ function indirectNoFfmo(env: QueryEnv, sc: ShotCtx): boolean {
   const from = sc.loc ?? sc.hex;
   const tem = hexIndirectTem(env, hexOfLoc(sc.target), [{ hex: hexOfLoc(from), height: heightOf(env, from) }]);
   return !!tem && tem > 0;
+}
+
+/**
+ * B9.34: "A hedge TEM reduced thusly to zero would still negate FFMO/Interdiction for a mortar whose LOF enters the hex via
+ * the hedge hexside": whether Indirect Fire `attack` reaches `unit` across a hedge hexside of its hex.
+ */
+function hedgeDeniesFfmo(env: QueryEnv, attack: FireAttackCtx, unitId: PieceId): boolean {
+  const p = pieceOf(env, unitId);
+  if (!attack.ordnance?.indirect || !isGroundLoc(attack.target) || p.loc.kind !== 'hex' || p.loc.level || p.loc.sub || isVehicleDef(defOf(env, p))) return false;
+  const hex = p.loc.hex;
+  const map = statics(env).map;
+  const hedges = env.query('los.hexsides', {}, []).filter((o) => o.kind === 'hedge' && (o.a === hex || o.b === hex) && levelOf(env, hex) === o.level);
+  if (!hedges.length) return false;
+  return attack.parts.some((part) => {
+    const from = firerPoint(env, part.firer);
+    return !!from && hedges.some((o) => crossingApplies(hexsideCrossing(map, from, { hex, height: heightOf(env, hex) }, o), hex, o));
+  });
 }
 
 /** A hidden roadblock of the hex whose TEM a unit there claimed is revealed (A12.33). */
@@ -750,11 +774,19 @@ export const aslRoadblocksModule: RuleModule = {
       id: 'asl.roadblock.indirect',
       query: 'fire.unitDrm',
       ref: 'ASLRB B9.34, B29.5',
-      label: ({ attack, unit }, env) => `${indirectDelta(env, attack, unit) >= 0 ? '+' : ''}${indirectDelta(env, attack, unit)} roadblock TEM vs Indirect Fire (+${indirectTem(env, attack, unit)}, in place of the in-hex TEM)`,
+      label: ({ attack, unit }, env) => `${indirectDelta(env, attack, unit) >= 0 ? '+' : ''}${indirectDelta(env, attack, unit)} ${indirectKind(env, unit)} TEM vs Indirect Fire (+${indirectTem(env, attack, unit)}, in place of the in-hex TEM)`,
       when: ({ attack, unit }, env) => indirectDelta(env, attack, unit) !== 0,
       apply: (v, { attack, unit }, env) => v + indirectDelta(env, attack, unit),
     });
     r.suppress<'ordnance.thDrm'>({ id: 'asl.roadblock.th.noFfmoIndirect', query: 'ordnance.thDrm', target: 'sk2.th.ffmo', ref: 'ASLRB B9.34', label: 'no FFMO behind the roadblock (B9.34)', when: (sc, env) => indirectNoFfmo(env, sc) });
+    r.contribute({
+      id: 'asl.walls.hedge-no-ffmo',
+      query: 'fire.unitDrm',
+      ref: 'ASLRB B9.34',
+      label: 'no FFMO: the fire enters across a hedge (its TEM 0 vs Indirect Fire)',
+      when: ({ attack, unit }, env) => ffmoApplies(env, attack) && !isPinned(pieceOf(env, unit)) && hedgeDeniesFfmo(env, attack, unit),
+      apply: (v) => v + 1,
+    });
     // A hidden roadblock whose TEM went on the To Hit DR is revealed (A12.33).
     r.on<{ target: LocId; explain: { id: string }[] }>({
       id: 'asl.roadblock.thReveal',

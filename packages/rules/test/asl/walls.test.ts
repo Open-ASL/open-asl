@@ -34,7 +34,7 @@ describe('B9.1 EX: a hedge is its hexside with both corners, whatever its drawin
     const hedge = game(pieces, [['yY7', 'yZ7', 'hedge']]);
     expect(los(hedge.engine, hedge.state, 'yY6', 'yZ7').clear).toBe(true);
     expect(wallTem(hedge.engine, hedge.state, 'g', 'r')).toMatchObject({ drm: 1 });
-    expect(wallTem(hedge.engine, hedge.state, 'g', 'r').label).toMatch(/hedge TEM.*hedge yY7–yZ7/);
+    expect(wallTem(hedge.engine, hedge.state, 'g', 'r').label).toMatch(/hedge TEM.*hedge Y7–Z7/);
     const bare = game(pieces, []);
     expect(wallTem(bare.engine, bare.state, 'g', 'r')).toMatchObject({ drm: 0 });
   });
@@ -243,5 +243,27 @@ describe('B9.4 EX: the hexside\'s one MF is added to the cost of the hex, never 
     // The step itself: three of the squad's four MF.
     const s = act(engine, act(engine, state, { type: 'move.start', units: ['g'] }).state, { type: 'move.step', to: 'yI8' }).state;
     expect(s.pieces['g']!.loc).toMatchObject({ hex: 'yI8' });
+  });
+});
+
+describe('B9.34: a hedge against Indirect Fire', () => {
+  it('its TEM is 0, yet it denies FFMO to a mortar whose fire enters the hex across it; fire from a side without a hedge keeps the FFMO', () => {
+    // A Russian squad moving in the Open Ground of O8, a hedge on O7-O8. One German fires from O6, across the hedge; the
+    // other from O10, where there is none. Each is taken as a mortar's Area Target Type hit, resolved on the IFT.
+    const { engine, state } = makeEngine({
+      board: 'y',
+      hexsides: [['yO7', 'yO8', 'hedge']],
+      scenario: { ...GE_RU, firstSide: 'ru' },
+      modules: ASL,
+      startPhase: 'MPh',
+      pieces: [{ id: 'r', def: 'ru.447', side: 'ru', hex: 'yO8' }, { id: 'g', def: 'ge.467', side: 'ge', hex: 'yO6' }, { id: 'g2', def: 'ge.467', side: 'ge', hex: 'yO10' }],
+    });
+    const env = engine.env(state);
+    const moving = { assault: false, viaRoadIntoWoodsRoad: false, from: 'yO9' };
+    const asMortar = (firer: string) => ({ ...buildAttack(env, { units: [firer], sw: [], target: 'yO8' }, 'first', 'ge', ['r'], moving), ordnance: { indirect: true, targetType: 'ATT' } }) as never;
+    const ids = (firer: string) => env.explain('fire.unitDrm', { attack: asMortar(firer), unit: 'r' }, 0).trace.filter((t) => !t.suppressedBy).map((t) => t.id);
+    expect(ids('g')).toContain('asl.walls.hedge-no-ffmo');
+    expect(ids('g')).not.toContain('asl.roadblock.indirect');
+    expect(ids('g2')).not.toContain('asl.walls.hedge-no-ffmo');
   });
 });

@@ -3,10 +3,12 @@ import { byId, defOf, isVehicleDef, otherSide, statics, swHeldBy } from '../comm
 import { locOf, type LocId } from '../common/location';
 import type { HexsideObstacle } from '../common/statics';
 import { PHASE_DECISION, PHASE_DONE, type PhaseDoneFn } from '../common/turn';
-import { knownEnemyAt } from '../sk1/known';
+import { isFortified } from '../sk1/fortified';
+import { visibleEnemyAt } from '../sk1/known';
 import { fireMarker, isBroken, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
 import { levelOf } from '../sk2/elevation';
 import { isTi } from './labor';
+import { isPrisoner } from './prisoners';
 import { vehicle } from '../sk3/status';
 
 /*
@@ -97,7 +99,10 @@ export function waIneligible(env: QueryEnv, p: Piece, withOthers = false): strin
   if (wallSidesOf(env, p).length === 0) return 'No wall hexside of its hex at its level (ASLRB B9.32, B9.6)';
   if (p.loc.pos?.ent) return 'A unit beneath an entrenchment may not claim WA (ASLRB B9.32)';
   if (p.loc.pos?.wire === 'on') return 'A unit on top of Wire may not claim WA (ASLRB B9.32)';
-  if (knownEnemyAt(env, locOf(env.state, p)!, p.side).length) return 'An enemy unit is in its Location (ASLRB B9.32)';
+  // "In a Fortified building possessing a Gun"; "a Location containing a non-hidden, non-prisoner enemy unit": a concealed
+  // enemy counts, a hidden one and a prisoner do not.
+  if (isFortified(env, locOf(env.state, p)!) && swHeldBy(env.state, p.id).some((s) => defOf(env, s).kind === 'gun')) return 'A unit possessing a Gun in a Fortified building may not claim WA (ASLRB B9.32)';
+  if (visibleEnemyAt(env, locOf(env.state, p)!, p.side).some((e) => !isPrisoner(e))) return 'An enemy unit is in its Location (ASLRB B9.32)';
   if ((isBroken(p) || !armed(env, p)) && !withOthers) return `${isBroken(p) ? 'A broken' : 'An unarmed'} unit claims WA only beside a unit of its side claiming it (ASLRB B9.32)`;
   return null;
 }

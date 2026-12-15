@@ -206,7 +206,7 @@ import { DirectorPicker, GunComposer } from './panels/GunComposer';
 import type { SmokeThrow } from '@asl/rules';
 import { DISRUPTED_NO_LOW_CRAWL, VOL_BREAK_DECISION, ammoShortage, isDisrupted } from '@asl/rules';
 import { maBffRefusal, maRmgRefusal, recallPrepRefusal, vehicleMgUnavailable, entrenchDrm, entrenchHexIllegal, entrenchers, entrenchmentKnownTo, entrenchmentMf, entrenchmentName, entrenchmentRoom, isEntrenched, smc, stackEntrenchment, mineStepChoices, mineTbThrough, removeMinesIllegal, sideToward as mineSideToward, lastMineAttacks } from '@asl/rules';
-import { climbFace, climbLevel, isClimbing, printedWallBetween, WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
+import { climbFace, climbLevel, isClimbing, printedWallBetween, WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, WA_WINDOW_DECISION, WA_CLAIM_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
 import { enemyVehicleAt, shotContext, heroOwnFpForfeit, isHeroLike } from '@asl/rules';
 import { ewdMoveHint } from './game/nationality';
 import { isCommissarCounter, humanWaveState, hwPending, hwWindowIllegal, hwWindowsPending, ACQ_CHOICE_DECISION, CONCEAL_RTPH_DECISION, backblastFrom, mmc, squadEquivalents, LEADER_PTC_DECISION, ONCE_DR_DECISION, actionIllegal, onceDrRules, ordnanceWeaponIllegal, ordnanceShotLimit, banzaiStepRefusal, banzaiSteps, banzaiState, banzaiWindowsPending, concealRtphUnits, concealmentActive, declareIllegal as banzaiIllegal, dcChargeOptions, isJapanese, obConcealment, redactState } from '@asl/rules';
@@ -7214,7 +7214,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     }
     // Full ASL: Wall Advantage over the wall hexsides (a roadblock) of the hex (ASLRB B9.32, B9.322); a mandatory one is the engine's.
     // In the RPh the claims wait for the end-of-RPh step, the ATTACKER first (B9.322).
-    if ((decision.kind === 'phase' || decision.kind === WA_RPH_DECISION) && fullAslRules) {
+    if ((decision.kind === 'phase' || decision.kind === WA_RPH_DECISION || decision.kind === WA_WINDOW_DECISION) && fullAslRules) {
       for (const p of waUnitsHere(env, unitsHere, owner)) {
         const forfeit = hasWa(env, p);
         const type = forfeit ? 'wa.forfeit' : 'wa.claim';
@@ -8873,6 +8873,39 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   </div>
                 </div>
               )}
+              {decision.kind === WA_WINDOW_DECISION && decision.owner === owner && (
+                // An enemy attack on the hex is completed (ASLRB B9.322): Wall Advantage held there by choice may be given up now.
+                <div className="composer">
+                  <p className="hint">
+                    The attack on {hexLabel(String(decision.data?.['hex'] ?? ''))} is over. Your units there hold Wall Advantage by choice: forfeit it from the hex menu to take the in-hex TEM against what comes next, or keep it
+                    (ASLRB B9.31, B9.322).
+                  </p>
+                  <div className="buttons">
+                    <button className="primary" onClick={() => run({ type: 'wa.done' })}>
+                      Keep Wall Advantage
+                    </button>
+                  </div>
+                </div>
+              )}
+              {decision.kind === WA_CLAIM_DECISION && decision.owner === owner && (() => {
+                // The enemy across a shared wall or hedge has just lost Wall Advantage by starting to move (ASLRB B9.322, B9.41):
+                // claim it now, before the mover can gain it where it goes, or leave it.
+                const units = (decision.data?.['units'] as string[] | undefined) ?? [];
+                const names = units.map((u) => (state.pieces[u] ? pieceLabel(env, state.pieces[u]!).replace(/^\S+ /, '') : u)).join(', ');
+                return (
+                  <div className="composer">
+                    <p className="hint">
+                      The enemy across the wall or hedge has given up Wall Advantage by moving. {names} may claim it now: the wall TEM across its hexsides and no in-hex TEM, and the enemy is denied it (ASLRB B9.321, B9.322, B9.41).
+                    </p>
+                    <div className="buttons">
+                      <button className="primary" onClick={() => run({ type: 'wa.answer', claim: units })}>
+                        Claim Wall Advantage
+                      </button>
+                      <button onClick={() => run({ type: 'wa.answer', claim: [] })}>Do not claim</button>
+                    </div>
+                  </div>
+                );
+              })()}
               {decision.kind === OVR_EVADE && decision.owner === owner && (() => {
                 // Full ASL Infantry OVR (ASLRB A4.151): the SMC stays (mandatory TPBF if armed, then CC) or slips away.
                 const smcId = decision.data?.['smc'] as string;

@@ -111,7 +111,7 @@ export { aslSwRepairModule } from './swRepair';
 export { aslTerrainModule } from './terrain';
 export { MANDATORY_TPBF, aslTpbfModule, mandatoryTpbfDecl, mandatoryTpbfDue, mandatoryTpbfIllegal, mandatoryTpbfOf, openMandatoryTpbf, type MandatoryTpbfAction } from './tpbf';
 export { OVR_EVADE, OVR_FAILED, OVR_PLACE, aslInfantryOvrModule, ovrIllegal, ovrNtcDrm, ovrTarget, slipAwayHexes, slipAwayIllegal, type OvrNtcEvent, type OvrPlaceAction, type OvrSlipAction, type OvrStayAction } from './infantryOvr';
-export { aslWallAdvantageModule, WA_CONTEST, forfeitWa, waUnseenAcross, type WaContestFn, WA_TAG, WA_RPH_DECISION, acrossObstacle, hasWa, hasWaOver, mandatoryWa, waClaimIllegal, waDeniers, waForfeitIllegal, waIneligible, waUnits, wallSidesOf, type WaAction } from './wallAdvantage';
+export { aslWallAdvantageModule, WA_CONTEST, forfeitWa, waUnseenAcross, type WaContestFn, WA_TAG, WA_RPH_DECISION, WA_WINDOW_DECISION, WA_CLAIM_DECISION, type WaAnswerAction, acrossObstacle, hasWa, hasWaOver, mandatoryWa, waClaimIllegal, waDeniers, waForfeitIllegal, waIneligible, waUnits, wallSidesOf, type WaAction } from './wallAdvantage';
 export { aslClearanceModule, CLEARANCE_EXT, CLEARANCE_RULE, clearanceSideFor, defaultTbHexsides, clearanceCandidates, clearanceIllegal, clearanceLaborKey, clearanceSide, clearanceTargets, clearanceTasks, clearanceUnitIllegal, pendingTasksAt, taskDrm, type ClearanceDeclare, type ClearanceKind, type ClearanceTask } from './clearance';
 export { aslWallsModule, printedWallBetween, printedWallObstacles } from './walls';
 export { aslCliffsModule, cliffBetween, cliffFire, iftCliffRefusal, ordnanceCliffRefusal } from './cliffs';

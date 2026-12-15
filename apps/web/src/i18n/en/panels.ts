@@ -405,6 +405,8 @@ export const panels = {
   /** Temporarily Immobilized. */
   'panels.stackInspector.statusTi': 'TI',
   'panels.stackInspector.statusWa': 'Wall Advantage',
+  /** On a cliff face (ASLRB B11.4). */
+  'panels.stackInspector.statusClimb': 'Climbing',
   'panels.stackInspector.statusManhandled': 'Manhandled',
   'panels.stackInspector.statusRphAction': 'Acted this RPh',
   'panels.stackInspector.statusCe': 'CE',

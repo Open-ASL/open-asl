@@ -400,6 +400,8 @@ const LONG_PRESS_MOUSE_MS = 600;
 const LONG_PRESS_SLOP = 10;
 /** A Gun is a 5/8" counter: 60 px at this scale (SW and personnel are 1/2", 48 px). */
 const GUN = 60;
+/** The colour of a Climb counter by its level, as printed (ASLRB B11.43): -1 olive, 0 white, 1 grey, 2 yellow, 3 magenta, 4 red-orange. */
+export const climbColour = (level: number): number => (level <= -1 ? 0xa8a030 : level === 0 ? 0xffffff : level === 1 ? 0xc4c4c4 : level === 2 ? 0xffff55 : level === 3 ? 0xf23bf2 : 0xf04020);
 /** How long a redraw waits for new counter art before drawing without it (it draws again when the art lands). */
 const PRELOAD_WAIT_MS = 1500;
 /** How long (ms) the render loop keeps running after the last change to the picture before it sleeps. */
@@ -3904,14 +3906,18 @@ export function BoardView({
           const letter = gunIdents(s, env).get(p.id);
           if (letter) box.addChild(identBadge(letter, 9, 9, 8));
         }
-        const badges = d.kind === 'gun' ? unitBadges(p, isCaptured(env as never, p)) : [...(!bare && qmarkCovered(markersOf(p)) ? ['?'] : []), ...(o.onRoad?.has(p.id) ? ['ROAD'] : []), ...(o.assaultMoving?.has(p.id) ? ['AM'] : []), ...(o.inBypass?.has(p.id) ? ['BYP'] : []), ...(o.snap?.units.has(p.id) ? ['SNAP'] : []), ...(o.smokeTried?.has(p.id) ? ['SMK'] : []), ...(typeof p.tags['wa'] === 'string' ? ['WA'] : []), ...(clearingUnits(s).has(p.id) ? ['TASK'] : [])];
+        const badges = d.kind === 'gun' ? unitBadges(p, isCaptured(env as never, p)) : [...(!bare && qmarkCovered(markersOf(p)) ? ['?'] : []), ...(o.onRoad?.has(p.id) ? ['ROAD'] : []), ...(o.assaultMoving?.has(p.id) ? ['AM'] : []), ...(o.inBypass?.has(p.id) ? ['BYP'] : []), ...(o.snap?.units.has(p.id) ? ['SNAP'] : []), ...(o.smokeTried?.has(p.id) ? ['SMK'] : []), ...(typeof p.tags['wa'] === 'string' ? ['WA'] : []), ...(typeof p.tags['climb'] === 'number' ? [`Climb ${p.tags['climb']}`] : []), ...(clearingUnits(s).has(p.id) ? ['TASK'] : [])];
         // The top counter of a stack this seat may not inspect: a closed eye and the stack's height (full ASL A12.16).
         const notInspected = uninspected.get(p.id);
         if (notInspected) box.addChild(uninspectedChip(notInspected.height));
         badges.forEach((label, k) => {
-          const bg = new Graphics().roundRect(size - 26, 2 + k * 14, 24, 12, 3).fill({ color: label === 'CAPT' ? 0xc0392b : label === 'ROAD' ? 0x8a6a2c : label === 'BYP' ? 0xc77d0a : label === 'SNAP' ? 0x2f7fd6 : label === 'SMK' ? 0x5b6670 : label === 'AM' ? 0x1f8a5b : label === 'WA' ? 0x6b5b3e : label === 'TASK' ? 0x7a4bb0 : 0x2a2a2a, alpha: 0.9 });
-          const tx = new Text({ text: badgeText(label), style: { fontSize: 9, fill: 0xffffff, fontWeight: 'bold' } });
-          tx.position.set(size - 24, 2 + k * 14);
+          // A Climbing unit's badge is its Climb counter: wider than the others for the word, on that level's colour, in
+          // dark lettering (ASLRB B11.43; the printed counters: -1 olive, 0 white, 1 grey, 2 yellow, 3 magenta, 4 red).
+          const climb = label.startsWith('Climb ') ? Number(label.slice(6)) : null;
+          const w = climb === null ? 24 : 42;
+          const bg = new Graphics().roundRect(size - 2 - w, 2 + k * 14, w, 12, 3).fill({ color: climb !== null ? climbColour(climb) : label === 'CAPT' ? 0xc0392b : label === 'ROAD' ? 0x8a6a2c : label === 'BYP' ? 0xc77d0a : label === 'SNAP' ? 0x2f7fd6 : label === 'SMK' ? 0x5b6670 : label === 'AM' ? 0x1f8a5b : label === 'WA' ? 0x6b5b3e : label === 'TASK' ? 0x7a4bb0 : 0x2a2a2a, alpha: climb !== null ? 1 : 0.9 });
+          const tx = new Text({ text: climb !== null ? label : badgeText(label), style: { fontSize: 9, fill: climb !== null ? 0x111111 : 0xffffff, fontWeight: 'bold' } });
+          tx.position.set(size - w, 2 + k * 14);
           box.addChild(bg, tx);
         });
         // Slide from where the counter was last drawn (or is right now, if it was mid-slide).

@@ -59,6 +59,7 @@ const STATUS = [
   // Full ASL: Temporarily Immobilized for the Player Turn (ASLRB A4.8).
   ['ti', 'panels.stackInspector.statusTi'],
   ['wa', 'panels.stackInspector.statusWa'],
+  ['climb', 'panels.stackInspector.statusClimb'],
   ['manhandled', 'panels.stackInspector.statusManhandled'],
   // Full ASL: what a unit or leader did this RPh, so his other RPh actions are closed (ASLRB A1.31, A1.32, A3.1, A10.7).
   ['rphAction', 'panels.stackInspector.statusRphAction'],

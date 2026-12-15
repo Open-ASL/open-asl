@@ -206,8 +206,8 @@ import { DirectorPicker, GunComposer } from './panels/GunComposer';
 import type { SmokeThrow } from '@asl/rules';
 import { DISRUPTED_NO_LOW_CRAWL, VOL_BREAK_DECISION, ammoShortage, isDisrupted } from '@asl/rules';
 import { maBffRefusal, maRmgRefusal, recallPrepRefusal, vehicleMgUnavailable, entrenchDrm, entrenchHexIllegal, entrenchers, entrenchmentKnownTo, entrenchmentMf, entrenchmentName, entrenchmentRoom, isEntrenched, smc, stackEntrenchment, mineStepChoices, mineTbThrough, removeMinesIllegal, sideToward as mineSideToward, lastMineAttacks } from '@asl/rules';
-import { printedWallBetween, WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
-import { enemyVehicleAt, heroOwnFpForfeit, isHeroLike, shotContext } from '@asl/rules';
+import { climbFace, climbLevel, isClimbing, printedWallBetween, WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
+import { enemyVehicleAt, shotContext, heroOwnFpForfeit, isHeroLike } from '@asl/rules';
 import { ewdMoveHint } from './game/nationality';
 import { isCommissarCounter, humanWaveState, hwPending, hwWindowIllegal, hwWindowsPending, ACQ_CHOICE_DECISION, CONCEAL_RTPH_DECISION, backblastFrom, mmc, squadEquivalents, LEADER_PTC_DECISION, ONCE_DR_DECISION, actionIllegal, onceDrRules, ordnanceWeaponIllegal, ordnanceShotLimit, banzaiStepRefusal, banzaiSteps, banzaiState, banzaiWindowsPending, concealRtphUnits, concealmentActive, declareIllegal as banzaiIllegal, dcChargeOptions, isJapanese, obConcealment, redactState } from '@asl/rules';
 import { counterTerrainIllegal, defaultFortPlacement, fortArea, fortCounters, fortKindName, fortPlaceIllegal, fortPools, fortSetupIllegal, fortificationView, fortificationsParams, hipIllegal, isPillboxLoc, roadblockExtension, type FortPlacement } from '@asl/rules';
@@ -3427,6 +3427,27 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         active: bypassPick?.id === id,
         hint: t('screen.bypass.hint', { text }),
         onClick: () => setBypassPick({ id, action: b.a, text }),
+      });
+    }
+    // Full ASL Climbing (ASLRB B11.4): a stack beside a cliff that has spent no MF is offered the two corners of the cliff
+    // hexside as handles on the face; the one picked is where fire at it is traced to (B11.42).
+    for (const a of legal) {
+      if (a.type !== 'move.climb') continue;
+      const across = a['across'] as HexId;
+      const corner = a['corner'] as number;
+      const dir = a['dir'] as 'up' | 'down';
+      if (ms.units.some((u) => isClimbing(state.pieces[u]))) continue;
+      const lower = (statics.map.hex(ms.hex)?.elevation ?? 0) <= (statics.map.hex(across)?.elevation ?? 0) ? ms.hex : across;
+      const upper = lower === ms.hex ? across : ms.hex;
+      out.push({
+        id: `climb-${across}-${corner}`,
+        hex: lower,
+        corner,
+        glyph: dir === 'up' ? '▲' : '▼',
+        tone: 'turret',
+        tag: 'Climb · all MF',
+        hint: `Climb the ${short(lower)}–${short(upper)} cliff at this corner (${dir === 'up' ? 'ascending' : 'descending'}): all MF; Falling DR 9 or less gains a level, 10 or 11 none, 12 eliminates the unit; CX and Hazardous Movement on the face; fire at it is traced to this corner (ASLRB B11.4, B11.41, B11.42)`,
+        onClick: () => run({ type: 'move.climb', across, corner, dir }, true),
       });
     }
     return out;
@@ -7169,6 +7190,28 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     for (const en of [...keepEntries(env, decision, owner, hex, (a) => plain(session.check(a as never))), ...chargeHardenEntries(env, decision, owner, hex, (a) => plain(session.check(a as never)))])
       items.push(action(en.label, () => run(en.action as never), { icon: en.icon, disabled: !!en.why, hint: en.why ?? en.hint, ...(en.images ? { images: en.images } : {}) }));
 
+    // Full ASL Climbing (ASLRB B11.43, B11.432): a stack on a cliff face goes on up or down a level in its MPh, and a unit
+    // at the level of the top or of the foot leaves the face in its APh.
+    if (decision.kind === 'phase' && fullAslRules) {
+      for (const a of legal) {
+        if (a.type !== 'move.climb' || !ms || ms.hex !== hex || !ms.units.some((u) => isClimbing(state.pieces[u]))) continue;
+        const dir = a['dir'] as 'up' | 'down';
+        items.push(action(dir === 'up' ? 'Climb up a level (all MF)' : 'Climb down a level (all MF)', () => run({ type: 'move.climb', across: a['across'], corner: a['corner'], dir }, true), { icon: dir === 'up' ? '▲' : '▼', hint: 'Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated (ASLRB B11.41, B11.43)' }));
+      }
+      for (const p of unitsHere.filter((x) => x.side === owner && isClimbing(x))) {
+        if (phase !== 'APh') continue;
+        const why = plain(session.check({ type: 'climb.off', units: [p.id] }));
+        const face = climbFace(p);
+        const top = !!face && climbLevel(p) === (statics.map.hex(face.upper)?.elevation ?? 0);
+        items.push(
+          action(`${top ? `Advance over the cliff top into ${hexLabel(face!.upper)}` : 'Step off the cliff face'} (${pieceLabel(env, p).replace(/^\S+ /, '')})`, () => run({ type: 'climb.off', units: [p.id] }), {
+            icon: '➜',
+            disabled: !!why,
+            hint: why ?? 'Off the Climb counter, CX (ASLRB B11.432, B11.434)',
+          }),
+        );
+      }
+    }
     // Full ASL: Wall Advantage over the wall hexsides (a roadblock) of the hex (ASLRB B9.32, B9.322); a mandatory one is the engine's.
     // In the RPh the claims wait for the end-of-RPh step, the ATTACKER first (B9.322).
     if ((decision.kind === 'phase' || decision.kind === WA_RPH_DECISION) && fullAslRules) {

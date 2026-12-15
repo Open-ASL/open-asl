@@ -2900,6 +2900,14 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       case 'asl.move.minimum':
         out.push({ seq: e.seq, kind: 'info', text: `  ${t('game.describe.moveMinimum', { units: (p['units'] as string[]).map(name).join(', '), count: (p['units'] as string[]).length, hex: hexLabel(String(p['to'])), cost: String(p['cost']) })}` });
         break;
+      case 'asl.climb': {
+        const how = p['outcome'] === 'climbs' ? `${p['dir'] === 'up' ? 'up' : 'down'} to level ${p['to']}` : p['outcome'] === 'stays' ? `no progress, still Climbing at level ${p['from']}` : 'it falls and is eliminated';
+        out.push({ seq: e.seq, kind: 'check', text: `  ${name(p['unit'] as string)} Climbs the ${hexLabel(String(p['lower']))}–${hexLabel(String(p['upper']))} cliff: Falling DR ${drText(p['dr'] as number[])} — ${how}${p['commando'] ? ' (Commando)' : ''} (ASLRB B11.41)` });
+        break;
+      }
+      case 'asl.climb.off':
+        out.push({ seq: e.seq, kind: 'info', text: `  ${(p['units'] as string[]).map(name).join(', ')} ${p['to'] === p['upper'] ? `advances over the cliff top into ${hexLabel(String(p['to']))}` : 'steps off the cliff face'}: CX (ASLRB B11.432)` });
+        break;
       case 'asl.shellholes.open':
         out.push({ seq: e.seq, kind: 'info', text: `  ${(p['units'] as string[]).map(name).join(', ')} ${(p['units'] as string[]).length > 1 ? 'enter' : 'enters'} the shellhole hex ${hexLabel(String(p['hex']))} at the one-MF rate: not in the shellholes this MPh, no TEM and open to FFMO until pinned (ASLRB B2.4)` });
         break;

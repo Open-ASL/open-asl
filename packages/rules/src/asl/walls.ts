@@ -18,7 +18,10 @@ import { moverDef } from '../sk3/status';
  * - B9.35: between hexes at different Base Levels the wall or hedge stands on the lower one unless it is a Hillside one
  *   (B9.6). Board 3 has four such hexsides (U4-V4, U5-V4, L5-M6, L6-M6), each with lower-level ground drawn between it
  *   and the Crest Line, so none is a Hillside wall or hedge and every printed one is given the lower level.
- * - B9.4: Infantry crossing one pay one MF more, after the cost of the hex entered and any doubling.
+ * - B9.4: Infantry crossing one pay one MF more, after the cost of the hex entered and any doubling; a Bypass begun from
+ *   the hex across it pays it too (the B9.42 EX).
+ * - B9.42: a LOS to a vertex (a stack in Bypass, a Snap Shot's two) has the wall or hedge that ends there when it runs
+ *   along it, or reaches the vertex through the hex across it from the target's (`hexsideCrossing`, `wallTems`).
  * - B9.4 and the Terrain Chart, vehicles: a fully tracked vehicle crosses a wall or a hedge for one MP on top of the cost
  *   of the hex; an Armored Car crosses a hedge for three, and no wall; an unarmored vehicle crosses neither. No Bog Check
  *   is taken for the crossing.
@@ -117,6 +120,8 @@ export const aslWallsModule: RuleModule = {
       },
       apply: (v) => v + 1,
     });
+    // The B9.42 EX: "2 MF crossing the hedge and bypassing Q5": a Bypass begun from the hex across a wall or hedge crosses it.
+    r.contribute({ id: 'asl.walls.bypass', query: 'bypass.entryCost', ref: 'ASLRB B9.4, B9.42', apply: (v, { from, hex }, env) => (from !== hex && printedWallBetween(env, from, hex) ? v + 1 : v) });
     r.contribute({
       id: 'asl.walls.vehicle',
       query: 'vehicle.stepIllegal',

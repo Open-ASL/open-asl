@@ -114,6 +114,8 @@ export interface FireAttackCtx {
   vca?: number;
   /** Full ASL: a Snap Shot at the hexside the moving stack crossed (`FireDeclaration.snap`, ASLRB A8.15). */
   snap?: [HexId, HexId];
+  /** Full ASL: the corner each firing hex traces its LOS to, at a stack in Bypass (`FireDeclaration.at`, ASLRB A4.34, B9.42). */
+  at?: Record<HexId, [HexId, HexId]>;
   /**
    * Full ASL: one of the two attacks of a Spraying Fire declaration (`FireDeclaration.spray`, ASLRB A9.5, A7.34): `locs` the
    * two target Locations in declared order. `residualOnly`: the Location without the moving unit in the MPh, where the
@@ -963,6 +965,7 @@ export function buildAttack(
     ...(decl.tca !== undefined ? { tca: decl.tca } : {}),
     ...(decl.vca !== undefined ? { vca: decl.vca } : {}),
     ...(decl.snap ? { snap: decl.snap } : {}),
+    ...(decl.at && Object.keys(decl.at).length ? { at: decl.at } : {}),
     ...(decl.mgHelpers && Object.keys(decl.mgHelpers).length ? { mgHelpers: decl.mgHelpers } : {}),
     ...(decl.mol !== undefined ? { mol: decl.mol } : {}),
     ...(molVsAfv !== undefined ? { molVsAfv } : {}),

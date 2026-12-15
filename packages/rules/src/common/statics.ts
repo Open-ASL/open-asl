@@ -453,7 +453,11 @@ export interface HexsideCrossing {
   crossed: boolean;
   /** The thread runs exactly along the hexside (B9.2, B9.42). */
   along: boolean;
-  /** The thread ends at a vertex of the hexside: the hex of the obstacle (`a` or `b`) on whose side the other end lies, or null when on the line (B9.42). */
+  /**
+   * The thread ends at a vertex of the hexside: the hex of the obstacle (`a` or `b`) it reaches the vertex through, its
+   * hexside with the third hex there included; `'third'` through that third hex; null when it comes in on the hexside's own
+   * line from between the two (B9.42).
+   */
   vertexFrom?: HexId | null;
   /** The thread crosses an extension segment (B29.2), whose hex is named. */
   extension?: HexId[];

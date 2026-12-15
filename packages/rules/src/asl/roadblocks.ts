@@ -1,6 +1,6 @@
 import type { Ctx, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { byId, defOf, isVehicleDef, otherSide, personnelAt, statics } from '../common/pieces';
-import { acrossSide, cornerPoint, sideToward } from '../common/hexCorners';
+import { acrossSide, cornerBetween, cornerPoint, sideToward } from '../common/hexCorners';
 import { hexOfLoc, isGroundLoc, locOf, type LocId } from '../common/location';
 import { hexPixel, hexsideBlocks, hexsideCrossing, hexsideTouches } from '../common/map';
 import type { HexsideCrossing, HexsideObstacle, LosEnd } from '../common/statics';
@@ -141,8 +141,15 @@ function wallTems(env: QueryEnv, attack: FireAttackCtx, unit: Piece): WallTem[] 
     for (const part of attack.parts) {
       const from = firerPoint(env, part.firer);
       if (!from) continue;
-      const los = firerLos(env, locOf(env.state, pieceOf(env, part.firer))!, { target: attack.target, ...(attack.snap ? { snap: attack.snap } : {}) });
-      const c = los.hexsides?.find((x) => x.id === o.id) ?? hexsideCrossing(map, from, { hex, height: base }, o);
+      // B9.42: at a stack in Bypass the LOS runs to the corner the firing hex chose, and a Snap Shot's to both corners of
+      // its hexside; the wall is judged at each such corner, and counts if it does at one.
+      const pt = attack.at?.[from.hex];
+      const corner = pt ? cornerBetween(map, hex, pt[0], pt[1]) : null;
+      const snapSide = attack.snap ? sideToward(map, hex, attack.snap[0] === hex ? attack.snap[1] : attack.snap[0]) : null;
+      const corners = snapSide !== null ? [snapSide, snapSide + 1] : corner !== null ? [corner] : [];
+      const los = firerLos(env, locOf(env.state, pieceOf(env, part.firer))!, { target: attack.target, ...(attack.snap ? { snap: attack.snap } : {}), ...(attack.at ? { at: attack.at } : {}) });
+      const cs = corners.length ? corners.map((vertex) => hexsideCrossing(map, from, { hex, height: base, vertex }, o)) : [los.hexsides?.find((x) => x.id === o.id) ?? hexsideCrossing(map, from, { hex, height: base }, o)];
+      const c = cs.find((x) => (inWallHex && crossingApplies(x, hex, o)) || (lengthwise && x.along)) ?? cs[0]!;
       const wall = (inWallHex && crossingApplies(c, hex, o)) || (lengthwise && c.along);
       // The extension's TEM applies only to Direct Fire (B29.3 EXC), to a unit in its hex fired on across it.
       const ext = !wall && !attack.ordnance?.indirect && !!c.extension?.includes(hex);
@@ -238,7 +245,9 @@ function wallTemCore(env: QueryEnv, attack: FireAttackCtx, unitId: PieceId): { d
   // attack secures a hit on the To Hit Table, so it is ordnance there (A9.61, the Index's "Ordnance"). No PRC exist here.
   if (isEntrenched(p) || (isVehicleDef(defOf(env, p)) && attack.ordnance)) return { delta: 0, tem: 0, o: null, wa: false };
   const walls = wallTems(env, attack, p);
-  const hexTem = attack.snap ? 0 : Math.max(0, env.query('hex.tem', { hex: attack.target }, 0));
+  // No in-hex TEM to stand in for where the attack takes none: a Snap Shot, a moving stack in Bypass (B13.3, B23.31).
+  const noHexTem = !!attack.snap || (!!attack.moving && !!attack.targets && env.explain('fire.drm', { attack }, 0).trace.some((t) => t.id === 'sk1.drm.tem' && !!t.suppressedBy));
+  const hexTem = noHexTem ? 0 : Math.max(0, env.query('hex.tem', { hex: attack.target }, 0));
   const wa = p.loc.kind === 'hex' && walls.some((w) => !w.extension && hasWaOver(env, p, w.o));
   const waSides = env.query('los.hexsides', {}, []).filter((o) => hasWaOver(env, p, o));
   if (waSides.length) {

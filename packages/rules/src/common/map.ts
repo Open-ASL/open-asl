@@ -900,6 +900,9 @@ const near = (p: { x: number; y: number }, q: { x: number; y: number }, d = 1) =
  * How the thread between two LOS ends meets one hexside obstacle (pure geometry, map pixels): crossed between its ends
  * (vertices included, B9.1), run along exactly, ended at one of its vertices, or across an extension segment.
  */
+/** `HexsideCrossing.vertexFrom` for a thread that reaches the vertex through the third hex there, neither of the hexside's two. */
+export const THIRD_HEX = 'third';
+
 export function hexsideCrossing(map: Pick<GameMap, 'hex'>, from: LosEnd, to: LosEnd, o: HexsideObstacle): HexsideCrossing {
   const ha = map.hex(o.a)!;
   const A = losEndPoint(map.hex(from.hex)!, from);
@@ -918,12 +921,22 @@ export function hexsideCrossing(map: Pick<GameMap, 'hex'>, from: LosEnd, to: Los
     const h = segmentHit(A, B, P, Q);
     if (h && h.u >= -0.02 && h.u <= 1.02 && h.t > 0.01 && h.t < 0.99) out.crossed = true;
   }
-  // A thread ending at a vertex of the hexside (a Bypass corner, a Snap Shot's corner, B9.42): which side the other end is on.
+  // A thread ending at a vertex of the hexside (a Bypass corner, a Snap Shot's corner, B9.42): the hex it reaches the vertex
+  // through. Three hexes meet there, each a third of the way round: the two of the hexside and a third one. A thread that
+  // comes in along the hexside between one of the two and the third counts as through that one ("including its hexsides").
   for (const [end, other] of [[A, B], [B, A]] as const) {
     if (!out.along && (near(end, P) || near(end, Q))) {
-      const sb = sideOf(P, Q, other);
-      const ca = sideOf(P, Q, losEndPoint(ha, { hex: o.a, height: 0 }));
-      out.vertexFrom = Math.abs(sb) < 1 ? null : Math.sign(sb) === Math.sign(ca) ? o.a : o.b;
+      const [V, W] = near(end, P) ? [P, Q] : [Q, P];
+      const ang = (z: { x: number; y: number }) => Math.atan2(z.y - V.y, z.x - V.x);
+      const apart = (x: number, y: number) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
+      const d = ang(other);
+      const toA = ang(losEndPoint(ha, { hex: o.a, height: 0 }));
+      // The other hex of the hexside lies as far beyond it as `a` lies before it; the third hex straight on from the hexside.
+      const da = apart(d, toA);
+      const db = apart(d, 2 * ang(W) - toA);
+      const dt = apart(d, ang(W) + Math.PI);
+      const EPS = 0.02;
+      out.vertexFrom = dt < da - EPS && dt < db - EPS ? THIRD_HEX : Math.abs(da - db) < EPS ? null : da < db ? o.a : o.b;
     }
   }
   const ext: HexId[] = [];

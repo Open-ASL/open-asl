@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState, RuleModule } from '@asl/engine';
-import { aslCoreModules, buildAttack, cornerBetween, fortCounters, moveState, piecesModule, statics, turnModule, vehicleEntryCost, type FortPlacement } from '../../src';
+import { aslCoreModules, buildAttack, cornerBetween, fortCounters, moveState, movingInfo, piecesModule, statics, turnModule, vehicleEntryCost, type FortPlacement } from '../../src';
 import { entrenchedFirerBlocked } from '../../src/asl/roadblocks';
 import { firerLos } from '../../src/sk1/fire';
 import { sk1CoreModules } from '../../src/sk1';
@@ -389,5 +389,58 @@ describe('B9.4 and the Terrain Chart: a vehicle crossing a wall or hedge', () =>
   it('an unarmored vehicle crosses neither', () => {
     expect(step('ge.truck', 'yN6').why).toMatch(/An unarmored vehicle may not cross a wall/);
     expect(step('ge.truck', 'yO6').why).toMatch(/An unarmored vehicle may not cross a hedge/);
+  });
+});
+
+describe('B9.42 EX (41Q4): a LOS to a vertex, at a unit in Bypass and by a Snap Shot', () => {
+  // Board 41 is not in the repository: the example on a bare board with the same hex names, as read from the illustration.
+  // Q4 woods, Q5 a building; hedges on Q4-Q5 and O4-P4. The 4-6-7 makes the example's moves; each row then asks whether
+  // Defensive First Fire from a hex takes the hedge TEM against it, by the attack as it would be declared (the corner
+  // chosen, or the hexside of the Snap Shot).
+  const TERRAIN41 = { yQ4: { terrain: 'woods' }, yQ5: { terrain: 'building-wood', buildingId: 'Q5' } };
+  const HEDGES41: Side[] = [['yQ4', 'yQ5', 'hedge'], ['yO4', 'yP4', 'hedge']];
+  type Step = { to: string; bypass?: string[] };
+  const hedgeFrom = (firer: string, start: string, steps: Step[], how: { corner?: [string, string]; snap?: [string, string] }) => {
+    const { engine, state } = makeEngine({ board: 'y', terrain: TERRAIN41 as never, hexsides: HEDGES41, scenario: { ...GE_RU, firstSide: 'ge' }, modules: ASL, startPhase: 'MPh', pieces: [{ id: 'g', def: 'ge.467', side: 'ge', hex: start }, { id: 'r', def: 'ru.447', side: 'ru', hex: firer }] });
+    let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    for (const step of steps) {
+      for (let i = 0; i < 6 && engine.currentDecision(s)!.owner !== 'ge'; i++) s = act(engine, s, { type: 'defPass' }).state;
+      s = act(engine, s, { type: 'move.step', ...step }).state;
+    }
+    const env = engine.env(s);
+    const ms = moveState(env)!;
+    const target = ms.hex!;
+    const decl = { units: ['r'], sw: [], target, ...(how.corner ? { at: { [firer]: how.corner } } : {}), ...(how.snap ? { snap: how.snap } : {}) };
+    const attack = buildAttack(env, decl as never, 'first', 'ru', ['g'], movingInfo(env, ms));
+    const t = env.explain('fire.unitDrm', { attack, unit: 'g' }, 0).trace.find((x) => x.id === 'asl.roadblock.tem' && !x.suppressedBy);
+    return { hedge: !!t && /hedge TEM/.test(t.label ?? ''), spent: ms.spent['g'] ?? 0 };
+  };
+  const rows = (start: string, steps: Step[], how: { corner?: [string, string]; snap?: [string, string] }, yes: string[], no: string[]) => {
+    expect(yes.filter((h) => !hedgeFrom(h, start, steps, how).hedge)).toEqual([]);
+    expect(no.filter((h) => hedgeFrom(h, start, steps, how).hedge)).toEqual([]);
+  };
+  const ROUND_Q4: Step[] = [{ to: 'yQ4', bypass: ['yR4'] }];
+  const ROUND_Q5: Step[] = [...ROUND_Q4, { to: 'yQ5', bypass: ['yQ4'] }];
+
+  it('bypassing Q4 along Q4-R4, at the Q4-Q5-R4 corner: the hedge counts along it (P4) and from beyond it (O5, Q5), not through Q4 (O4) nor from R4', () => {
+    rows('yR3', ROUND_Q4, { corner: ['yQ5', 'yR4'] }, ['yP4', 'yO5', 'yQ5'], ['yO4', 'yR4']);
+  });
+
+  it('crossing the hedge to bypass Q5 along Q5-Q4 costs two MF: one for the Bypass, one for the hedge', () => {
+    expect(hedgeFrom('yO3', 'yR3', ROUND_Q4, {}).spent).toBe(1);
+    expect(hedgeFrom('yO3', 'yR3', ROUND_Q5, {}).spent).toBe(3);
+  });
+
+  it('bypassing Q5: at the same corner from P4 and O4, not O5; at the Q5-P4-Q4 corner from R4 and P3, not O3, O4 or O5', () => {
+    rows('yR3', ROUND_Q5, { corner: ['yQ4', 'yR4'] }, ['yP4', 'yO4'], ['yO5']);
+    rows('yR3', ROUND_Q5, { corner: ['yP4', 'yQ4'] }, ['yR4', 'yP3'], ['yO3', 'yO4', 'yO5']);
+  });
+
+  it('a Snap Shot along the O4-P4 hedge at the unit now in O4: along it (O5, P3) and from P4\'s side (P5, Q3, Q4, Q5), not N3, N4, O3 or P2', () => {
+    rows('yP4', [{ to: 'yO4' }], { snap: ['yP4', 'yO4'] }, ['yO5', 'yP3', 'yP5', 'yQ3', 'yQ4', 'yQ5'], ['yN3', 'yN4', 'yO3', 'yP2']);
+  });
+
+  it('had it entered P3 instead, the Snap Shot has the hedge TEM only from O5, along the hedge', () => {
+    rows('yP4', [{ to: 'yP3' }], { snap: ['yP4', 'yP3'] }, ['yO5'], ['yO4', 'yN3', 'yO3', 'yP2', 'yQ3', 'yQ4', 'yP5']);
   });
 });

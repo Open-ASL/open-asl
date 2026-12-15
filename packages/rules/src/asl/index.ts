@@ -115,7 +115,7 @@ export { aslWallAdvantageModule, WA_CONTEST, forfeitWa, waUnseenAcross, type WaC
 export { aslClearanceModule, CLEARANCE_EXT, CLEARANCE_RULE, clearanceSideFor, defaultTbHexsides, clearanceCandidates, clearanceIllegal, clearanceLaborKey, clearanceSide, clearanceTargets, clearanceTasks, clearanceUnitIllegal, pendingTasksAt, taskDrm, type ClearanceDeclare, type ClearanceKind, type ClearanceTask } from './clearance';
 export { aslWallsModule, printedWallBetween, printedWallObstacles } from './walls';
 export { aslCliffsModule, cliffBetween, cliffFire, iftCliffRefusal, ordnanceCliffRefusal } from './cliffs';
-export { CLIMB, CLIMB_AT, CLIMB_EVENT, aslClimbingModule, climbCorners, climbFace, climbLevel, climbOffIllegal, climbPlan, fallingResult, isClimbing, type ClimbAction, type ClimbOffAction } from './climbing';
+export { CLIMB, CLIMB_AT, CLIMB_EVENT, aslClimbingModule, climbCorners, climberSeenFrom, climbFace, climbLevel, climbOffIllegal, climbPlan, fallingResult, isClimbing, type ClimbAction, type ClimbOffAction } from './climbing';
 export { aslRoadblocksModule, roadblockBetween, roadblockBlocksEnemyLos, roadblockObstacles, wallTemDelta, entrenchedWallBlock, heRoadblocks, roadblockLineCrosses, roadblockThDrm, vehicleWallTem } from './roadblocks';
 export { aslVoluntaryRoutModule } from './voluntaryRout';
 export { BOOBY_TRAPS_MODULE, boobyTrapCheck, boobyTrapParams, boobyTrapTriggered, boobyTrapsAt, boobyTrapsModule, type BoobyTrapParams } from './boobyTraps';

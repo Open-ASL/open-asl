@@ -260,6 +260,11 @@ declare module '@asl/engine' {
     /** What else the shot attacks, for the shot composer and log (ASLRB B29.5: the roadblock and the To Hit DR it needs). */
     'ordnance.alsoAttacks': { ctx: ShotCtx; value: string[] };
     /**
+     * Full ASL: the units of a Location a hit there does not attack (a Climbing unit above the base level of its hex against
+     * Indirect Fire, ASLRB B11.42). None in the Starter Kit.
+     */
+    'ordnance.hitSpares': { ctx: { sc: ShotCtx; loc: LocId; units: PieceId[]; indirect: boolean }; value: PieceId[] };
+    /**
      * Whether an Infantry Target Type hit in `target`, fired from `from`, attacks this vehicle's crew (SK4 3.2.4: "All enemy
      * targets except for BU AFV in the target hex can be affected by a hit including any Crew Exposed (7.7) units"; 7.12;
      * ASLRB C3.32, D.8B). The AFV itself is never harmed. None without the vehicle rules.
@@ -1272,7 +1277,12 @@ function resolveHitBase(ctx: Ctx, sc: ShotCtx, h: HitInfo, targets: PieceId[], r
   const groups = [
     ...hitGroups.filter((g) => hitLocs.includes(g.loc)),
     ...hitLocs.filter((l) => l !== shot.target).map((loc) => ({ ch: false, units: shotTargets(ctx, side, loc, undefined, undefined, sc.loc ?? sc.hex, shot.targetType === 'ATT'), loc })),
-  ].filter((g) => g.units.length > 0 || g.loc === shot.target);
+  ]
+    .map((g) => {
+      const spared = ctx.query('ordnance.hitSpares', { sc, loc: g.loc, units: g.units, indirect }, []);
+      return spared.length ? { ...g, units: g.units.filter((u) => !spared.includes(u)) } : g;
+    })
+    .filter((g) => g.units.length > 0 || g.loc === shot.target);
   const planned = groups.flatMap((grp) => {
     const column = ammoColumn(ctx, sc.def, ammo as Exclude<AmmoKind, 'SMOKE' | 'WP'>, shot.targetType as 'ITT' | 'ATT', grp.ch);
     if (column === null) return [];

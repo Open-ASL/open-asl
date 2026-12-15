@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { CLIMB, CLIMB_EVENT, aslCoreModules, climbCorners, fallingResult, moveState, piecesModule, turnModule, type HexTerrainSpec } from '../../src';
+import { CLIMB, CLIMB_EVENT, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, fallingResult, moveState, piecesModule, statics, turnModule, type HexTerrainSpec } from '../../src';
+import { acrossSide, mod6, sideToward } from '../../src/common/hexCorners';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -14,8 +15,8 @@ import { act, makeEngine, type PieceSpec } from '../fixtures';
 const ASL: RuleModule[] = [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...aslCoreModules];
 const GE_RU = { firstSide: 'ge', sides: [{ side: 'ge', name: 'German', nationality: 'ge', elr: 3 }, { side: 'ru', name: 'Russian', nationality: 'ru', elr: 3 }] };
 const CLIFF: Record<string, HexTerrainSpec> = { yS5: { terrain: 'open', elevation: 3 } };
-const game = (dice: number[], pieces: PieceSpec[] = [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5' }], startPhase = 'MPh') =>
-  makeEngine({ board: 'y', terrain: CLIFF, hexsides: [['yS5', 'yT5', 'cliff']], scenario: GE_RU, modules: ASL, startPhase, dice, pieces: [...pieces, { id: 'r', def: 'ru.447', side: 'ru', hex: 'yGG10' }] });
+const game = (dice: number[], pieces: PieceSpec[] = [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5' }], startPhase = 'MPh', first = 'ge') =>
+  makeEngine({ board: 'y', terrain: CLIFF, hexsides: [['yS5', 'yT5', 'cliff']], scenario: { ...GE_RU, firstSide: first }, modules: ASL, startPhase, dice, pieces: [...pieces, { id: 'r', def: 'ru.447', side: 'ru', hex: 'yGG10' }] });
 const check = (engine: Engine, s: GameState, a: Record<string, unknown>) => {
   const d = engine.currentDecision(s)!;
   return engine.validate(s, { side: d.owner, decisionId: d.id, ...a } as never);
@@ -133,5 +134,72 @@ describe('B11.431, B11.42: a unit on the cliff face', () => {
     const env = engine.env(state);
     const trace = env.explain('fire.unitDrm', { attack: { target: 'yT5', parts: [{ firer: 'x' }], targets: ['g'], mode: 'prep', side: 'ru', hindrance: 0 } as never, unit: 'g' }, 0);
     expect(trace.trace.filter((t) => !t.suppressedBy).map((t) => t.id)).toContain('asl.climb.hazardous');
+  });
+});
+
+describe('B11.42: fire at a unit on the cliff face', () => {
+  // The 4-6-7 `g` on level 1 of the S5-T5 face, at the first corner of the hexside; the 4-6-7 `g2` stands in T5 beside it.
+  const setup = (russians: Record<string, string>, level = 1) => {
+    const probe = game([]);
+    const map = statics(probe.engine.env(probe.state)).map;
+    const k = sideToward(map, 'yT5', 'yS5')!;
+    const corner = climbCorners(probe.engine.env(probe.state), 'yT5', 'yS5')![0];
+    const hexes = {
+      // Straight out from the foot of the cliff, the hex beyond that, the third hex at the Climbing corner, and a hex
+      // beyond the line of the hexside, on S5's side of it.
+      opposite: acrossSide(map, 'yT5', mod6(k + 3))!,
+      third: acrossSide(map, 'yT5', mod6(k - 1))!,
+      flank: acrossSide(map, 'yT5', mod6(k + 2))!,
+      beyond: acrossSide(map, acrossSide(map, 'yT5', mod6(k - 1))!, k)!,
+    };
+    const pieces: PieceSpec[] = [
+      { id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5', tags: { [CLIMB]: level, climbAt: `yS5|${corner}`, cx: true } },
+      { id: 'g2', def: 'ge.467', side: 'ge', hex: 'yT5' },
+      ...Object.entries(russians).map(([id, at]) => ({ id, def: 'ru.447', side: 'ru', hex: hexes[at as keyof typeof hexes] })),
+    ];
+    return { ...game([], pieces, 'PFPh', 'ru'), hexes, corner };
+  };
+
+  it('it is seen at its corner from the low ground and along the cliff, never from beyond the cliff hexside but from S5 itself', () => {
+    const { engine, state, hexes, corner } = setup({ r1: 'opposite', r2: 'third', r3: 'beyond' });
+    const env = engine.env(state);
+    const g = state.pieces['g']!;
+    expect(climberSeenFrom(env, hexes.opposite, g)).toBe(true);
+    expect(climberSeenFrom(env, hexes.third, g)).toBe(true);
+    expect(climberSeenFrom(env, 'yS5', g)).toBe(true);
+    expect(climberSeenFrom(env, 'yT5', g)).toBe(true);
+    // Beyond the hexside's line the terrain itself leaves the corner in sight; it is the cliff hexside that bars the LOS.
+    expect(env.query('los.trace', { from: hexes.beyond, to: 'yT5', toAt: { vertex: corner, height: 1 } }, { clear: false, hindrance: 0, parts: [] }).clear).toBe(true);
+    expect(climberSeenFrom(env, hexes.beyond, g)).toBe(false);
+  });
+
+  it('an attack on T5 from the low ground reaches both units; one from beyond the hexside only the unit standing in T5', () => {
+    const { engine, state, hexes } = setup({ r1: 'opposite', r3: 'beyond' });
+    const env = engine.env(state);
+    void hexes;
+    expect(buildAttack(env, { units: ['r1'], sw: [], target: 'yT5' }, 'prep', 'ru').targets.sort()).toEqual(['g', 'g2']);
+    expect(buildAttack(env, { units: ['r3'], sw: [], target: 'yT5' }, 'prep', 'ru').targets).toEqual(['g2']);
+    // A Fire Group reaches it only if every firing hex sees it.
+    expect(buildAttack(env, { units: ['r1', 'r3'], sw: [], target: 'yT5' }, 'prep', 'ru').targets).toEqual(['g2']);
+    // The Russian turn plays on: the fire from beyond the hexside is made, and the Climbing unit is untouched by it.
+    const before = state.pieces['g']!.tags;
+    const r = act(engine, state, { type: 'fire', decl: { units: ['r3'], sw: [], target: 'yT5' } });
+    expect(r.events.filter((e) => e.type === 'sk1.fire.result').map((e) => (e.payload as { unit: string }).unit)).toEqual(['g2']);
+    expect(r.state.pieces['g']!.tags).toEqual(before);
+  });
+
+  it('B11.42 EX: above the base level a mortar\'s hit attacks it only when the line of fire enters by the hexside opposite the cliff', () => {
+    const { engine, state, hexes } = setup({ r1: 'opposite' });
+    const env = engine.env(state);
+    const spared = (from: string, indirect = true) => env.query('ordnance.hitSpares', { sc: { hex: from } as never, loc: 'yT5', units: ['g', 'g2'], indirect }, []);
+    const farOut = acrossSide(statics(env).map, hexes.opposite, mod6(sideToward(statics(env).map, 'yT5', hexes.opposite)!))!;
+    expect(spared(hexes.opposite)).toEqual([]);
+    expect(spared(farOut)).toEqual([]);
+    expect(spared(hexes.flank)).toEqual(['g']);
+    expect(spared(hexes.third)).toEqual(['g']);
+    // Direct Fire is not barred by this rule; and at the base level of the hex the unit is attacked like any other.
+    expect(spared(hexes.flank, false)).toEqual([]);
+    const atFoot = setup({ r1: 'opposite' }, 0);
+    expect(atFoot.engine.env(atFoot.state).query('ordnance.hitSpares', { sc: { hex: atFoot.hexes.flank } as never, loc: 'yT5', units: ['g', 'g2'], indirect: true }, [])).toEqual([]);
   });
 });

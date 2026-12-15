@@ -1,6 +1,7 @@
 import type { Action, HexId, Piece, PieceId, QueryEnv, RuleModule } from '@asl/engine';
-import { mod6, sideToward } from '../common/hexCorners';
-import { hexOfLoc } from '../common/location';
+import { acrossSide, mod6, sideToward } from '../common/hexCorners';
+import { hexOfLoc, locOf, type LocId } from '../common/location';
+import { hexsideCrossing } from '../common/map';
 import { byId, defOf, statics, swHeldBy } from '../common/pieces';
 import { PHASE_DECISION } from '../common/turn';
 import { eliminate } from '../sk1/morale';
@@ -26,10 +27,18 @@ import { isGurkha } from './nationality';
  * - B11.431: it fires only in its own AFPh, inherent Small Arms only, never beyond Normal Range.
  * - B11.432: in the APh a unit at the level of the upper hex may advance across the hexside, and one at the level of the
  *   lower hex may step off the face; either way it is CX. Stepping off is its choice.
- * Not here: the LOS to and from the Climbing corner and the bar on fire through the cliff hexside (B11.42, B11.431), the
- * Indirect Fire immunity above the base level (B11.42), stacking limits per level and unpossessed equipment on the face
- * (B11.43), the pin on stepping off under another movement penalty (B11.432), berserk units, the weather DRM (B11.41:
- * no weather in the game), scaling buildings and bridges (B11.4).
+ * - B11.42, fire at it: an attack on its hex reaches a Climbing unit only when every firing Location sees its corner
+ *   of the hexside, at its level on the face (`climberSeenFrom`); never from the far side of the cliff hexside, but
+ *   from one of the hexside's two hexes. Read as: a firer whose hex lies beyond the line of the hexside, on the upper
+ *   hex's side, would see it through the cliff; one on that line (the third hex at either corner) sees along it.
+ * - B11.42, Indirect Fire: above the base level of its hex a Climbing unit is attacked by a mortar's hit only when the
+ *   line of fire enters the hex by the hexside opposite the cliff (`ordnance.hitSpares`).
+ * Not here: fire at a Climbing unit whose hex the firer cannot see at its centre dot (the fire is declared at the hex,
+ * and each unit in it is then judged at its own point), the Hindrance along the LOS to the corner where it differs from
+ * the one to the centre, a Climbing unit's own LOS from its corner (B11.431), OBA's line of fire (B11.42), stacking
+ * limits per level and unpossessed equipment on the face (B11.43), the pin on stepping off under another movement
+ * penalty (B11.432), berserk units, the weather DRM (B11.41: no weather in the game), scaling buildings and bridges
+ * (B11.4).
  */
 
 /** The level a unit stands at on a cliff face (the Climb counter's number). */
@@ -56,6 +65,37 @@ export function climbCorners(env: QueryEnv, lower: HexId, upper: HexId): [number
   if (!cliffBetween(env, lower, upper)) return null;
   const k = sideToward(statics(env).map, lower, upper);
   return k === null ? null : [mod6(k), mod6(k + 1)];
+}
+
+/** The cliff hexside of a face as the LOS code reads a hexside: from the lower hex, toward the upper. */
+const faceSide = (env: QueryEnv, f: { lower: HexId; upper: HexId }, k: number) => ({ id: 'climb', kind: 'wall' as const, a: f.lower, b: f.upper, k, level: 0, hillside: false, tem: 0, extension: [] });
+
+/**
+ * Whether a firer in Location `from` sees Climbing unit `p` (B11.42): from either hex of the cliff hexside, always; from
+ * anywhere else, by a LOS to its corner at its level on the face, and never from beyond the hexside.
+ */
+export function climberSeenFrom(env: QueryEnv, from: LocId, p: Piece): boolean {
+  const f = climbFace(p);
+  if (!f) return true;
+  const fromHex = hexOfLoc(from);
+  if (fromHex === f.lower || fromHex === f.upper) return true;
+  const map = statics(env).map;
+  const k = sideToward(map, f.lower, f.upper);
+  if (k === null || !map.hex(fromHex)) return false;
+  const at = { hex: f.lower, height: climbLevel(p), vertex: f.corner };
+  if (hexsideCrossing(map, { hex: fromHex, height: 0 }, at, faceSide(env, f, k)).vertexFrom === f.upper) return false;
+  return env.query('los.trace', { from, to: f.lower, toAt: { vertex: f.corner, height: climbLevel(p) } }, { clear: true, hindrance: 0, parts: [] }).clear;
+}
+
+/** Whether a line of fire from `fromHex` enters the lower hex of a face by the hexside opposite its cliff (B11.42). */
+function entersOpposite(env: QueryEnv, fromHex: HexId, f: { lower: HexId; upper: HexId }): boolean {
+  const map = statics(env).map;
+  const k = sideToward(map, f.lower, f.upper);
+  if (k === null || !map.hex(fromHex) || fromHex === f.lower) return false;
+  const beyond = acrossSide(map, f.lower, mod6(k + 3));
+  if (!beyond) return false;
+  const c = hexsideCrossing(map, { hex: fromHex, height: 0 }, { hex: f.lower, height: 0 }, faceSide(env, { lower: f.lower, upper: beyond }, mod6(k + 3)));
+  return c.crossed && !c.along;
 }
 
 const isInfantry = (env: QueryEnv, p: Piece) => !!mmc(env, p) || !!smc(env, p);
@@ -249,6 +289,32 @@ export const aslClimbingModule: RuleModule = {
           if (p.loc.kind === 'hex' && map.distance(p.loc.hex, hexOfLoc(decl.target)) > range) return `${p.id} is Climbing: it never fires beyond its Normal Range (ASLRB B11.431)`;
         }
         return null;
+      },
+    });
+    // B11.42: fire reaches a Climbing unit only by a LOS to its corner, and never through the cliff hexside.
+    r.contribute({
+      id: 'asl.climb.seen',
+      query: 'fire.targetsSeen',
+      ref: 'ASLRB B11.42',
+      apply(v, { attack }, env) {
+        if (attack.mine || attack.ordnance?.indirect || !v.some((u) => isClimbing(env.state.pieces[u]))) return v;
+        const froms = [...new Set(attack.parts.map((part) => locOf(env.state, pieceOf(env, part.firer))).filter((l): l is LocId => !!l))];
+        return v.filter((u) => !isClimbing(env.state.pieces[u]) || froms.every((from) => climberSeenFrom(env, from, env.state.pieces[u]!)));
+      },
+    });
+    // B11.42: above the base level of its hex, immune to Indirect Fire but through the hexside opposite the cliff.
+    r.contribute({
+      id: 'asl.climb.indirect',
+      query: 'ordnance.hitSpares',
+      ref: 'ASLRB B11.42',
+      apply(v, { sc, units, indirect }, env) {
+        if (!indirect) return v;
+        const spared = units.filter((u) => {
+          const p = env.state.pieces[u];
+          const f = p ? climbFace(p) : null;
+          return !!p && !!f && climbLevel(p) > levelOf(env, f.lower) && !entersOpposite(env, sc.hex, f);
+        });
+        return spared.length ? [...v, ...spared] : v;
       },
     });
     // B11.42: Hazardous Movement on the face, in every phase.

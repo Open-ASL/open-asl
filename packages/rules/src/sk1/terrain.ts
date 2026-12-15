@@ -57,6 +57,8 @@ export interface SmokeLosDrm {
 export interface LosPoint {
   vertex?: number;
   side?: number;
+  /** The height of that end when it is not its Location's own (full ASL: a unit on a cliff face, ASLRB B11.42). */
+  height?: number;
 }
 
 export interface LosTrace {

@@ -188,6 +188,25 @@ describe('B9.2, B9.21 EX: the hedges of 3Z3 and the 4-4-7 in X1', () => {
     expect(inZ4).toMatchObject({ clear: false, obstacle: { terrain: 'hedge', hexside: ['3Y3', '3Z3'] } });
   });
 
+  it('a LOS is judged against the hexsides in play: what was found is kept for the same ones, and not for others (B9.2, B29.2)', () => {
+    const { engine, state } = game();
+    const map = statics(engine.env(state)).map;
+    const from = { hex: '3X1', height: 0 };
+    const to = { hex: '3Z4', height: 0, vertex: cornerBetween(map, '3Z4', '3Z3', '3AA4')! };
+    const all = hexsides(engine, state);
+    expect(hexsides(engine, state)).toBe(all);
+    const blocked = map.losAt!(from, to, { hexsides: all });
+    expect(blocked.clear).toBe(false);
+    // The same hexsides in a list built afresh, as with a roadblock in play: the answer found before.
+    expect(map.losAt!(from, to, { hexsides: all.map((o) => ({ ...o })) })).toBe(blocked);
+    // Without the hedge that blocked it (a roadblock removed), the LOS is judged again.
+    const without = all.filter((o) => !(o.kind === 'hedge' && [o.a, o.b].sort().join() === '3Y3,3Z3'));
+    expect(without).toHaveLength(all.length - 1);
+    expect(map.losAt!(from, to, { hexsides: without }).clear).toBe(true);
+    expect(map.losAt!(from, to, { hexsides: all }).clear).toBe(false);
+    expect(map.losAt!(from, to).clear).toBe(true);
+  });
+
   it('beneath a foxhole in Z3 the 4-6-7 and the 4-4-7 in X1 do not see each other; the 4-4-7 still sees the hex and its foxhole', () => {
     let { engine, state } = game();
     state = act(engine, state, { type: 'test.fortPlace', fortSide: 'ge', counters: [{ kind: 'foxhole', hex: '3Z3', hidden: false }] }).state;

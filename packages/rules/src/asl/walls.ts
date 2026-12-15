@@ -44,9 +44,18 @@ function printedHexsides(map: GameMap): Printed[] {
   return out;
 }
 
-/** The printed walls and hedges as hexside obstacles (B9.1, B9.3, B9.35). */
+const obstacleMemo = new WeakMap<GameMap, HexsideObstacle[]>();
+
+/**
+ * The printed walls and hedges as hexside obstacles (B9.1, B9.3, B9.35). One list per map, the same every time it is asked
+ * for: printed terrain does not change, and the LOS code remembers its hexside tests by the list (`HexGridMap.losAt`). Not
+ * to be changed by a caller.
+ */
 export function printedWallObstacles(env: QueryEnv): HexsideObstacle[] {
-  return printedHexsides(statics(env).map).map((p) => ({
+  const map = statics(env).map;
+  let out = obstacleMemo.get(map);
+  if (out) return out;
+  out = printedHexsides(map).map((p) => ({
     id: `${p.kind}:${p.a}|${p.b}`,
     kind: p.kind,
     a: p.a,
@@ -57,6 +66,8 @@ export function printedWallObstacles(env: QueryEnv): HexsideObstacle[] {
     tem: p.kind === 'wall' ? 2 : 1,
     extension: [],
   }));
+  obstacleMemo.set(map, out);
+  return out;
 }
 
 /** The printed wall or hedge on the hexside between two adjacent hexes, if any. */
@@ -71,7 +82,16 @@ export const aslWallsModule: RuleModule = {
   summary: 'Printed walls and hedges: hexside obstacles with the LOS, TEM, Wall Advantage and Hull Down of a wall; Infantry pay one MF more to cross.',
   requires: ['asl.roadblocks', 'sk1.movement'],
   install(r) {
-    r.contribute({ id: 'asl.walls.los', query: 'los.hexsides', ref: 'ASLRB B9.1, B9.2', apply: (v, _c, env) => [...v, ...printedWallObstacles(env)] });
+    // With no roadblock in play the list is the map's own, so the LOS code can remember what it found against it.
+    r.contribute({
+      id: 'asl.walls.los',
+      query: 'los.hexsides',
+      ref: 'ASLRB B9.1, B9.2',
+      apply(v, _c, env) {
+        const printed = printedWallObstacles(env);
+        return !printed.length ? v : v.length ? [...v, ...printed] : printed;
+      },
+    });
     r.contribute({
       id: 'asl.walls.cross',
       query: 'move.cost',

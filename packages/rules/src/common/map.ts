@@ -540,9 +540,34 @@ export class HexGridMap implements GameMap {
       res = this.opts.losAt ? this.opts.losAt(hi, lo, this, terrainOpts) : atPoint ? this.gridLosAtPoints(hi, lo, terrainOpts) : this.gridLosAt(hi, lo, terrainOpts);
       this.losAtCache.set(k, res);
     }
-    // Full ASL hexside obstacles (B9.2, B29.2): a segment test on top of the terrain trace, never cached with it.
-    return opts.hexsides?.length ? withHexsides(this, hi, lo, res, opts.hexsides) : res;
+    // Full ASL hexside obstacles (B9.2, B29.2): a segment test on top of the terrain trace, remembered per set of obstacles
+    // (`hexsideMemo`): a LOS asked for again costs nothing while the hexsides in play are the same.
+    if (!opts.hexsides?.length) return res;
+    const memo = this.hexsideMemo(opts.hexsides);
+    let out = memo.get(k);
+    if (!out) memo.set(k, (out = withHexsides(this, hi, lo, res, opts.hexsides)));
+    return out;
   }
+  /**
+   * What the LOS code has found against one set of hexside obstacles. A list seen before is known by itself (a board's
+   * printed walls and hedges are one list for the whole game); a list built afresh is known by what it holds, so the
+   * roadblocks of a game, which come and go, share what was found while they stood as they stand now.
+   */
+  private hexsideMemo(list: HexsideObstacle[]): Map<string, LosResult> {
+    let memo = this.hexsideCache.get(list);
+    if (memo) return memo;
+    const sig = list.map((o) => `${o.id}/${o.kind}/${o.a}/${o.b}/${o.k}/${o.level}/${o.hillside ? 1 : 0}/${o.extension.map((e) => `${e.hex}.${e.vertex}`).join('+')}`).join(';');
+    memo = this.hexsideSets.get(sig);
+    if (!memo) {
+      // A game has few sets (one per change to its roadblocks); a map shared by many games starts over past a handful.
+      if (this.hexsideSets.size >= 32) this.hexsideSets.clear();
+      this.hexsideSets.set(sig, (memo = new Map()));
+    }
+    this.hexsideCache.set(list, memo);
+    return memo;
+  }
+  private hexsideSets = new Map<string, Map<string, LosResult>>();
+  private hexsideCache = new WeakMap<HexsideObstacle[], Map<string, LosResult>>();
 
   private bypassCache = new Map<HexId, number>();
   /**

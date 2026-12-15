@@ -30,7 +30,8 @@ import { hexName } from '../labels';
  *   extension's +2 to a unit in its hex vs Direct Fire across it; with Wall Advantage the wall TEM instead of any in-hex
  *   TEM, without it the in-hex TEM or the wall TEM against firers without WA over the hexside, whichever is better; never
  *   with FFMO; reduced by a firer's elevation advantage; claimed against at least one firer, it lowers the Residual FP
- *   left (A8.26). A hidden roadblock is revealed when its TEM is claimed (A12.33). No wall TEM vs a DC (B9.3).
+ *   left (A8.26). A hidden roadblock is revealed when its TEM is claimed (A12.33). No wall TEM vs a DC (B9.3), but one
+ *   Thrown across the hexside: then in both Locations (`thrownAcross`).
  * - Movement (B29.4, B9.4): Infantry crossing it pay one MF more (after the COT and any doubling, never doubled); no
  *   vehicle crosses it (a hidden one stops the vehicle and is revealed); a Bypass that passes through one of its vertices
  *   costs one MF more (the B29.4 EX). Nothing while it is hidden from the mover (A12.33).
@@ -124,6 +125,7 @@ function wallTems(env: QueryEnv, attack: FireAttackCtx, unit: Piece): WallTem[] 
   const hex = unit.loc.hex;
   const unseen = attack.losBlind ? new Set(roadblocks(env).filter((c) => !knownTo(c, attack.side)).map((c) => c.id)) : null;
   const map = statics(env).map;
+  if (attack.dcThrown) return thrownAcross(env, attack, hex);
   // The hexsides of its hex, the extensions into it, and (B9.3 "hexside or hexspine", B9.42) the walls and hedges that only
   // touch its hex at a corner: those give their TEM when the fire runs exactly along them (the B9.2 EX: the hedge of
   // Z8-Y9 for units in Y8 and Z9).
@@ -155,6 +157,24 @@ function wallTems(env: QueryEnv, attack: FireAttackCtx, unit: Piece): WallTem[] 
     if (best) out.push(best);
   }
   return out;
+}
+
+/**
+ * A Thrown DC (B9.3 EXC, A23.6): "NA for DC attacks", but one thrown across a wall or hedge hexside, whose TEM then
+ * applies in both Locations: to the target's units and, on the second DR, to the Thrower's. Read as the hexside between the
+ * two hexes, for a unit behind it (at its level), whoever holds Wall Advantage over it: the rule gives the TEM to both
+ * sides of the hexside at once. The B9.33 reduction for a DC thrown down from above is kept. A Placed or Set DC names no
+ * firer across a hexside and so never has the TEM.
+ */
+function thrownAcross(env: QueryEnv, attack: FireAttackCtx, hex: HexId): WallTem[] {
+  const other = attack.dcThrown!.other;
+  if (!other || hexOfLoc(other) === hex) return [];
+  const from = hexOfLoc(other);
+  const red = Math.max(0, Math.floor(heightOf(env, other) - heightOf(env, hex)) - 1);
+  return env
+    .query('los.hexsides', {}, [])
+    .filter((o) => ((o.a === hex && o.b === from) || (o.b === hex && o.a === from)) && levelOf(env, hex) === o.level)
+    .map((o) => ({ o, tem: Math.max(0, o.tem - red), vsNonWa: true, extension: false }));
 }
 
 /**

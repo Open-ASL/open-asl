@@ -163,6 +163,8 @@ export interface FireAttackCtx {
     thrower: PieceId;
     loc: 'target' | 'thrower';
     afph: boolean;
+    /** The other Location of the throw: the Thrower's for the target's attack, the target for the Thrower's (B9.3). */
+    other?: LocId;
     /** At an AFV, a Final Position DR of 12 or more: the other units attacked as Area Fire, half the 30 FP (C7.346). */
     area?: true;
     /** That attack's own DR, the +2 (and the AFPh's +1) having gone to the Position DR instead (A23.6 EXC). */

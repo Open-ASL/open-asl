@@ -286,3 +286,61 @@ describe('B9.34: a hedge against Indirect Fire', () => {
     expect(ids('g2')).not.toContain('asl.walls.hedge-no-ffmo');
   });
 });
+
+describe('B9.3 EXC, A23.6: a DC Thrown across a wall or hedge hexside has its TEM in both Locations', () => {
+  // Board 3's wall of M4-N3 and hedge of L5-M6, on a bare board: every hex Open Ground.
+  const SIDES: Side[] = [['3M3', '3M4', 'wall'], ['3M4', '3N3', 'wall'], ['3L5', '3M6', 'hedge']];
+  const thrown = (from: string, to: string, dice: number[], tags: PieceSpec['tags'] = {}) => {
+    const { engine, state } = makeEngine({
+      board: '3',
+      terrain: {},
+      hexsides: SIDES,
+      scenario: GE_RU,
+      modules: ASL,
+      startPhase: 'PFPh',
+      dice: [...dice, ...Array(60).fill(3)],
+      pieces: [{ id: 'g', def: 'ge.467', side: 'ge', hex: from, tags }, { id: 'dc', def: 'ge.DC', side: 'ge', heldBy: 'g' }, { id: 'g2', def: 'ge.467', side: 'ge', hex: from }, { id: 'r', def: 'ru.447', side: 'ru', hex: to }],
+    });
+    const t = act(engine, state, { type: 'fire', decl: { units: [], sw: ['dc'], target: to, dcThrow: 'g' } });
+    const results = t.events.filter((e) => e.type === 'sk1.fire.result').map((e) => e.payload as { unit: string; finalDr: number; explain?: { id: string; label?: string }[] });
+    const of = (unit: string) => results.find((r) => r.unit === unit)!;
+    const wall = (unit: string) => of(unit).explain?.find((n) => n.id === 'asl.roadblock.tem')?.label ?? '';
+    return { engine, state: t.state, of, wall };
+  };
+
+  it('across the wall of M4-N3: the target\'s DR takes +2 Thrown and +2 wall, the Thrower\'s Location +3 and +2 wall', () => {
+    // The target's DR 2+2 = 4, the Thrower's Location's 3+3 = 6.
+    const t = thrown('3M4', '3N3', [2, 2, 3, 3]);
+    expect(t.of('r').finalDr).toBe(4 + 2 + 2);
+    expect(t.wall('r')).toMatch(/\+2 wall TEM.*\(wall 3M4–3N3/);
+    expect(t.of('g').finalDr).toBe(6 + 3 + 2);
+    expect(t.of('g2').finalDr).toBe(6 + 3 + 2);
+    expect(t.wall('g2')).toMatch(/\+2 wall TEM.*\(wall 3M4–3N3/);
+    // The DC is spent, and the phase plays on: the other squad still has its Prep Fire.
+    expect(t.state.pieces['dc']!.loc.kind).toBe('eliminated');
+    const d = t.engine.currentDecision(t.state)!;
+    expect(t.engine.legalActions(t.state, d.owner).some((a) => a.type === 'endPhase')).toBe(true);
+    expect(act(t.engine, t.state, { type: 'endPhase' }).state.phase).not.toBe('PFPh');
+  });
+
+  it('across the hedge of L5-M6: +1 in both Locations', () => {
+    const t = thrown('3L5', '3M6', [2, 2, 3, 3]);
+    expect(t.of('r').finalDr).toBe(4 + 2 + 1);
+    expect(t.wall('r')).toMatch(/\+1 hedge TEM.*\(hedge 3L5–3M6/);
+    expect(t.of('g').finalDr).toBe(6 + 3 + 1);
+  });
+
+  it('from M4 into M5, across no wall: neither Location has one, though M4 has walls on two other hexsides', () => {
+    const t = thrown('3M4', '3M5', [2, 2, 3, 3]);
+    expect(t.of('r').finalDr).toBe(4 + 2);
+    expect(t.of('g').finalDr).toBe(6 + 3);
+    expect(t.wall('r')).toBe('');
+    expect(t.wall('g')).toBe('');
+  });
+
+  it('the Thrower holding Wall Advantage over the hexside: the target has the wall TEM all the same', () => {
+    const t = thrown('3M4', '3N3', [2, 2, 3, 3], { wa: '3M4' });
+    expect(t.of('r').finalDr).toBe(4 + 2 + 2);
+    expect(t.of('g').finalDr).toBe(6 + 3 + 2);
+  });
+});

@@ -91,9 +91,11 @@ import { isPrisoner, isUnarmedDef } from './prisoners';
  * AFV's Location makes no Position DR: the AFV and a non-vulnerable PRC are unaffected, a CE crew is attacked as any unit
  * (Q&A [K33] to A8.1, A8.2 & A23.6).
  *
+ * - Thrown across a wall or hedge hexside (a roadblock too, B29.3), its TEM applies in both Locations (B9.3 EXC), in
+ *   `asl/roadblocks.ts` (`wallTems`); each attack's own `FireAttackCtx.dcThrown.other` names the Location across it.
+ *
  * Not here: the +3/+4 from a vehicle or by Cavalry, a DC Thrown from an AFV (no Passengers or Riders with SW use, no
- * Cavalry); the cliff case of A23.6 (no cliff hexside in any board's data); a wall/hedge hexside's TEM on both Locations
- * (B9.3: no such hexside in any board's data); predesignating an AFV the thrower cannot see (a 5/8" "?"); a vehicle in Bypass
+ * Cavalry); the cliff case of A23.6; predesignating an AFV the thrower cannot see (a 5/8" "?"); a vehicle in Bypass
  * (A23.61's EXC answers through `dc.bypassSameLocation`, false until vehicles may Bypass).
  */
 
@@ -413,7 +415,8 @@ function iftAttack(ctx: Ctx, attack: FireAttackCtx, mode: FireMode, x: number, m
 function thrownAttack(ctx: Ctx, decl: FireDeclaration, mode: FireMode, side: SideId, loc: LocId, where: 'target' | 'thrower', afph: boolean, opts: Parameters<ResolveFireFn>[3]): FireAttackCtx {
   const base = buildAttack(ctx, { units: [], sw: decl.sw, target: loc }, mode, side, where === 'target' ? opts?.moving : undefined, where === 'target' ? opts?.movingInfo : undefined);
   const { targetHindrance: _th, directors: _d, ...rest } = base;
-  return { ...rest, hindrance: 0, targets: targetsOf(ctx, loc, side, where, where === 'target' ? opts?.moving : undefined), dcThrown: { dc: decl.sw[0]!, thrower: decl.dcThrow!, loc: where, afph } };
+  const other = where === 'target' ? locOf(ctx.state, pieceOf(ctx, decl.dcThrow!)) : decl.target;
+  return { ...rest, hindrance: 0, targets: targetsOf(ctx, loc, side, where, where === 'target' ? opts?.moving : undefined), dcThrown: { dc: decl.sw[0]!, thrower: decl.dcThrow!, loc: where, afph, ...(other ? { other } : {}) } };
 }
 
 /**

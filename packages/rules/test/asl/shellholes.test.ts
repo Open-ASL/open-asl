@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { SHELLHOLES_OPEN_EVENT, aslCoreModules, buildAttack, firstFireTargets, moveState, movingInfo, piecesModule, turnModule, type HexTerrainSpec } from '../../src';
+import { SHELLHOLES_OPEN_EVENT, aslCoreModules, buildAttack, dashIllegal, dashOptions, firstFireTargets, moveState, movingInfo, piecesModule, turnModule, type HexTerrainSpec } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -157,6 +157,51 @@ describe('B2.4: a road through a shellhole hex', () => {
   });
 });
 
+describe('A4.63, B2.4: a Dash across a shellhole road hex', () => {
+  // The road runs uP4-uP5-uP6 through the shellholes of uP5; uO5 and uQ5 are woods on either side of it. The Russian
+  // squad in uP9 looks straight up the road.
+  const DASH: Record<string, HexTerrainSpec> = { uP4: { terrain: 'open', features: ['road:dirt'] }, uP5: { terrain: 'shellholes', features: ['road:dirt'] }, uP6: { terrain: 'open', features: ['road:dirt'] }, uO5: { terrain: 'woods' }, uQ5: { terrain: 'woods' } };
+  const dashGame = (dice: number[] = []) => game([{ ...german, hex: 'uO5' }, { ...russian, hex: 'uP9' }], { terrain: DASH, roadHexsides: [['uP4', 'uP5'], ['uP5', 'uP6']], dice });
+  it('the road hex is entered at one MF with no choice: no TEM and FFMO there, and the two-hex cost counts one MF', () => {
+    // 4 FP halved for the Dash, DR 5+4 = 9, -1 FFNAM -1 FFMO = 7: no effect.
+    const { engine, state } = dashGame([5, 4]);
+    let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    // A plain step across the same hexside still has both rates.
+    expect(stepsTo(engine, s, 'uP5')).toEqual([{ type: 'move.step', to: 'uP5' }, { type: 'move.step', to: 'uP5', declared: 1 }]);
+    expect(dashOptions(engine.env(s)).filter((o) => o.road === 'uP5' && o.to === 'uQ5')).toEqual([{ road: 'uP5', to: 'uQ5', cost: 3, openGround: false }]);
+    const dash = act(engine, s, { type: 'move.dash', road: 'uP5', to: 'uQ5' });
+    expect(ev(dash, SHELLHOLES_OPEN_EVENT)).toEqual([{ units: ['g'], hex: 'uP5' }]);
+    s = dash.state;
+    expect(moveState(engine.env(s))).toMatchObject({ hex: 'uP5', spent: { g: 1 }, shellholeOpen: 'uP5' });
+    expect(ground(engine, s, 'uP5')).toEqual({ open: false, tem: 0 });
+    const fire = act(engine, s, { type: 'defFire', decl: { units: ['r'], sw: [], target: 'uP5' } });
+    expect(drmIds(fire).sort()).toEqual(['asl.shellholes.ffmo', 'sk1.drm.ffnam']);
+    expect(ev(fire, 'sk1.fire.attack')[0]).toMatchObject({ fp: 2 });
+    expect(ev(fire, 'sk1.fire.result')[0]).toMatchObject({ unit: 'g', finalDr: 7 });
+    // On into the woods it Dashed to, where its MPh is over (A4.63): three MF in all, and the shellholes are what they were.
+    s = fire.state;
+    for (let i = 0; i < 10 && engine.currentDecision(s)?.owner === 'ru' && engine.currentDecision(s)?.kind !== 'phase'; i++) s = act(engine, s, { type: 'defPass' }).state;
+    const on = act(engine, s, { type: 'move.step', to: 'uQ5' });
+    expect(ev(on, 'sk1.move.state').map((p) => p['state'] as { hex?: string; spent?: Record<string, number> } | undefined).find((m) => m?.hex === 'uQ5')).toMatchObject({ spent: { g: 3 } });
+    s = on.state;
+    for (let i = 0; i < 10 && engine.currentDecision(s)?.owner === 'ru' && engine.currentDecision(s)?.kind !== 'phase'; i++) s = act(engine, s, { type: 'defPass' }).state;
+    expect(moveState(engine.env(s))).toBeUndefined();
+    expect(s.pieces['g']!.loc).toMatchObject({ hex: 'uQ5' });
+    expect(ground(engine, s, 'uP5')).toEqual({ open: false, tem: 1 });
+  });
+
+  it('a squad with three MF left can Dash where the shellholes\' own rate would leave it short', () => {
+    // CX from the start costs nothing here; the check is the declaration's arithmetic: 1 + 2 fits in 3, 2 + 2 would not.
+    const { engine, state } = dashGame();
+    const s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    const env = engine.env(s);
+    const ms = moveState(env)!;
+    expect(env.query('move.stepCost', { ms, to: 'uP5' }, 1)).toBe(2);
+    expect(env.query('move.stepCost', { ms: { ...ms, dash: { from: 'uO5', road: 'uP5', to: 'uQ5' } }, to: 'uP5' }, 1)).toBe(1);
+    expect(dashIllegal(env, 'uP5', 'uQ5')).toBeNull();
+  });
+});
+
 describe('B2.4, B2.3: a stack pushing a Gun into a shellhole hex', () => {
   const pushers: PieceSpec[] = [
     { id: 'c', def: 'ge.228c', side: 'ge', hex: 'uD8' },
@@ -250,7 +295,6 @@ describe("B9.33: a firer's elevation advantage against the shellholes' TEM", () 
     expect((res['explain'] as { id: string }[]).map((x) => x.id)).toEqual(expect.arrayContaining(['asl.shellholes.elevation', 'asl.shellholes.elevation.ffmo']));
     s = r.state;
     for (let i = 0; i < 6 && engine.currentDecision(s)!.kind !== 'phase'; i++) s = act(engine, s, { type: 'defPass' }).state;
-    if (moveState(engine.env(s))) s = act(engine, s, { type: 'move.end' }).state;
     expect(s.pieces['g']!.loc).toMatchObject({ kind: 'hex', hex: 'uD7' });
   });
 });

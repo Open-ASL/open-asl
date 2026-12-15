@@ -119,6 +119,9 @@ function inRoad(ms: MoveState, road: HexId, cost: number): MoveState {
   return { ...rest, hex: road, from: ms.hex, spent: Object.fromEntries(ms.units.map((u) => [u, (ms.spent[u] ?? 0) + cost])), hexesEntered: ms.hexesEntered + 1, roadOnly: false, viaRoad: false, mfHere: cost, firedHere: {}, residualDrmHere: null };
 }
 
+/** The MF to enter `road` on a Dash to `to`, asked as the Dashing stack: where the hex has two rates it pays the lower ("no MF in the road ... beyond the minimum required to enter", A4.63; B2.4). */
+const roadCost = (env: QueryEnv, ms: MoveState, road: HexId, to: HexId): number => env.query('move.stepCost', { ms: { ...ms, dash: { from: ms.hex!, road, to } }, to: road }, 1);
+
 /** The stack has spent no MF except on a SMOKE grenade attempt (A4.63 EXC, A24.1). */
 const onlySmokeSpent = (ms: MoveState) => ms.hexesEntered === 0 && (ms.mfHere === 0 || (!!ms.smokeTriedBy?.length && (ms.trail?.length ?? 0) === 1));
 
@@ -159,7 +162,7 @@ export function dashIllegal(env: QueryEnv, road: HexId, to: HexId, bypass?: HexI
   if (bypass) return dashBypassIllegal(env, ms, road, to, bypass);
   const first = moveInternals.stepRefusal(env, ms, road);
   if (first) return first;
-  const c1 = env.query('move.stepCost', { ms, to: road }, 1);
+  const c1 = roadCost(env, ms, road, to);
   const there = inRoad(ms, road, c1);
   const c2 = env.query('move.stepCost', { ms: there, to }, 1);
   for (const u of ms.units) {
@@ -209,7 +212,7 @@ export function dashOptions(env: QueryEnv): DashOption[] {
   for (const road of map.neighbors(ms.hex).filter((h) => isRoadHex(env, h)).sort()) {
     for (const to of map.neighbors(road).filter((h) => h !== ms.hex).sort()) {
       if (dashIllegal(env, road, to)) continue;
-      const c1 = env.query('move.stepCost', { ms, to: road }, 1);
+      const c1 = roadCost(env, ms, road, to);
       out.push({ road, to, cost: c1 + env.query('move.stepCost', { ms: inRoad(ms, road, c1), to }, 1), openGround: env.query('hex.openGround', { hex: to }, false) });
     }
   }

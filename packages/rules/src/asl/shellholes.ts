@@ -18,6 +18,8 @@ import { wallTemDelta } from './roadblocks';
  * - The rate is declared with the step (`move.step` with `declared: 1`). Along a road into the hex the road rate is the
  *   one-MF entry; the stack may take the shellholes at their own rate instead and give up the road (the `woods` form of the
  *   step, as in a Woods-Road hex).
+ * - A Dash across a shellhole road hex (A4.63) enters it at one MF with no choice: a Dashing unit spends no MF in the road
+ *   beyond the minimum to enter. It is not in the shellholes there (no TEM, FFMO), and the two-hex cost counts one MF.
  * - Reading: only the TEM and the FFMO change. The hex is not Open Ground for anything else, so a concealed stack entering
  *   at one MF keeps its "?".
  * - "Until pinned": a unit pinned there is in the shellholes again while the rest of its stack is not (it gets back the
@@ -29,7 +31,7 @@ import { wallTemDelta } from './roadblocks';
  * - B9.33 (its last sentence): a firer's elevation advantage takes the shellholes' TEM away as it lowers a wall's, one per
  *   full level by which its height above the base level of the hex exceeds the range; at 0 the unit is in Open Ground for
  *   FFMO. Judged for fire on the IFT by units and their SW, and for a Fire Group by the firer that leaves the most.
- * Not here: that reduction for ordnance (the TEM on its To Hit DR) and for Interdiction; the one-MF entry of a routing unit and its Interdiction (B2.4), a Snap Shot at a one-MF entry, and the entry
+ * Not here: a shellhole hex as the Location Dashed to (entered at the shellholes' own rate); that reduction for ordnance (the TEM on its To Hit DR) and for Interdiction; the one-MF entry of a routing unit and its Interdiction (B2.4), a Snap Shot at a one-MF entry, and the entry
  * combined with a step beneath an entrenchment (B27.4); shellholes made in play by HE (B2.1); Cavalry, horse-drawn
  * vehicles, shellholes in a gully (B2.4, B19.4). While a stack stands in the hex at the one-MF rate the hex has no TEM
  * for every question asked of it, not for that stack alone.
@@ -45,6 +47,9 @@ export const isShellholes = (env: QueryEnv, loc: LocId): boolean => isGroundLoc(
 export function shellholeRateChoice(env: QueryEnv, ms: MoveState, to: LocId): boolean {
   return env.state.phase === 'MPh' && !ms.vehicle && !ms.manhandle && !!ms.hex && isShellholes(env, to) && !moveInternals.roadSideTo(env, ms, hexOfLoc(to));
 }
+
+/** Whether the step into `to` is the first of the stack's declared Dash, into its road hex (A4.63). */
+const dashingInto = (ms: MoveState, to: LocId): boolean => !!ms.dash && !ms.dash.void && ms.hex === ms.dash.from && hexOfLoc(to) === ms.dash.road;
 
 /** Whether the moving stack stands in shellhole hex `hex` at the one-MF rate (a step, or a Gun's push) and is not all pinned: not in the shellholes (B2.4). */
 export function outOfShellholes(env: QueryEnv, hex: LocId): boolean {
@@ -113,7 +118,7 @@ export const aslShellholesModule: RuleModule = {
       query: 'move.stepCost',
       ref: 'ASLRB B2.4',
       label: 'a shellhole hex at one MF',
-      when: ({ ms, to, declared }, env) => declared === 1 && shellholeRateChoice(env, ms, to),
+      when: ({ ms, to, declared, woods }, env) => (declared === 1 || (!woods && dashingInto(ms, to))) && shellholeRateChoice(env, ms, to),
       apply: (v, { to }, env) => v - (terrainOf(env, to).mf - 1),
     });
     // Along a road into the hex: the road rate, or the shellholes at their own (the `woods` form of the step).

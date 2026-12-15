@@ -438,6 +438,18 @@ const STACK_DX = 4;
 const STACK_DY = -4;
 /** The pile key suffix of the units of a hex that are in Bypass (drawn on a corner, full ASL). */
 const BYPASS_PILE = '#bypass';
+/**
+ * The pile key suffix of the units of a hex that are Climbing (full ASL, ASLRB B11.42): `#climb` and the corner (0–5) of
+ * the hex they Climb at, where the pile is drawn, as a Climb counter is placed with its arrow on that vertex.
+ */
+const CLIMB_PILE = '#climb';
+/** The corner of its hex a Climbing unit is at (its `climbAt` tag: the hex across the cliff, then the corner), or null. */
+export const climbCornerOf = (p: Pick<Piece, 'tags'>): number | null => {
+  const at = p.tags['climbAt'];
+  if (typeof p.tags['climb'] !== 'number' || typeof at !== 'string') return null;
+  const k = Number(at.split('|')[1]);
+  return Number.isInteger(k) && k >= 0 && k <= 5 ? k : null;
+};
 /** The pile key suffix of the units drawn on the hexside they crossed, for a Snap Shot (full ASL). */
 const SNAP_PILE = '#snap';
 /** How far the piles of a hex with an upper building level move apart: the upper one up-right, the ground one down-left (full ASL). */
@@ -3488,6 +3500,9 @@ export function BoardView({
       if (!at) continue;
       if (byp && p.loc.kind === 'hex' && at === byp.hex && byp.units.has(p.id)) at = `${at}${BYPASS_PILE}`;
       if (o.snap && p.loc.kind === 'hex' && p.loc.hex === o.snap.hex && o.snap.units.has(p.id)) at = `${at}${SNAP_PILE}`;
+      // Full ASL: units on a cliff face are their own pile on the corner they Climb at (B11.42).
+      const climbAt = p.loc.kind === 'hex' && !at.includes('#') ? climbCornerOf(p) : null;
+      if (climbAt !== null) at = `${at}${CLIMB_PILE}${climbAt}`;
       byHex.set(at, [...(byHex.get(at) ?? []), p]);
     }
     const leveledHexes = new Set([...byHex.keys()].filter((k) => k.includes(':')).map(hexOfLoc));
@@ -3578,8 +3593,9 @@ export function BoardView({
     );
     for (const key of order) {
       const onSide = key.endsWith(SNAP_PILE);
-      const onCorner = key.endsWith(BYPASS_PILE) || onSide;
-      const hex = onSide ? key.slice(0, -SNAP_PILE.length) : onCorner ? key.slice(0, -BYPASS_PILE.length) : key;
+      const onFace = /#climb([0-5])$/.exec(key);
+      const onCorner = key.endsWith(BYPASS_PILE) || onSide || !!onFace;
+      const hex = onSide ? key.slice(0, -SNAP_PILE.length) : onFace ? key.slice(0, onFace.index) : onCorner ? key.slice(0, -BYPASS_PILE.length) : key;
       const h = anyHex(hexOfLoc(hex));
       // A hidden hex (S70's Connection Location) is on no board: its units are listed in the side panel.
       if (!h || statics.map.isHidden?.(h.id)) continue;
@@ -3592,6 +3608,7 @@ export function BoardView({
       const cornerAt =
         onSide && k !== null
           ? (() => { const m = hexCenter(h, placements); const a = cornerOffset(k); const b = cornerOffset((k + 1) % 6); return xf.current.toView(m.x + (a.x + b.x) / 2, m.y + (a.y + b.y) / 2); })()
+          : onFace ? (() => { const m = hexCenter(h, placements); const off = cornerOffset(Number(onFace[1])); return xf.current.toView(m.x + off.x, m.y + off.y); })()
           : onCorner && byp && !onSide ? (() => { const m = hexCenter(h, placements); const off = cornerOffset(byp.at); return xf.current.toView(m.x + off.x, m.y + off.y); })() : null;
       const c0 = cornerAt ?? center(h);
       const shift = onCorner || !leveledHexes.has(h.id) ? 0 : caveHex ? (inCave ? -LEVEL_SHIFT : LEVEL_SHIFT) : inPillbox ? LEVEL_SHIFT : level ? LEVEL_SHIFT * level : -LEVEL_SHIFT;

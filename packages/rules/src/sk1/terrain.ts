@@ -69,6 +69,11 @@ export interface LosTrace {
   parts: { label: string; hex: HexId; drm: number; terrain?: string }[];
   /** Why the LOS is blocked, if it is. */
   blockedBy?: string;
+  /**
+   * Full ASL: the Location's centre is out of sight and this is the LOS to a unit on a cliff face there, at its corner
+   * (ASLRB B11.42): fire declared along it reaches such units only.
+   */
+  faceOnly?: true;
   /** Blocked only just (see LosResult.near): fire may still be declared along it, and wasted. */
   near?: boolean;
   /** Where the thread met the obstacle, in map pixels, when the LOS data knows (see LosResult.blockedAt). */

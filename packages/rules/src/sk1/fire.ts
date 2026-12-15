@@ -263,7 +263,7 @@ const NO_LOS_DATA: LosTrace = { clear: true, hindrance: 0, parts: [] };
  * in full ASL a stack in Bypass is traced to the point the firing hex chose (`FireDeclaration.at`), with the A4.34 rule
  * for the centre (`'fire.los'`, `asl/bypass.ts`).
  */
-export const firerLos = (env: QueryEnv, from: LocId, decl: Pick<FireDeclaration, 'target' | 'at' | 'snap'>): LosTrace =>
+export const firerLos = (env: QueryEnv, from: LocId, decl: Pick<FireDeclaration, 'target' | 'at' | 'snap'> & Partial<Pick<FireDeclaration, 'units' | 'sw'>>): LosTrace =>
   env.query('fire.los', { from, decl }, env.query('los.trace', { from, to: decl.target }, NO_LOS_DATA));
 
 /** The directing leaders of a declaration (accepts the old single-director form). */
@@ -406,7 +406,7 @@ declare module '@asl/engine' {
     /** Reason a declaration is illegal, or null. Contributions return the first problem found. */
     'fire.illegal': { ctx: { decl: FireDeclaration; mode: FireMode; side: SideId; moving?: PieceId[] }; value: string | null };
     /** The LOS of a firing Location to a declaration's target (see `firerLos`); the default is the centre-to-centre trace. */
-    'fire.los': { ctx: { from: LocId; decl: Pick<FireDeclaration, 'target' | 'at' | 'snap'> }; value: LosTrace };
+    'fire.los': { ctx: { from: LocId; decl: Pick<FireDeclaration, 'target' | 'at' | 'snap'> & Partial<Pick<FireDeclaration, 'units' | 'sw'>> }; value: LosTrace };
     /**
      * Full ASL: the hexside a Snap Shot at the moving stack in `target` may be traced to (ASLRB A8.15: the one it crossed in
      * entering that hex, while that entry is its latest MF expenditure), or null. Never one in the Starter Kit.

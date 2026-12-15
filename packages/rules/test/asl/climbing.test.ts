@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { CLIMB, CLIMB_EVENT, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, fallingResult, moveState, piecesModule, statics, turnModule, type HexTerrainSpec } from '../../src';
+import { CLIMB, CLIMB_EVENT, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, fallingResult, firerLos, moveState, piecesModule, statics, turnModule, type HexTerrainSpec } from '../../src';
+import { overstackEntryMf, targetPenalty } from '../../src/asl/overstacking';
 import { acrossSide, mod6, sideToward } from '../../src/common/hexCorners';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
@@ -201,5 +202,95 @@ describe('B11.42: fire at a unit on the cliff face', () => {
     expect(spared(hexes.flank, false)).toEqual([]);
     const atFoot = setup({ r1: 'opposite' }, 0);
     expect(atFoot.engine.env(atFoot.state).query('ordnance.hitSpares', { sc: { hex: atFoot.hexes.flank } as never, loc: 'yT5', units: ['g', 'g2'], indirect: true }, [])).toEqual([]);
+  });
+});
+
+describe('B11.431, B11.42, B11.43: a corner of its own, and a level of its own', () => {
+  // T5 at the foot of the three-level cliff S5-T5, as above.
+  const bed = (pieces: PieceSpec[], opts: { phase: string; first: string; terrain?: Record<string, HexTerrainSpec>; dice?: number[] }) =>
+    makeEngine({ board: 'y', terrain: { ...CLIFF, ...(opts.terrain ?? {}) }, hexsides: [['yS5', 'yT5', 'cliff']], scenario: { ...GE_RU, firstSide: opts.first }, modules: ASL, startPhase: opts.phase, dice: opts.dice ?? [], pieces });
+  const geometry = () => {
+    const probe = game([]);
+    const env = probe.engine.env(probe.state);
+    const map = statics(env).map;
+    const k = sideToward(map, 'yT5', 'yS5')!;
+    const [c0, c1] = climbCorners(env, 'yT5', 'yS5')!;
+    // The third hex at each corner of the hexside, the hex straight out from the foot, and hexes two out beyond those.
+    const third0 = acrossSide(map, 'yT5', mod6(k - 1))!;
+    const third1 = acrossSide(map, 'yT5', mod6(k + 1))!;
+    const out = acrossSide(map, 'yT5', mod6(k + 3))!;
+    return { map, k, c0, c1, third0, third1, out, beyond0: acrossSide(map, third0, mod6(k - 1))!, farOut: acrossSide(map, out, mod6(k + 3))!, beyondTop: acrossSide(map, third0, k)! };
+  };
+  const climber = (id: string, corner: number, level = 1, def = 'ge.467'): PieceSpec => ({ id, def, side: 'ge', hex: 'yT5', tags: { [CLIMB]: level, climbAt: `yS5|${corner}`, cx: true } });
+
+  it('B11.431: its fire is traced from its corner: it sees along the cliff what a unit in the hex cannot, and nothing beyond the cliff hexside', () => {
+    const g = geometry();
+    const { engine, state } = bed([climber('g', g.c0), { id: 'g2', def: 'ge.467', side: 'ge', hex: 'yT5' }, { id: 'r', def: 'ru.447', side: 'ru', hex: g.beyondTop }, { id: 'r2', def: 'ru.447', side: 'ru', hex: g.farOut }], { phase: 'AFPh', first: 'ge' });
+    const env = engine.env(state);
+    const los = (units: string[], target: string) => firerLos(env, 'yT5', { target, units, sw: [] });
+    // Out over the low ground both see alike.
+    expect(los(['g'], g.farOut).clear).toBe(true);
+    expect(los(['g2'], g.farOut).clear).toBe(true);
+    // Beyond the hexside, on S5's side of its line: never for the unit on the face, whatever the hex itself sees.
+    expect(los(['g'], g.beyondTop)).toMatchObject({ clear: false, blockedBy: expect.stringContaining('B11.42') });
+    // A stack of both needs both LOS.
+    expect(los(['g', 'g2'], g.beyondTop).clear).toBe(false);
+    expect(los(['g', 'g2'], g.farOut).clear).toBe(true);
+    // Into the hex at the top it fires straight up the face.
+    expect(los(['g'], 'yS5').clear).toBe(true);
+    // Fire declared beyond the hexside finds no LOS (A6.11) and is no attack.
+    const wasted = act(engine, state, { type: 'fire', decl: { units: ['g'], sw: [], target: g.beyondTop } });
+    expect(ev(wasted, 'sk1.fire.noLos')).toHaveLength(1);
+    expect(ev(wasted, 'sk1.fire.result')).toEqual([]);
+    // In its AFPh it fires at the Russian out on the low ground, and the phase goes on.
+    const r = act(engine, state, { type: 'fire', decl: { units: ['g'], sw: [], target: g.farOut } });
+    expect(ev(r, 'sk1.fire.attack')).toHaveLength(1);
+    expect(ev(r, 'sk1.fire.noLos')).toEqual([]);
+    expect(engine.legalActions(r.state, 'ge').some((a) => a.type === 'endPhase')).toBe(true);
+  });
+
+  it('B11.42: a hex whose centre is out of sight may still be fired on at the unit seen on its face, and only that unit is attacked', () => {
+    const g = geometry();
+    // Probe for a hex that sees the corner at level 2 but not the centre of T5, a stone building standing in `out`.
+    const terrain = { [g.out]: { terrain: 'building-stone', buildingId: 'wall', obstacleHeight: 1 } } as Record<string, HexTerrainSpec>;
+    const probe = bed([climber('g', g.c0, 2), { id: 'g2', def: 'ge.467', side: 'ge', hex: 'yT5' }], { phase: 'PFPh', first: 'ru', terrain });
+    const penv = probe.engine.env(probe.state);
+    const from = [...g.map.hexes()].map((h) => h.id).find((h) => {
+      if (h === 'yT5' || h === 'yS5' || g.map.distance(h, 'yT5') > 4 || g.map.distance(h, 'yT5') < 2) return false;
+      return !penv.query('los.trace', { from: h, to: 'yT5' }, { clear: true, hindrance: 0, parts: [] }).clear && climberSeenFrom(penv, h, probe.state.pieces['g']!);
+    })!;
+    expect(from).toBeDefined();
+    const { engine, state } = bed([climber('g', g.c0, 2), { id: 'g2', def: 'ge.467', side: 'ge', hex: 'yT5' }, { id: 'r', def: 'ru.447', side: 'ru', hex: from }], { phase: 'PFPh', first: 'ru', terrain, dice: [3, 3] });
+    const env = engine.env(state);
+    expect(firerLos(env, from, { target: 'yT5', units: ['r'], sw: [] })).toMatchObject({ clear: true, faceOnly: true });
+    expect(buildAttack(env, { units: ['r'], sw: [], target: 'yT5' }, 'prep', 'ru').targets).toEqual(['g']);
+    // The fire is declared at T5 and resolved against the unit on the face alone.
+    const r = act(engine, state, { type: 'fire', decl: { units: ['r'], sw: [], target: 'yT5' } });
+    expect(ev(r, 'sk1.fire.result').map((x) => x['unit'])).toEqual(['g']);
+    // With no unit on the face the same fire has no LOS (A6.11) and is no attack.
+    const none = bed([{ id: 'g2', def: 'ge.467', side: 'ge', hex: 'yT5' }, { id: 'r', def: 'ru.447', side: 'ru', hex: from }], { phase: 'PFPh', first: 'ru', terrain, dice: [3, 3] });
+    const wasted = act(none.engine, none.state, { type: 'fire', decl: { units: ['r'], sw: [], target: 'yT5' } });
+    expect(ev(wasted, 'sk1.fire.noLos')).toHaveLength(1);
+    expect(ev(wasted, 'sk1.fire.result')).toEqual([]);
+    expect(engine.legalActions(r.state, 'ru').some((a) => a.type === 'endPhase')).toBe(true);
+  });
+
+  it('B11.43: each level of the face stacks by itself, apart from the hex at its foot', () => {
+    const g = geometry();
+    // Three squads in T5, four on level 1 of the face, one on level 2: seven squads in one hex, and only level 1 is over.
+    const ground = ['a', 'b', 'c'].map((id): PieceSpec => ({ id, def: 'ge.467', side: 'ge', hex: 'yT5' }));
+    const level1 = ['d', 'e', 'f', 'h'].map((id) => climber(id, g.c0, 1));
+    const mover: PieceSpec = { id: 'm', def: 'ge.467', side: 'ge', hex: g.out };
+    const { engine, state } = bed([...ground, ...level1, climber('i', g.c0, 2), mover, { id: 'r', def: 'ru.447', side: 'ru', hex: g.farOut }], { phase: 'PFPh', first: 'ru' });
+    const env = engine.env(state);
+    expect(targetPenalty(env, 'a')).toBe(0);
+    expect(targetPenalty(env, 'd')).toBe(1);
+    expect(targetPenalty(env, 'i')).toBe(0);
+    // A fourth squad entering T5 overstacks the hex by one, whatever stands on the face above it.
+    expect(overstackEntryMf(env, 'yT5', ['m'], 'ge')).toBe(1);
+    // Fire on the hex takes the -1 against the squads of level 1 only.
+    const attack = buildAttack(env, { units: ['r'], sw: [], target: 'yT5' }, 'prep', 'ru');
+    const over = (u: string) => env.explain('fire.unitDrm', { attack, unit: u }, 0).trace.some((t) => !t.suppressedBy && /overstacked/.test(t.label ?? '') && t.before !== t.after);
+    expect([over('a'), over('d'), over('i')]).toEqual([false, true, false]);
   });
 });

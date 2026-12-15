@@ -498,6 +498,19 @@ export class HexGridMap implements GameMap {
     return res;
   }
 
+  /**
+   * B11.21: the hex at the foot of a cliff is a Blind Hex to a viewer beyond the hex at its top, whatever the range and
+   * the elevation advantage (the count behind a Crest Line that is a cliff hexside is never less than one; the B11.21 EX
+   * has it blind where an ordinary Crest Line would leave none). `o` is the Crest Line the thread passes over, `low` the
+   * lower end's hex, right behind it across the cliff.
+   */
+  private cliffBlind(o: HeightObstacle, lowHeight: number, low: HexId): boolean {
+    if (!o.crest || lowHeight >= Math.floor(o.top)) return false;
+    const top = this.hex(o.hex);
+    const foot = this.hex(low);
+    return !!top && !!foot && cubeDistance(top.cube, foot.cube) === 1 && !!this.hexside(o.hex, low)?.some((x) => x.kind === 'cliff');
+  }
+
   /** The printed hexside terrain between two adjacent hexes (board 3's walls, hedges and cliff; none on boards m–o and t–z). */
   hexside(a: HexId, b: HexId): { kind: HexsideTerrain }[] | undefined {
     return this.sides.get(this.pairKey(this.canon(a), this.canon(b)))?.map((kind) => ({ kind }));
@@ -610,7 +623,7 @@ export class HexGridMap implements GameMap {
         crossed.push({ hex: c.h.id, terrain: c.h.terrain, ...(cands.length > 1 && inherent(c.h) ? { inherentHexside: true } : {}) });
       }
     }
-    const blind = opts.noBlind ? undefined : over.find((o) => blindHexesBehind(o, hi.height, lo.height, b.elevation ?? 0, cubeDistance(this.hex(o.hex)!.cube, b.cube)));
+    const blind = opts.noBlind ? undefined : over.find((o) => blindHexesBehind(o, hi.height, lo.height, b.elevation ?? 0, cubeDistance(this.hex(o.hex)!.cube, b.cube)) || this.cliffBlind(o, lo.height, b.id));
     if (blind) return { clear: false, crossed, obstacle: { hex: blind.hex, terrain: blind.terrain, blind: true }, ...(blind.crest ? { crest: true } : {}) };
     return { clear: true, crossed, ...this.orchardEnds(hexes) };
   }
@@ -703,7 +716,7 @@ export class HexGridMap implements GameMap {
         }
       }
     }
-    const blind = opts.noBlind ? undefined : over.find((o) => o.hex !== b.id && blindHexesBehind(o, hi.height, lo.height, b.elevation ?? 0, cubeDistance(this.hex(o.hex)!.cube, b.cube)));
+    const blind = opts.noBlind ? undefined : over.find((o) => o.hex !== b.id && (blindHexesBehind(o, hi.height, lo.height, b.elevation ?? 0, cubeDistance(this.hex(o.hex)!.cube, b.cube)) || this.cliffBlind(o, lo.height, b.id)));
     if (blind) return { clear: false, crossed, obstacle: { hex: blind.hex, terrain: blind.terrain, blind: true }, ...(blind.crest ? { crest: true } : {}) };
     return { clear: true, crossed };
   }

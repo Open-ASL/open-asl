@@ -1245,7 +1245,7 @@ export const ASL_TESTBED_BOARD3_SCENARIO: ScenarioDef = {
   victoryText: 'Test bed victory: the Germans win at game end if they Control at least two of the three multi-hex stone buildings on/between hexrows K and V (M2-N1-N2, R3-S3, R5-R6).',
   victory: [{ kind: 'controlBuildings', side: 'ge', buildings: TESTBED_BOARD3_VC_BUILDINGS, atLeast: 2 }],
   ssr: [],
-  notes: [...ASL_TESTBED_SCENARIO.notes!, 'Board 3: its walls and hedges play by ASLRB B9 (Wall Advantage, the wall and hedge TEM, one MF more to cross) and its shellholes by B2 (entered at one MF or at two). The cliff C4-D3 is on the map but no rule reads it yet.'],
+  notes: [...ASL_TESTBED_SCENARIO.notes!, 'Board 3: its walls and hedges play by ASLRB B9 (Wall Advantage, the wall and hedge TEM, one MF more to cross) and its shellholes by B2 (entered at one MF or at two). The cliff C4-D3 plays by B11: no unit crosses it but Infantry Climbing, a level a turn.'],
 };
 
 export const ASL_SCENARIOS: ScenarioDef[] = [ASL_TESTBED_SCENARIO, ASL_TESTBED_FIRE_SCENARIO, ASL_TESTBED_MINES_SCENARIO, ASL_TESTBED_PILLBOX_SCENARIO, ASL_TESTBED_VEHICLES_SCENARIO, ASL_TESTBED_DEPLOY_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_STACKING_SCENARIO, ASL_TESTBED_BRITISH_SCENARIO, ASL_TESTBED_MORALE_SCENARIO, ASL_TESTBED_CC_SCENARIO, ASL_TESTBED_PRISONERS_SCENARIO, ASL_TESTBED_HOB_SCENARIO, ASL_TESTBED_INTEGRITY_SCENARIO, ASL_TESTBED_CONCEALMENT_SCENARIO, ASL_TESTBED_SEARCH_SCENARIO, ASL_TESTBED_CONCEALMENT_VEHICLES_SCENARIO, ASL_TESTBED_FLAME_SCENARIO, ASL_TESTBED_DEMOLITION_SCENARIO, ASL_TESTBED_SMOKE_SCENARIO, ASL_TESTBED_RUSSIANS_SCENARIO, ASL_TESTBED_COMMONWEALTH_SCENARIO, ASL_TESTBED_LATE_WAR_SCENARIO, ASL_TESTBED_VICTORY_SCENARIO, ASL_TESTBED_BOARD3_SCENARIO];

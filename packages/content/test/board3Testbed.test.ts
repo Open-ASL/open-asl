@@ -67,4 +67,62 @@ describe('T25 Full ASL Test Bed: Board 3', () => {
     f.until('RPh', { turn: 1, attacker: 'am' });
     expect(f.state).toMatchObject({ turn: 1, attacker: 'am' });
   });
+
+  const built = (fixture: string) => {
+    const g = newGame(ASL_TESTBED_BOARD3_SCENARIO, 'board3-fixtures');
+    let s = g.state;
+    for (const a of fixtureActions(g.engine, s, fixture)) s = g.engine.submit(s, a).state;
+    const f = new FixtureBuilder(g.engine, s);
+    const at = (side: 'am' | 'ge', def: string, n = 1) => f.state.pieces[f.unit(side, def, n)]!.loc as { hex: string; level?: number };
+    return { engine: g.engine, s, f, at };
+  };
+
+  it('board3-wall: the German 4-6-7 has come down the road to L3, across the L2-L3 wall from the 7-4-7 with a DC; the German MPh goes on', () => {
+    const { engine, s, at } = built('board3-wall');
+    expect(s).toMatchObject({ phase: 'MPh', turn: 1, attacker: 'ge' });
+    expect(at('am', 'am.747', 4)).toMatchObject({ hex: '3L2' });
+    expect(at('ge', 'ge.467', 3)).toMatchObject({ hex: '3L3' });
+    expect(engine.currentDecision(s)).toMatchObject({ owner: 'ge' });
+    expect(engine.legalActions(s, 'ge').some((a) => a.type === 'move.start')).toBe(true);
+  });
+
+  it('board3-wall-dc: in the American Turn 2 PFPh the DC may be Thrown across the wall into L3', () => {
+    const { engine, s, f, at } = built('board3-wall-dc');
+    expect(s).toMatchObject({ phase: 'PFPh', turn: 2, attacker: 'am' });
+    expect(at('ge', 'ge.467', 3)).toMatchObject({ hex: '3L3' });
+    const thrower = f.unit('am', 'am.747', 4);
+    const dc = Object.values(s.pieces).find((p) => p.defId === 'am.DC' && p.loc.kind === 'held' && p.loc.by === thrower)!;
+    const d = engine.currentDecision(s)!;
+    expect(engine.validate(s, { type: 'fire', side: d.owner, decisionId: d.id, decl: { units: [], sw: [dc.id], target: '3L3', dcThrow: thrower } } as never)).toBeNull();
+  });
+
+  it('board3-level2: the 9-1, a 7-4-7 and the MMG on level 2 of M2, the HMG on level 1 of N2, in the American PFPh', () => {
+    const { s, at } = built('board3-level2');
+    expect(s).toMatchObject({ phase: 'PFPh', turn: 1, attacker: 'am' });
+    expect(at('am', 'am.L91')).toMatchObject({ hex: '3M2', level: 2 });
+    expect(at('am', 'am.747', 1)).toMatchObject({ hex: '3M2', level: 2 });
+    expect(at('am', 'am.747', 2)).toMatchObject({ hex: '3N2', level: 1 });
+  });
+
+  it('board3-cliff: a 4-4-7 at the foot in C4 and one at the top in D3 may each declare a climb, and may not step across', () => {
+    const { engine, s, f, at } = built('board3-cliff');
+    expect(s).toMatchObject({ phase: 'MPh', turn: 1, attacker: 'ge' });
+    expect(at('ge', 'ge.447', 1)).toMatchObject({ hex: '3C4' });
+    expect(at('ge', 'ge.447', 2)).toMatchObject({ hex: '3D3' });
+    for (const [n, across] of [[1, '3D3'], [2, '3C4']] as const) {
+      const t = engine.submit(s, { type: 'move.start', units: [f.unit('ge', 'ge.447', n)], side: 'ge', decisionId: engine.currentDecision(s)!.id } as never).state;
+      const legal = engine.legalActions(t, 'ge');
+      expect(legal.some((a) => a.type === 'move.climb' && (a as unknown as { across: string }).across === across)).toBe(true);
+      expect(legal.some((a) => a.type === 'move.step' && (a as unknown as { to: string }).to === across)).toBe(false);
+      // The stack is under a "?": its units Climb, the counter is no unit and goes with them.
+      const climb = legal.find((a) => a.type === 'move.climb' && (a as unknown as { dir: string }).dir === (n === 1 ? 'up' : 'down'))!;
+      const after = engine.submit(t, climb).state;
+      const unit = after.pieces[f.unit('ge', 'ge.447', n)];
+      if (unit && unit.loc.kind === 'hex') {
+        expect(unit.loc.hex).toBe('3C4');
+        expect(typeof unit.tags['climb']).toBe('number');
+      }
+      expect(Object.values(after.pieces).filter((p) => p.defId.startsWith('asl.cz') && typeof p.tags['climb'] === 'number')).toEqual([]);
+    }
+  });
 });

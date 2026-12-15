@@ -51,8 +51,11 @@ declare module '@asl/engine' {
     'vehicle.terrainMp': { ctx: { vehicle: PieceId; hex: HexId }; value: number };
     /** Why the moving vehicle may not stop, Delay or end its move while it could go on (a Recalled AFV, SK4 7.10), or null. */
     'vehicle.mustMoveOn': { ctx: { ms: MoveState }; value: string | null };
-    /** Full ASL: MP a vehicle pays to enter `hex` on top of its COT, by road or not (ASLRB B26.43: Wire); 0 in the Starter Kit. */
-    'vehicle.extraMp': { ctx: { vehicle: PieceId; hex: HexId }; value: number };
+    /**
+     * Full ASL: MP a vehicle pays to enter `hex` on top of its COT, by road or not (ASLRB B26.43: Wire; B9.4: the wall or
+     * hedge hexside crossed from `from`); 0 in the Starter Kit.
+     */
+    'vehicle.extraMp': { ctx: { vehicle: PieceId; hex: HexId; from?: HexId }; value: number };
     /**
      * Whether `side`'s vehicles may end the MPh sharing a hex: no in the Starter Kit ("each side may have only one
      * non-wrecked vehicle in each hex at the end of the MPh", SK4 3.3.2); full ASL allows it with penalties (ASLRB A5.2).
@@ -146,7 +149,7 @@ export function vehicleEntryCost(env: QueryEnv, p: Piece, from: HexId | null, to
   else cost = Infinity;
   if (!alongRoad && !building) cost = env.query('vehicle.terrainMp', { vehicle: p.id, hex: to }, cost);
   if (!Number.isFinite(cost)) return cost;
-  if (map.hex(to)) cost += env.query('vehicle.extraMp', { vehicle: p.id, hex: to }, 0);
+  if (map.hex(to)) cost += env.query('vehicle.extraMp', { vehicle: p.id, hex: to, ...(from ? { from } : {}) }, 0);
   // From offboard too: an offboard hex is at level 0 (ASLRB A2.51).
   if (from && (map.hex(from) || map.offboardHex(from)) && levelOf(env, to) > levelOf(env, from)) cost += opts.viaRoad && roadRate ? 2 : 4;
   // A hidden enemy vehicle is not on the map until it loses HIP, which the entry itself causes (SK4 6.4 "not placed

@@ -1,8 +1,9 @@
-import type { HexId, QueryEnv, RuleModule } from '@asl/engine';
+import type { HexId, Piece, QueryEnv, RuleModule } from '@asl/engine';
 import { defOf, isVehicleDef, statics } from '../common/pieces';
 import { sideToward } from '../common/hexCorners';
 import type { GameMap, HexsideObstacle } from '../common/statics';
 import { levelOf } from '../sk2/elevation';
+import { moverDef } from '../sk3/status';
 
 /*
  * Printed walls and hedges (ASLRB B9.1-B9.42). Full ASL only: no Starter Kit board has one.
@@ -18,10 +19,22 @@ import { levelOf } from '../sk2/elevation';
  *   (B9.6). Board 3 has four such hexsides (U4-V4, U5-V4, L5-M6, L6-M6), each with lower-level ground drawn between it
  *   and the Crest Line, so none is a Hillside wall or hedge and every printed one is given the lower level.
  * - B9.4: Infantry crossing one pay one MF more, after the cost of the hex entered and any doubling.
- * Not here: a vehicle crossing a wall or hedge (B9.4 and the Terrain Chart: refused until its MP costs and Bog Check are
- * built); gaps and roads through a wall or hedge (B9.1, B9.3, B9.4: none on board 3); a Hillside wall or hedge of a
- * board (B9.6: none on board 3).
+ * - B9.4 and the Terrain Chart, vehicles: a fully tracked vehicle crosses a wall or a hedge for one MP on top of the cost
+ *   of the hex; an Armored Car crosses a hedge for three, and no wall; an unarmored vehicle crosses neither. No Bog Check
+ *   is taken for the crossing.
+ * Not here: a halftrack's two MP across a hedge (the counters know fully tracked vehicles and Armored Cars only); gaps and
+ * roads through a wall or hedge (B9.1, B9.3, B9.4: none on board 3); a Hillside wall or hedge of a board (B9.6: none on
+ * board 3).
  */
+
+/** The MP a vehicle pays to cross a wall or hedge on top of the cost of the hex (B9.4, the Terrain Chart), or null when it may not. */
+export function vehicleCrossingMp(env: QueryEnv, p: Piece, kind: 'wall' | 'hedge'): number | null {
+  const d = moverDef(env, p);
+  if (!d || d.unarmored) return null;
+  if (d.tracked) return 1;
+  return kind === 'hedge' ? 3 : null;
+}
+const vehicleClass = (env: QueryEnv, p: Piece) => (moverDef(env, p)?.unarmored ? 'An unarmored vehicle' : 'An Armored Car');
 
 type Printed = { a: HexId; b: HexId; k: number; kind: 'wall' | 'hedge' };
 const printedMemo = new WeakMap<GameMap, Printed[]>();
@@ -111,7 +124,18 @@ export const aslWallsModule: RuleModule = {
       apply(v, { ms, to }, env) {
         if (v || !ms.hex) return v;
         const kind = printedWallBetween(env, ms.hex, to);
-        return kind ? `A vehicle crossing a ${kind} is not built yet (${ms.hex}–${to}; ASLRB B9.4)` : null;
+        const p = env.state.pieces[ms.units[0]!];
+        return kind && p && vehicleCrossingMp(env, p, kind) === null ? `${vehicleClass(env, p)} may not cross a ${kind} (${ms.hex}–${to}; ASLRB B9.4)` : null;
+      },
+    });
+    r.contribute({
+      id: 'asl.walls.vehicle-cost',
+      query: 'vehicle.extraMp',
+      ref: 'ASLRB B9.4',
+      apply(v, { vehicle, hex, from }, env) {
+        const kind = from ? printedWallBetween(env, from, hex) : null;
+        const p = env.state.pieces[vehicle];
+        return kind && p ? v + (vehicleCrossingMp(env, p, kind) ?? 0) : v;
       },
     });
   },

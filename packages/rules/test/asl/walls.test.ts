@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState, RuleModule } from '@asl/engine';
-import { aslCoreModules, buildAttack, cornerBetween, fortCounters, piecesModule, statics, turnModule, type FortPlacement } from '../../src';
+import { aslCoreModules, buildAttack, cornerBetween, fortCounters, moveState, piecesModule, statics, turnModule, vehicleEntryCost, type FortPlacement } from '../../src';
 import { entrenchedFirerBlocked } from '../../src/asl/roadblocks';
 import { firerLos } from '../../src/sk1/fire';
 import { sk1CoreModules } from '../../src/sk1';
@@ -342,5 +342,52 @@ describe('B9.3 EXC, A23.6: a DC Thrown across a wall or hedge hexside has its TE
     const t = thrown('3M4', '3N3', [2, 2, 3, 3], { wa: '3M4' });
     expect(t.of('r').finalDr).toBe(4 + 2 + 2);
     expect(t.of('g').finalDr).toBe(6 + 3 + 2);
+  });
+});
+
+describe('B9.4 and the Terrain Chart: a vehicle crossing a wall or hedge', () => {
+  // Open Ground all round: a wall on N5-N6 and a hedge on N5-O6, nothing on N5-M5... the Russians far away.
+  const SIDES: Side[] = [['yN5', 'yN6', 'wall'], ['yN5', 'yO6', 'hedge']];
+  const bed = (def: string, vca = 0) => makeEngine({ board: 'y', hexsides: SIDES, scenario: GE_RU, modules: ASL, startPhase: 'MPh', pieces: [{ id: 'v', def, side: 'ge', hex: 'yN5', tags: { vca, ca: vca } }, { id: 'r', def: 'ru.447', side: 'ru', hex: 'yGG10' }] });
+  const cost = (def: string, to: string) => {
+    const { engine, state } = bed(def);
+    return vehicleEntryCost(engine.env(state), state.pieces['v']!, 'yN5', to, { viaRoad: false });
+  };
+  /** The step into `to`, with the vehicle facing it: null when legal, else the engine's reason. */
+  const step = (def: string, to: string) => {
+    const reasons = [0, 1, 2, 3, 4, 5].map((vca) => {
+      const { engine, state } = bed(def, vca);
+      const s = act(engine, state, { type: 'vmove.start', vehicle: 'v' }).state;
+      return { engine, s, why: check(engine, s, { type: 'move.step', to }) };
+    });
+    return reasons.find((x) => x.why === null) ?? reasons.find((x) => /cross a (wall|hedge)/.test(x.why ?? ''))!;
+  };
+
+  it('fully tracked: one MP more than the hex entered, across either; and it moves on', () => {
+    expect(cost('ge.pzivf2', 'yN4')).toBe(1);
+    expect(cost('ge.pzivf2', 'yN6')).toBe(2);
+    expect(cost('ge.pzivf2', 'yO6')).toBe(2);
+    const { engine, s, why } = step('ge.pzivf2', 'yN6');
+    expect(why).toBeNull();
+    const before = moveState(engine.env(s))!.spent['v'] ?? 0;
+    const t = act(engine, s, { type: 'move.step', to: 'yN6' }).state;
+    expect(t.pieces['v']!.loc).toMatchObject({ kind: 'hex', hex: 'yN6' });
+    expect((moveState(engine.env(t))!.spent['v'] ?? 0) - before).toBe(2);
+    // No Bog Check for the crossing: the vehicle is not bogged and may go on or stop.
+    expect(t.pieces['v']!.tags['bogged']).toBeUndefined();
+    const d = engine.currentDecision(t)!;
+    expect(engine.legalActions(t, d.owner).length).toBeGreaterThan(0);
+  });
+
+  it('an Armored Car: three MP more across a hedge, and never across a wall', () => {
+    expect(cost('ge.psw2341', 'yN4')).toBe(3);
+    expect(cost('ge.psw2341', 'yO6')).toBe(6);
+    expect(step('ge.psw2341', 'yO6').why).toBeNull();
+    expect(step('ge.psw2341', 'yN6').why).toMatch(/An Armored Car may not cross a wall \(yN5–yN6; ASLRB B9\.4\)/);
+  });
+
+  it('an unarmored vehicle crosses neither', () => {
+    expect(step('ge.truck', 'yN6').why).toMatch(/An unarmored vehicle may not cross a wall/);
+    expect(step('ge.truck', 'yO6').why).toMatch(/An unarmored vehicle may not cross a hedge/);
   });
 });

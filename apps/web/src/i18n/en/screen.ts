@@ -722,6 +722,11 @@ export const screen = {
   /** `roadblock` names its hexside, as two hexes. */
   'screen.firstFire.roadblock':
     'Enemy units are crossing the roadblock {roadblock} into {where} (+1 MF; the +2 wall TEM against a firer without Wall Advantage over it, ASLRB B29.3, B9.31).',
+  /** A printed wall or hedge (ASLRB B9.3, B9.4): `hexside` names it, as two hexes. A wall's TEM is +2, a hedge's +1. */
+  'screen.firstFire.wall':
+    'Enemy units are crossing the wall {hexside} into {where} (+1 MF; the +2 wall TEM against a firer without Wall Advantage over it, ASLRB B9.3, B9.31).',
+  'screen.firstFire.hedge':
+    'Enemy units are crossing the hedge {hexside} into {where} (+1 MF; the +1 hedge TEM against a firer without Wall Advantage over it, ASLRB B9.3, B9.31).',
   /** `name` is the entrenchment (foxhole, trench…). */
   'screen.firstFire.goingBeneath':
     'Enemy units are going beneath the {name} in {where} (+2 TEM and no FFMO once there, ASLRB B27.3, B27.42).',
@@ -2018,9 +2023,9 @@ export const screen = {
 
   /** Wall Advantage at the end of the RPh (ASLRB B9.322). */
   'screen.waRph.hintAttacker':
-    'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a roadblock, then go on (the ATTACKER first, then the DEFENDER; ASLRB B9.322).',
+    'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a wall, hedge or roadblock, then go on (the ATTACKER first, then the DEFENDER; ASLRB B9.322).',
   'screen.waRph.hintDefender':
-    'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a roadblock, then go on (the DEFENDER, after the ATTACKER; ASLRB B9.322).',
+    'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a wall, hedge or roadblock, then go on (the DEFENDER, after the ATTACKER; ASLRB B9.322).',
   'screen.waRph.done': 'Done with Wall Advantage',
 
   /** Full ASL Infantry OVR (ASLRB A4.151): `units` lists the overrunning units. */

@@ -204,7 +204,7 @@ import { DirectorPicker, GunComposer } from './panels/GunComposer';
 import type { SmokeThrow } from '@asl/rules';
 import { DISRUPTED_NO_LOW_CRAWL, VOL_BREAK_DECISION, ammoShortage, isDisrupted } from '@asl/rules';
 import { maBffRefusal, maRmgRefusal, recallPrepRefusal, vehicleMgUnavailable, entrenchDrm, entrenchHexIllegal, entrenchers, entrenchmentKnownTo, entrenchmentMf, entrenchmentName, entrenchmentRoom, isEntrenched, smc, stackEntrenchment, mineStepChoices, mineTbThrough, removeMinesIllegal, sideToward as mineSideToward, lastMineAttacks } from '@asl/rules';
-import { WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
+import { printedWallBetween, WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
 import { enemyVehicleAt, heroOwnFpForfeit, isHeroLike, shotContext } from '@asl/rules';
 import { ewdMoveHint } from './game/nationality';
 import { isCommissarCounter, humanWaveState, hwPending, hwWindowIllegal, hwWindowsPending, ACQ_CHOICE_DECISION, CONCEAL_RTPH_DECISION, backblastFrom, mmc, squadEquivalents, LEADER_PTC_DECISION, ONCE_DR_DECISION, actionIllegal, onceDrRules, ordnanceWeaponIllegal, ordnanceShotLimit, banzaiStepRefusal, banzaiSteps, banzaiState, banzaiWindowsPending, concealRtphUnits, concealmentActive, declareIllegal as banzaiIllegal, dcChargeOptions, isJapanese, obConcealment, redactState } from '@asl/rules';
@@ -1868,6 +1868,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const last = ms.trail?.[ms.trail.length - 1];
     if (!last || last.hex !== ms.hex || last.mp !== ms.mfHere) return null;
     return roadblockBetween(env, ms.from, ms.hex) ? `${hexLabel(ms.from)}–${hexLabel(ms.hex)}` : null;
+  };
+  /** The printed wall or hedge the moving stack has just crossed (ASLRB B9.3, B9.4), named for the First Fire prompt. */
+  const wallCrossed = (): { kind: 'wall' | 'hedge'; where: string } | null => {
+    if (!fullAslRules || !ms?.hex || !ms.from || ms.hexesEntered === 0) return null;
+    const last = ms.trail?.[ms.trail.length - 1];
+    if (!last || last.hex !== ms.hex || last.mp !== ms.mfHere) return null;
+    const kind = printedWallBetween(env, ms.from, ms.hex);
+    return kind ? { kind, where: `${hexLabel(ms.from)}–${hexLabel(ms.hex)}` } : null;
   };
   /** The Wire Exit drs for a prompt: each unit's dr, the MF it paid and where it ended (ASLRB B26.4). */
   const wireDrText = (drs: WireExitResult[]) =>
@@ -5023,6 +5031,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (mines.length) return t('screen.firstFire.mines', { where, attacks: mines.map((m) => t(m.way === 'exit' ? 'screen.firstFire.mineLeaving' : 'screen.firstFire.mineEntering', { hex: hexLabel(m.hex) })).join(t('screen.firstFire.minesJoin')) });
     const rb = roadblockCrossed();
     if (rb) return t('screen.firstFire.roadblock', { roadblock: rb, where });
+    const wl = wallCrossed();
+    if (wl) return t(wl.kind === 'wall' ? 'screen.firstFire.wall' : 'screen.firstFire.hedge', { hexside: wl.where, where });
     const se = ms && fullAslRules ? stackEntrenchment(env, ms) : null;
     const trail = ms?.trail ?? [];
     const inPlace = !!ms?.hex && trail.length > 0 && trail[trail.length - 1]!.hex === ms.hex && (ms.hexesEntered === 0 || trail.filter((t) => t.hex === ms.hex).length >= 2);

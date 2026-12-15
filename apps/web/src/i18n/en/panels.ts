@@ -501,6 +501,9 @@ export const panels = {
     'Pinned: it forfeits every further attack and repositioning this Player Turn (ASLRB A14.31)',
   'panels.stackInspector.offboard': 'offboard',
   'panels.stackInspector.hexLevel': 'level {level}',
+  /** The printed walls and hedges along the hexsides of the hex (ASLRB B9.1): `hexes` are the hexes across them. */
+  'panels.stackInspector.wallToward': 'wall toward {hexes}',
+  'panels.stackInspector.hedgeToward': 'hedge toward {hexes}',
   'panels.stackInspector.caveHex': 'Cave hex',
   'panels.stackInspector.multiStory': 'Multi-Story Building',
   'panels.stackInspector.twoStory': 'Two Story House',

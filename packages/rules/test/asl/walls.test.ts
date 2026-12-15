@@ -312,10 +312,10 @@ describe('B9.3 EXC, A23.6: a DC Thrown across a wall or hedge hexside has its TE
     // The target's DR 2+2 = 4, the Thrower's Location's 3+3 = 6.
     const t = thrown('3M4', '3N3', [2, 2, 3, 3]);
     expect(t.of('r').finalDr).toBe(4 + 2 + 2);
-    expect(t.wall('r')).toMatch(/\+2 wall TEM.*\(wall 3M4–3N3/);
+    expect(t.wall('r')).toMatch(/\+2 wall TEM.*\(wall M4–N3/);
     expect(t.of('g').finalDr).toBe(6 + 3 + 2);
     expect(t.of('g2').finalDr).toBe(6 + 3 + 2);
-    expect(t.wall('g2')).toMatch(/\+2 wall TEM.*\(wall 3M4–3N3/);
+    expect(t.wall('g2')).toMatch(/\+2 wall TEM.*\(wall M4–N3/);
     // The DC is spent, and the phase plays on: the other squad still has its Prep Fire.
     expect(t.state.pieces['dc']!.loc.kind).toBe('eliminated');
     const d = t.engine.currentDecision(t.state)!;
@@ -326,7 +326,7 @@ describe('B9.3 EXC, A23.6: a DC Thrown across a wall or hedge hexside has its TE
   it('across the hedge of L5-M6: +1 in both Locations', () => {
     const t = thrown('3L5', '3M6', [2, 2, 3, 3]);
     expect(t.of('r').finalDr).toBe(4 + 2 + 1);
-    expect(t.wall('r')).toMatch(/\+1 hedge TEM.*\(hedge 3L5–3M6/);
+    expect(t.wall('r')).toMatch(/\+1 hedge TEM.*\(hedge L5–M6/);
     expect(t.of('g').finalDr).toBe(6 + 3 + 1);
   });
 

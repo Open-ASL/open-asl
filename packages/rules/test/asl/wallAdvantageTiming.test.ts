@@ -125,3 +125,69 @@ describe('B9.41: an exit that fails', () => {
     expect(check(engine, s, { type: 'wa.claim', unit: 'g' })).toMatch(/Its exit from the Location failed.*ASLRB B9\.41/);
   });
 });
+
+describe('B9.31 EX (41Q6): claiming WA after entering, with no more MF spent, and the First Fire that follows', () => {
+  // Q5 and Q6 wooden buildings, R5 a level higher. Hedges round Q5, and on P5-Q6; none on Q6-Q7 or Q6-R5. The 4-6-7 holds
+  // WA in Q5, which denies it to the 4-4-7 in P5 (they share the P5-Q5 hedge). The 4-6-8 (a 4-6-7 here) moves from R5 into
+  // Q6; the 6-2-8 (a 4-4-7 here) is in Q7.
+  const TERRAIN: Record<string, HexTerrainSpec> = { yQ5: { terrain: 'building-wood', buildingId: 'Q5' }, yQ6: { terrain: 'building-wood', buildingId: 'Q6' }, yR5: { terrain: 'open', elevation: 1 } };
+  const HEDGES: Side[] = [['yQ4', 'yQ5', 'hedge'], ['yQ5', 'yR4', 'hedge'], ['yQ5', 'yR5', 'hedge'], ['yQ5', 'yQ6', 'hedge'], ['yP5', 'yQ5', 'hedge'], ['yP5', 'yQ6', 'hedge']];
+  const pieces: PieceSpec[] = [
+    { id: 'g', def: 'ge.467', side: 'ge', hex: 'yQ5', tags: { wa: 'yQ5' } },
+    { id: 'g2', def: 'ge.467', side: 'ge', hex: 'yR5' },
+    { id: 'r', def: 'ru.447', side: 'ru', hex: 'yP5' },
+    { id: 'r2', def: 'ru.447', side: 'ru', hex: 'yQ7' },
+  ];
+  const entered = (dice: number[]) => {
+    const { engine, state } = makeEngine({ board: 'y', terrain: TERRAIN, hexsides: HEDGES, scenario: sides('ge'), modules: ASL, startPhase: 'MPh', dice: [...dice, ...Array(40).fill(6)], pieces });
+    let s = act(engine, state, { type: 'move.start', units: ['g2'] }).state;
+    s = act(engine, s, { type: 'move.step', to: 'yQ6' }).state;
+    return { engine, s };
+  };
+  /** The whole DRM of a First Fire attack on `g2`, from its result. */
+  const firstFire = (engine: Engine, s: GameState, firer: string) => {
+    const r = act(engine, s, { type: 'defFire', decl: { units: [firer], sw: [], target: 'yQ6' } });
+    const res = r.events.filter((e) => e.type === 'sk1.fire.result').map((e) => e.payload as { unit: string; finalDr: number; explain?: { id: string }[] }).find((x) => x.unit === 'g2')!;
+    const att = r.events.find((e) => e.type === 'sk1.fire.attack')!.payload as { dr: [number, number]; explain?: { id: string }[] };
+    return { state: r.state, drm: res.finalDr - att.dr[0] - att.dr[1], ids: [...(att.explain ?? []), ...(res.explain ?? [])].map((n) => n.id) };
+  };
+
+  it('before the claim First Fire takes the building TEM; the 4-6-8 then claims, and the DEFENDER may First Fire again', () => {
+    const { engine, s } = entered([6, 6]);
+    expect(engine.currentDecision(s)).toMatchObject({ kind: 'firstFire', owner: 'ru' });
+    // The 4-4-7 in Q7 fires now: +2 building, -1 FFNAM.
+    const f = firstFire(engine, s, 'r2');
+    expect(f.drm).toBe(1);
+    expect(f.ids).not.toContain('asl.wa.ffmo');
+  });
+
+  it('claiming it, the 4-6-8 is First Fired on across the hedge with the hedge TEM, and from Q7 with FFMO and no TEM', () => {
+    const { engine, s: s0 } = entered([6, 6, 6, 6]);
+    // The DEFENDER holds its fire; the 4-6-8 has not ended its MPh and claims WA without spending another MF.
+    let s = act(engine, s0, { type: 'defPass' }).state;
+    expect(engine.currentDecision(s)).toMatchObject({ kind: 'phase', owner: 'ge' });
+    const mf = moveState(engine.env(s))!.spent['g2'];
+    expect(check(engine, s, { type: 'wa.claim', unit: 'g2' })).toBeNull();
+    s = act(engine, s, { type: 'wa.claim', unit: 'g2' }).state;
+    expect(wa(s, 'g2')).toBe(true);
+    expect(moveState(engine.env(s))!.spent['g2']).toBe(mf);
+    // The claim opens First Fire again.
+    expect(engine.currentDecision(s)).toMatchObject({ kind: 'firstFire', owner: 'ru' });
+    // From Q7, across no hedge: no building TEM for a unit claiming WA, -1 FFNAM, -1 FFMO.
+    const fromQ7 = firstFire(engine, s, 'r2');
+    expect(fromQ7.drm).toBe(-2);
+    expect(fromQ7.ids).toContain('asl.wa.ffmo');
+    // That attack resolved, the German is asked whether the 4-6-8 keeps WA in Q6 (B9.322); it does.
+    expect(engine.currentDecision(fromQ7.state)).toMatchObject({ kind: WA_WINDOW_DECISION, owner: 'ge', data: { hex: 'yQ6' } });
+    s = act(engine, fromQ7.state, { type: 'wa.done' }).state;
+    expect(wa(s, 'g2')).toBe(true);
+    // From P5, across the P5-Q6 hedge: +1 hedge, -1 FFNAM, and no FFMO behind the hedge.
+    const fromP5 = firstFire(engine, s, 'r');
+    expect(fromP5.drm).toBe(0);
+    expect(fromP5.ids).not.toContain('asl.wa.ffmo');
+    // The move ends and the turn goes on.
+    let end = fromP5.state;
+    for (let i = 0; i < 6 && engine.currentDecision(end)!.kind !== 'phase'; i++) end = act(engine, end, { type: engine.currentDecision(end)!.kind === WA_WINDOW_DECISION ? 'wa.done' : 'defPass' }).state;
+    expect(check(engine, end, { type: 'move.end' })).toBeNull();
+  });
+});

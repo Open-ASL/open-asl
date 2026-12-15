@@ -570,6 +570,22 @@ export const aslRoadblocksModule: RuleModule = {
       label: 'no CE DRM: the wall TEM applies (not cumulative with a positive TEM, D5.31)',
       when: ({ attack, unit }, env) => isVehicleDef(defOf(env, pieceOf(env, unit))) && wallTemDelta(env, attack, unit).tem > 0,
     });
+    // B9.31 and its example (the 4-6-8 claiming WA in the building of 41Q6, First Fired on across no hedge "with FFMO"): a
+    // moving unit claiming WA has no in-hex TEM, so fire that takes no wall TEM finds it in the open, where nothing else
+    // denies FFMO (a Hindrance, a pin, Assault Movement's own rules). In an Open Ground hex the ordinary FFMO already applies.
+    r.contribute({
+      id: 'asl.wa.ffmo',
+      query: 'fire.unitDrm',
+      ref: 'ASLRB B9.31',
+      label: '-1 FFMO: claiming Wall Advantage, no in-hex TEM (ASLRB B9.31)',
+      when({ attack, unit }, env) {
+        const m = attack.moving;
+        if (!m || m.vehicle || m.pinned || m.noFfnamFfmo || attack.ordnance || attack.snap || attack.hindrance !== 0 || isPinned(pieceOf(env, unit)) || ffmoApplies(env, attack)) return false;
+        const w = wallTemDelta(env, attack, unit);
+        return w.wa && w.tem === 0;
+      },
+      apply: (v) => v - 1,
+    });
     // A8.26: the Residual FP left across the hexside is lowered by its TEM where it could have been claimed vs a firer.
     r.contribute({
       id: 'asl.roadblock.residual',

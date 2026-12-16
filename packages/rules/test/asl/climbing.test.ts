@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { CLIMB, CLIMB_EVENT, CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, climbersIllegal, fallingResult, firerLos, moveState, piecesModule, redactState, statics, turnModule, type HexTerrainSpec } from '../../src';
+import { CLIMB, CLIMB_EVENT, CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, climbersIllegal, fallingDrm, fallingResult, firerLos, moveState, piecesModule, redactState, statics, turnModule, type HexTerrainSpec } from '../../src';
 import { overstackEntryMf, targetPenalty } from '../../src/asl/overstacking';
 import { acrossSide, mod6, sideToward } from '../../src/common/hexCorners';
 import { sk1CoreModules } from '../../src/sk1';
@@ -16,8 +16,8 @@ import { act, makeEngine, type PieceSpec } from '../fixtures';
 const ASL: RuleModule[] = [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...aslCoreModules];
 const GE_RU = { firstSide: 'ge', sides: [{ side: 'ge', name: 'German', nationality: 'ge', elr: 3 }, { side: 'ru', name: 'Russian', nationality: 'ru', elr: 3 }] };
 const CLIFF: Record<string, HexTerrainSpec> = { yS5: { terrain: 'open', elevation: 3 } };
-const game = (dice: number[], pieces: PieceSpec[] = [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5' }], startPhase = 'MPh', first = 'ge') =>
-  makeEngine({ board: 'y', terrain: CLIFF, hexsides: [['yS5', 'yT5', 'cliff']], scenario: { ...GE_RU, firstSide: first }, modules: ASL, startPhase, dice, pieces: [...pieces, { id: 'r', def: 'ru.447', side: 'ru', hex: 'yGG10' }] });
+const game = (dice: number[], pieces: PieceSpec[] = [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5' }], startPhase = 'MPh', first = 'ge', weather?: Record<string, unknown>) =>
+  makeEngine({ board: 'y', terrain: CLIFF, hexsides: [['yS5', 'yT5', 'cliff']], scenario: { ...GE_RU, firstSide: first, ...(weather ? { weather } : {}) } as never, modules: ASL, startPhase, dice, pieces: [...pieces, { id: 'r', def: 'ru.447', side: 'ru', hex: 'yGG10' }] });
 const check = (engine: Engine, s: GameState, a: Record<string, unknown>) => {
   const d = engine.currentDecision(s)!;
   return engine.validate(s, { side: d.owner, decisionId: d.id, ...a } as never);
@@ -115,6 +115,51 @@ describe('B11.41, B11.433: the Falling DR', () => {
     // The app asks the same of a stack before it starts to move (the Climb entry of its wheel).
     expect(climbersIllegal(heavy.engine.env(heavy.state), ['g'])).toMatch(/more than its IPC less one.*ASLRB B11\.41/);
     expect(climbersIllegal(moved.engine.env(moved.state), ['g'])).toBeNull();
+  });
+  it('B11.41: +1 to the Falling DR each for rain, snow of any kind and Heavy Winds; a 9 in Heavy Winds makes no progress', () => {
+    const corner = (e: Engine, s: GameState) => climbCorners(e.env(s), 'yT5', 'yS5')![0];
+    const calm = game([]);
+    expect(fallingDrm(calm.engine.env(calm.state), 'yT5')).toEqual({ drm: 0, notes: [] });
+    const wet = game([], undefined, 'MPh', 'ge', { sky: 'rain', ground: 'normal', wind: { from: 'W', force: 'heavy', dir: 0 } });
+    expect(fallingDrm(wet.engine.env(wet.state), 'yT5')).toEqual({ drm: 2, notes: ['+1 rain', '+1 Heavy Winds'] });
+    // Falling snow on snow-covered ground is snow once.
+    const white = game([], undefined, 'MPh', 'ge', { sky: 'fallingSnow', ground: 'snow', wind: { from: 'W', force: 'breeze', dir: 0 } });
+    expect(fallingDrm(white.engine.env(white.state), 'yT5')).toEqual({ drm: 1, notes: ['+1 snow'] });
+    // Heavy Winds: a DR of 9 is a Final 10 and makes no progress; a DR of 11 is a Final 12 and the unit falls.
+    const windy = { sky: 'clear', ground: 'normal', wind: { from: 'W', force: 'heavy', dir: 0 } };
+    const { engine, state } = game([4, 5], undefined, 'MPh', 'ge', windy);
+    let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    let r = act(engine, s, { type: 'move.climb', across: 'yS5', corner: corner(engine, state) });
+    expect(ev(r, CLIMB_EVENT)[0]).toMatchObject({ dr: [4, 5], drm: 1, notes: ['+1 Heavy Winds'], final: 10, outcome: 'stays', from: 0, to: 0 });
+    expect(r.state.pieces['g']!.tags).toMatchObject({ [CLIMB]: 0, cx: true });
+    // Still Climbing, it may step off at the foot in its APh.
+    s = playTo(engine, r.state, germanPhase('APh'));
+    expect(check(engine, s, { type: 'climb.off', units: ['g'] })).toBeNull();
+    const fall = game([5, 6], undefined, 'MPh', 'ge', windy);
+    s = act(fall.engine, fall.state, { type: 'move.start', units: ['g'] }).state;
+    r = act(fall.engine, s, { type: 'move.climb', across: 'yS5', corner: corner(fall.engine, fall.state) });
+    expect(ev(r, CLIMB_EVENT)[0]).toMatchObject({ drm: 1, final: 12, outcome: 'falls' });
+    expect(r.state.pieces['g']!.loc.kind).toBe('eliminated');
+    expect(moveState(fall.engine.env(r.state))).toBeUndefined();
+  });
+  it('B11.41, A4.52: the CX IPC is one PP off the normal IPC, once: a CX leader carrying nothing Climbs on, a CX squad keeps its 2 PP', () => {
+    const corner = (e: Engine, s: GameState) => climbCorners(e.env(s), 'yT5', 'yS5')![0];
+    // A leader (IPC 1) carries nothing up a cliff; a squad (IPC 3) carries 2 PP: a LMG and a DC here.
+    const pieces: PieceSpec[] = [{ id: 'l', def: 'ge.L80', side: 'ge', hex: 'yT5' }, { id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5' }, { id: 'lmg', def: 'ge.LMG', side: 'ge', heldBy: 'g' }, { id: 'dc', def: 'ge.DC', side: 'ge', heldBy: 'g' }];
+    const { engine, state } = game(Array<number>(24).fill(3), pieces);
+    expect(climbersIllegal(engine.env(state), ['l', 'g'])).toBeNull();
+    let s = act(engine, state, { type: 'move.start', units: ['g', 'l'] }).state;
+    s = act(engine, s, { type: 'move.climb', across: 'yS5', corner: corner(engine, state) }).state;
+    expect(['l', 'g'].map((u) => [s.pieces[u]!.tags[CLIMB], s.pieces[u]!.tags['cx']])).toEqual([[1, true], [1, true]]);
+    // On the face both are CX: the PP is not taken off a second time, and they Climb on in their next MPh.
+    expect(climbersIllegal(engine.env(s), ['l', 'g'])).toBeNull();
+    s = playTo(engine, s, (x) => x.turn > state.turn && germanPhase('MPh')(x));
+    s = act(engine, s, { type: 'move.start', units: ['g', 'l'] }).state;
+    const r = act(engine, s, { type: 'move.climb', across: 'yS5', corner: corner(engine, state), dir: 'up' });
+    expect(ev(r, CLIMB_EVENT).map((e) => [e['unit'], e['to']])).toEqual([['g', 2], ['l', 2]]);
+    // A leader with a LMG carries one PP too many, CX or not.
+    const led = game([], [{ id: 'l', def: 'ge.L80', side: 'ge', hex: 'yT5' }, { id: 'lmg', def: 'ge.LMG', side: 'ge', heldBy: 'l' }]);
+    expect(climbersIllegal(led.engine.env(led.state), ['l'])).toMatch(/more than its IPC less one \(0 PP\).*ASLRB B11\.41/);
   });
   it('from the top the unit is put on the face in the lower hex at the top\'s level, and descends a level', () => {
     const { engine, state } = game([3, 3], [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yS5' }]);

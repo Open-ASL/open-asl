@@ -9,12 +9,14 @@ import { firingSideOf } from '../sk1/fire';
 import { eliminate } from '../sk1/morale';
 import type { LosTrace } from '../sk1/terrain';
 import { moveInternals, moveState, ppCarried, type MoveState } from '../sk1/movement';
-import { T, isBroken, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
+import { T, isBroken, isCx, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
+import { weatherOf } from '../sk1/weather';
 import { levelOf } from '../sk2/elevation';
 import { isHidden } from '../sk2/status';
 import { concealedAt, standInDoneTags } from '../sk4/status';
 import { cliffBetween } from './cliffs';
 import { isGurkha } from './nationality';
+import { windAt } from './wind';
 
 /*
  * Climbing (ASLRB B11.4-B11.434). Full ASL only. The one way across a cliff hexside.
@@ -24,7 +26,9 @@ import { isGurkha } from './nationality';
  *   at the top is put on the face at the upper hex's.
  * - B11.41: the Falling DR, made in the MPh the climb is declared and in each MPh after, by each unit: 9 or less, one
  *   level up or down; 10 or 11, no progress, still Climbing; 12 or more, eliminated with the SW it possesses. No leader
- *   modifies it. Not broken or wounded; no more PP than its IPC less one.
+ *   modifies it; +1 each for rain, for snow of any kind and for Heavy Winds in effect (`fallingDrm`). Not broken or
+ *   wounded; no more PP than its CX IPC, one less than its normal IPC: a unit that is CX already (as every unit on the
+ *   face is) has had that PP taken off its IPC and loses no second one.
  * - B11.433: a Commando (a Gurkha here) makes no progress only on a 12, and falls only on a 13 or more.
  * - B11.42, B11.434: on the face a unit is CX and using Hazardous Movement (-2), is never pinned, has no favourable TEM,
  *   and is eliminated if it breaks or is wounded. B11.4: it recovers and transfers no SW, and moves or advances only by
@@ -48,8 +52,7 @@ import { isGurkha } from './nationality';
  * Not here: ordnance aimed at a hex it sees only at a Climbing unit's corner, the Hindrance along the LOS to the corner
  * where the hex centre is in sight too and it differs, the overstacking penalty of the face's own attacks (A5.12), OBA's
  * line of fire (B11.42), unpossessed equipment on the face (B11.43), the pin on stepping off under another movement
- * penalty (B11.432), berserk units, the weather DRM (B11.41: no weather in the game), scaling buildings and bridges
- * (B11.4).
+ * penalty (B11.432), berserk units, scaling buildings and bridges (B11.4).
  */
 
 /** The level a unit stands at on a cliff face (the Climb counter's number). */
@@ -135,13 +138,29 @@ const isInfantry = (env: QueryEnv, p: Piece) => !!mmc(env, p) || !!smc(env, p);
 const isCz = (p: Piece) => p.defId === 'asl.cz' || p.defId === 'asl.cz5';
 const wounded = (p: Piece) => ((p.tags[T.wounds] as number | undefined) ?? 0) > 0;
 
+/** The PP a unit may carry up or down a cliff (B11.41): its CX IPC, one less than its normal IPC, taken off once. */
+export const climbIpc = (env: QueryEnv, p: Piece): number => {
+  const ipc = env.query('unit.ipc', { unit: p.id }, 0);
+  return isCx(p) ? ipc : Math.max(0, ipc - 1);
+};
+
+/**
+ * The DRM to a Falling DR made in `hex` (B11.41): +1 each for rain, for snow of any kind (falling, or on the ground) and
+ * for Heavy Winds in effect there. Gusts are not Heavy Winds.
+ */
+export function fallingDrm(env: QueryEnv, hex: HexId): { drm: number; notes: string[] } {
+  const w = weatherOf(env);
+  const notes = [...(w.sky === 'rain' ? ['+1 rain'] : []), ...(w.sky === 'fallingSnow' || w.ground === 'snow' ? ['+1 snow'] : []), ...(windAt(env, hex).force === 'heavy' ? ['+1 Heavy Winds'] : [])];
+  return { drm: notes.length, notes };
+}
+
 /** Why these units may not Climb, whatever the cliff (B11.4, B11.41), or null: Good Order Infantry, unwounded, carrying no more than their IPC less one. */
 export function climbersIllegal(env: QueryEnv, ids: PieceId[]): string | null {
   for (const p of ids.map((u) => pieceOf(env, u)).filter((q) => !isCz(q))) {
     if (!isInfantry(env, p) || isBroken(p) || !isGoodOrder(env, p)) return `${p.id} is not Good Order Infantry: it may not Climb (ASLRB B11.4)`;
     if (wounded(p)) return `${p.id} is wounded: it may not Climb (ASLRB B11.41)`;
-    const ipc = env.query('unit.ipc', { unit: p.id }, 0);
-    if (ppCarried(env, p.id) > ipc - 1) return `${p.id} carries more than its IPC less one (${ipc - 1} PP): it may not Climb (ASLRB B11.41)`;
+    const ipc = climbIpc(env, p);
+    if (ppCarried(env, p.id) > ipc) return `${p.id} carries more than its IPC less one (${ipc} PP): it may not Climb (ASLRB B11.41)`;
   }
   return null;
 }
@@ -245,7 +264,7 @@ export const aslClimbingModule: RuleModule = {
         return { ...v, tags };
       },
     });
-    r.event<{ unit: PieceId; lower: HexId; upper: HexId; corner: number; from: number; to: number; dr: number[]; final: number; outcome: 'climbs' | 'stays' | 'falls'; dir: 'up' | 'down'; commando?: true }>({ type: CLIMB_EVENT, apply() {} });
+    r.event<{ unit: PieceId; lower: HexId; upper: HexId; corner: number; from: number; to: number; dr: number[]; drm?: number; notes?: string[]; final: number; outcome: 'climbs' | 'stays' | 'falls'; dir: 'up' | 'down'; commando?: true }>({ type: CLIMB_EVENT, apply() {} });
     r.event<{ units: PieceId[]; lower: HexId; upper: HexId; to: HexId }>({ type: 'asl.climb.off', apply() {} });
 
     r.action<ClimbAction>({
@@ -293,9 +312,11 @@ export const aslClimbingModule: RuleModule = {
           const p = pieceOf(ctx, u);
           const commando = isGurkha(p);
           const roll = ctx.roll(`Falling DR for ${u}`);
-          const outcome = fallingResult(roll.total, commando);
+          const { drm, notes } = fallingDrm(ctx, plan.lower);
+          const final = roll.total + drm;
+          const outcome = fallingResult(final, commando);
           const to = outcome === 'climbs' ? plan.from + (plan.dir === 'up' ? 1 : -1) : plan.from;
-          ctx.emit(CLIMB_EVENT, { unit: u, lower: plan.lower, upper: plan.upper, corner: a.corner, from: plan.from, to, dr: roll.dice, final: roll.total, outcome, dir: plan.dir, ...(commando ? { commando: true as const } : {}) });
+          ctx.emit(CLIMB_EVENT, { unit: u, lower: plan.lower, upper: plan.upper, corner: a.corner, from: plan.from, to, dr: roll.dice, ...(drm ? { drm, notes } : {}), final, outcome, dir: plan.dir, ...(commando ? { commando: true as const } : {}) });
           if (outcome === 'climbs') setTags(ctx, u, { [CLIMB]: to });
           else if (outcome === 'falls') {
             for (const s of swHeldBy(ctx.state, u).sort(byId)) ctx.emit('piece.eliminated', { id: s.id });

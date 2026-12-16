@@ -2902,7 +2902,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         break;
       case 'asl.climb': {
         const how = p['outcome'] === 'climbs' ? `${p['dir'] === 'up' ? 'up' : 'down'} to level ${p['to']}` : p['outcome'] === 'stays' ? `no progress, still Climbing at level ${p['from']}` : 'it falls and is eliminated';
-        out.push({ seq: e.seq, kind: 'check', text: `  ${name(p['unit'] as string)} Climbs the ${hexLabel(String(p['lower']))}–${hexLabel(String(p['upper']))} cliff: Falling DR ${drText(p['dr'] as number[])} — ${how}${p['commando'] ? ' (Commando)' : ''} (ASLRB B11.41)` });
+        out.push({ seq: e.seq, kind: 'check', text: `  ${name(p['unit'] as string)} Climbs the ${hexLabel(String(p['lower']))}–${hexLabel(String(p['upper']))} cliff: Falling DR ${drText(p['dr'] as number[])}${p['drm'] ? ` ${(p['notes'] as string[]).join(' ')} = ${p['final']}` : ''} — ${how}${p['commando'] ? ' (Commando)' : ''} (ASLRB B11.41)` });
         break;
       }
       case 'asl.climb.off':

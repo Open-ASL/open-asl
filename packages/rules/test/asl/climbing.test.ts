@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { CLIMB, CLIMB_EVENT, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, fallingResult, firerLos, moveState, piecesModule, statics, turnModule, type HexTerrainSpec } from '../../src';
+import { CLIMB, CLIMB_EVENT, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, climbersIllegal, fallingResult, firerLos, moveState, piecesModule, statics, turnModule, type HexTerrainSpec } from '../../src';
 import { overstackEntryMf, targetPenalty } from '../../src/asl/overstacking';
 import { acrossSide, mod6, sideToward } from '../../src/common/hexCorners';
 import { sk1CoreModules } from '../../src/sk1';
@@ -112,6 +112,9 @@ describe('B11.41, B11.433: the Falling DR', () => {
     const heavy = game([], [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5' }, { id: 'mmg', def: 'ge.MMG', side: 'ge', heldBy: 'g' }]);
     s = act(heavy.engine, heavy.state, { type: 'move.start', units: ['g'] }).state;
     expect(check(heavy.engine, s, { type: 'move.climb', across: 'yS5', corner: climbCorners(heavy.engine.env(heavy.state), 'yT5', 'yS5')![0] })).toMatch(/more than its IPC less one.*ASLRB B11\.41/);
+    // The app asks the same of a stack before it starts to move (the Climb entry of its wheel).
+    expect(climbersIllegal(heavy.engine.env(heavy.state), ['g'])).toMatch(/more than its IPC less one.*ASLRB B11\.41/);
+    expect(climbersIllegal(moved.engine.env(moved.state), ['g'])).toBeNull();
   });
   it('from the top the unit is put on the face in the lower hex at the top\'s level, and descends a level', () => {
     const { engine, state } = game([3, 3], [{ id: 'g', def: 'ge.467', side: 'ge', hex: 'yS5' }]);

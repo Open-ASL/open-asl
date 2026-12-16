@@ -1,10 +1,13 @@
 import type { Action, Engine, GameState, PieceId, QueryEnv } from '@asl/engine';
 import {
+  cliffBetween,
+  climbPlan,
   dashIllegal,
   dashOptions,
   defOf,
   hexNamer,
   hexOfLoc,
+  isClimbing,
   knownEnemyAt,
   lateDoubleTimeIllegal,
   mandatoryTpbfOf,
@@ -170,6 +173,23 @@ export function dashEntry(env: QueryEnv): { label: string; disabled: string | nu
   // The first refusal for a road hex beside it, to say why.
   const why = roads.flatMap((road) => map.neighbors(road).filter((h) => h !== ms.hex).map((to) => dashIllegal(env, road, to))).find((w) => !!w && !/same side|along it|not on the far side/.test(w));
   return { label: t('game.movementEntries.dash'), disabled: why ?? t('game.movementEntries.dashNone'), hint: '' };
+}
+
+/**
+ * The moving stack's "Climb…" entry (full ASL, ASLRB B11.4): beside a cliff hexside and not yet on its face, it picks the
+ * corner to climb at; greyed with the engine's reason. Null away from a cliff, and for a stack already Climbing (its wheel
+ * has the level entries).
+ */
+export function climbEntry(env: QueryEnv): { label: string; disabled: string | null; hint: string } | null {
+  const ms = moveState(env);
+  if (!ms?.hex || ms.vehicle || ms.units.some((u) => isClimbing(env.state.pieces[u]))) return null;
+  const from = ms.hex;
+  const across = statics(env).map.neighbors(from).filter((h) => cliffBetween(env, from, h));
+  if (across.length === 0) return null;
+  const plans = across.flatMap((h) => [0, 1, 2, 3, 4, 5].map((corner) => climbPlan(env, { across: h, corner })));
+  if (plans.some((p) => typeof p !== 'string')) return { label: 'Climb…', disabled: null, hint: 'All MF: then click a ▲ or ▼ handle at a corner of the cliff hexside; fire at the stack is traced to that corner. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)' };
+  const why = plans.find((p): p is string => typeof p === 'string' && !/one of the two corners/.test(p));
+  return { label: 'Climb…', disabled: why ?? 'No climb from here (ASLRB B11.4)', hint: '' };
 }
 
 /**

@@ -206,7 +206,7 @@ import { DirectorPicker, GunComposer } from './panels/GunComposer';
 import type { SmokeThrow } from '@asl/rules';
 import { DISRUPTED_NO_LOW_CRAWL, VOL_BREAK_DECISION, ammoShortage, isDisrupted } from '@asl/rules';
 import { maBffRefusal, maRmgRefusal, recallPrepRefusal, vehicleMgUnavailable, entrenchDrm, entrenchHexIllegal, entrenchers, entrenchmentKnownTo, entrenchmentMf, entrenchmentName, entrenchmentRoom, isEntrenched, smc, stackEntrenchment, mineStepChoices, mineTbThrough, removeMinesIllegal, sideToward as mineSideToward, lastMineAttacks } from '@asl/rules';
-import { climbFace, climbLevel, isClimbing, printedWallBetween, WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, WA_WINDOW_DECISION, WA_CLAIM_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
+import { cliffBetween, climbersIllegal, climbFace, climbLevel, isClimbing, printedWallBetween, WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, WA_WINDOW_DECISION, WA_CLAIM_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
 import { enemyVehicleAt, shotContext, heroOwnFpForfeit, isHeroLike } from '@asl/rules';
 import { ewdMoveHint } from './game/nationality';
 import { isCommissarCounter, humanWaveState, hwPending, hwWindowIllegal, hwWindowsPending, ACQ_CHOICE_DECISION, CONCEAL_RTPH_DECISION, backblastFrom, mmc, squadEquivalents, LEADER_PTC_DECISION, ONCE_DR_DECISION, actionIllegal, onceDrRules, ordnanceWeaponIllegal, ordnanceShotLimit, banzaiStepRefusal, banzaiSteps, banzaiState, banzaiWindowsPending, concealRtphUnits, concealmentActive, declareIllegal as banzaiIllegal, dcChargeOptions, isJapanese, obConcealment, redactState } from '@asl/rules';
@@ -214,7 +214,7 @@ import { counterTerrainIllegal, defaultFortPlacement, fortArea, fortCounters, fo
 import { CZ_OVR_DECISION, FIRE_LANE_ORDER_DECISION, MANDATORY_TPBF, OFFBOARD_SETUP_DECISION, OVR_EVADE, OVR_PLACE, entryCz, isPlacementHex, obCz } from '@asl/rules';
 import { SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, currentSan, sniperPlaceIllegal } from '@asl/rules';
 import { sniperChoiceUi, sniperHudMark, sniperOrderEntries, sniperPlaceUi } from './game/sniper';
-import { EXIT_ENTRY, EXIT_HINT, previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveIntoEntry, ovrStep, shortName as moveShortName, tpbfPanel } from './game/movementEntries';
+import { EXIT_ENTRY, EXIT_HINT, previewMovingSelection, climbEntry, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveIntoEntry, ovrStep, shortName as moveShortName, tpbfPanel, dashBypassLine } from './game/movementEntries';
 import { advanceNote, overstackBadges, overstackStepNote, vehicleTargets } from './game/overstacking';
 import { ccStateOf, isGroundLoc, arcSpine, bunkerTrenches, inPillboxCa, pillboxCcUnits, pillboxKnownToSide, pillboxLoc, pillboxMf, possiblePillbox } from '@asl/rules';
 import { BoardView, type BoardOverlay, type FireHex, type FortHex, type FortifiedHex, type HexBadge, type HexControl, type Placement, type RubbleHex } from './board/BoardView';
@@ -765,7 +765,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [declared, setDeclared] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lowCrawl, setLowCrawl] = useState(false);
-  const [mode, setMode] = useState<'normal' | 'smoke' | 'dc' | 'bffMg' | 'dash'>('normal');
+  const [mode, setMode] = useState<'normal' | 'smoke' | 'dc' | 'bffMg' | 'dash' | 'climb'>('normal');
   /** Full ASL Dash (ASLRB A4.63): the end hex chosen when two road hexes lead to it; the road hex is clicked next. */
   const [dashTo, setDashTo] = useState<HexId | null>(null);
   useEffect(() => {
@@ -809,7 +809,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // Esc leaves picking a Smoke or DC target for ordinary moving; in a Dash with its end hex chosen, it goes back to the end hexes.
   // With a wheel open (a grenade's Location wheel, say), Esc closes only the wheel: the wheel's own Esc does that.
   useEffect(() => {
-    if (mode !== 'smoke' && mode !== 'dc' && mode !== 'dash') return;
+    if (mode !== 'smoke' && mode !== 'dc' && mode !== 'dash' && mode !== 'climb') return;
     if (wheel) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -3386,10 +3386,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
       return out;
     }
-    if (!ms?.hex || !owner || decision?.kind !== 'phase' || decision.owner !== owner || phase !== 'MPh' || mode !== 'normal') return out;
+    if (!ms?.hex || !owner || decision?.kind !== 'phase' || decision.owner !== owner || phase !== 'MPh' || (mode !== 'normal' && mode !== 'climb')) return out;
     const best = new Map<string, { a: Omit<Action, 'side' | 'decisionId'>; to: HexId; via: HexId[]; cost: number; at: number; sides: number[] }>();
     for (const a of legal) {
-      if (a.type !== 'move.step' || !a['bypass']) continue;
+      if (mode !== 'normal' || a.type !== 'move.step' || !a['bypass']) continue;
       const to = a['to'] as HexId;
       const via = a['bypass'] as HexId[];
       const p = bypassPlan(env, ms, to, via);
@@ -3429,10 +3429,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         onClick: () => setBypassPick({ id, action: b.a, text }),
       });
     }
-    // Full ASL Climbing (ASLRB B11.4): a stack beside a cliff that has spent no MF is offered the two corners of the cliff
-    // hexside as handles on the face; the one picked is where fire at it is traced to (B11.42).
+    // Full ASL Climbing (ASLRB B11.4): once "Climb…" is chosen, a stack beside a cliff that has spent no MF has the two
+    // corners of the cliff hexside as handles, and nothing else on the map to click; the one picked is where fire at it is
+    // traced to (B11.42).
     for (const a of legal) {
-      if (a.type !== 'move.climb') continue;
+      if (mode !== 'climb' || a.type !== 'move.climb') continue;
       const across = a['across'] as HexId;
       const corner = a['corner'] as number;
       const dir = a['dir'] as 'up' | 'down';
@@ -3446,8 +3447,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         glyph: dir === 'up' ? '▲' : '▼',
         tone: 'turret',
         tag: 'Climb · all MF',
+        clear: true,
         hint: `Climb the ${short(lower)}–${short(upper)} cliff at this corner (${dir === 'up' ? 'ascending' : 'descending'}): all MF; Falling DR 9 or less gains a level, 10 or 11 none, 12 eliminates the unit; CX and Hazardous Movement on the face; fire at it is traced to this corner (ASLRB B11.4, B11.41, B11.42)`,
-        onClick: () => run({ type: 'move.climb', across, corner, dir }, true),
+        onClick: () => {
+          setMode('normal');
+          run({ type: 'move.climb', across, corner, dir }, true);
+        },
       });
     }
     return out;
@@ -4232,7 +4237,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     for (const a of legal) {
       // Full ASL: the stairs of the stack's own hex are a wheel entry, not a green hex (ASLRB B23.4).
       // A Bypass is a corner handle, not a green hex; the obstacle a stack in Bypass may enter is green (full ASL).
-      if ((a.type === 'move.step' || a.type === 'move.manhandle') && mode !== 'smoke' && mode !== 'dc' && mode !== 'dash' && !a['bypass'] && (hexOfLoc(a['to'] as string) !== ms?.hex || (ms?.bypass && a['to'] === ms.bypass.hex))) highlights.set(hexOfLoc(a['to'] as string), GREEN);
+      if ((a.type === 'move.step' || a.type === 'move.manhandle') && mode !== 'smoke' && mode !== 'dc' && mode !== 'dash' && mode !== 'climb' && !a['bypass'] && (hexOfLoc(a['to'] as string) !== ms?.hex || (ms?.bypass && a['to'] === ms.bypass.hex))) highlights.set(hexOfLoc(a['to'] as string), GREEN);
       // Full ASL Voluntary Break (ASLRB A10.41): every hex holding a unit that may break now.
       if (a.type === 'rout.volBreak') {
         const h = hexOfId(state, a['unit'] as string);
@@ -4562,6 +4567,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
       if (mode === 'bffMg' && ms.vehicle) {
         fireBffMgsAt(hex);
+        return;
+      }
+      if (mode === 'climb') {
+        setError('Click a ▲ or ▼ handle at a corner of the cliff hexside to Climb there; Esc to go back to moving (ASLRB B11.42)');
         return;
       }
       if (mode === 'dash') {
@@ -6093,6 +6102,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     return [action(t('screen.infantryMove.dash'), () => { start(false, false); setMode('dash'); }, { disabled: !!why, hint: why ?? ewdHint(t('screen.infantryMove.dashHint')) })];
                   })()
                 : []),
+              // Full ASL Climbing (ASLRB B11.4): beside a cliff, start the move and pick the corner of the cliff hexside to climb
+              // at; a stack on the face starts its move and has the level entries on its wheel.
+              ...(fullAslRules && (units.some((u) => isClimbing(state.pieces[u])) || statics.map.neighbors(hex).some((h) => cliffBetween(env, hex, h)))
+                ? (() => {
+                    const onFace = units.some((u) => isClimbing(state.pieces[u]));
+                    const why = haltedMove ?? moveErr ?? plain(climbersIllegal(env, units));
+                    const next = onFace ? 'then right-click the stack to Climb up or down a level' : 'then click a ▲ or ▼ handle at a corner of the cliff hexside: fire at the stack is traced to that corner';
+                    return [action('Climb…', () => { start(false, false); if (!onFace) setMode('climb'); }, { disabled: !!why, hint: why ?? ewdHint(`All MF, ${next}. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)`) })];
+                  })()
+                : []),
             ], { icon: '⚑' }),
           );
           // Full ASL: a concealed stack splits (A12.11): "Split off…" a unit, then how many of the stack's "?" go with it (the
@@ -6183,6 +6202,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           else if (dts.length) items.push(group(t('screen.infantryMove.lateDoubleTime'), dts.map(dtItem), { icon: '»' }));
           const de = dashEntry(env);
           if (de) items.push(action(de.label, () => setMode(mode === 'dash' ? 'normal' : 'dash'), { icon: '⇢', active: mode === 'dash', disabled: !!de.disabled, hint: de.disabled ?? de.hint }));
+          // Climbing (ASLRB B11.4): beside a cliff, the corners of its hexside to pick from.
+          const ce = climbEntry(env);
+          if (ce) items.push(action(ce.label, () => setMode(mode === 'climb' ? 'normal' : 'climb'), { icon: '▲', active: mode === 'climb', disabled: !!ce.disabled, hint: plain(ce.disabled) ?? ce.hint }));
           // Searching (ASLRB A12.152): one MF more where the stack stands, its last act; greyed with the engine's reason.
           const se = searchEntry(env, plain(session.check({ type: 'move.search' })));
           if (se) items.push(action(se.label, () => run({ type: 'move.search' }), { icon: '⌕', disabled: !!se.disabled, hint: se.disabled ?? se.hint }));
@@ -9729,6 +9751,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         ) : (
                           <p className="hint wheel-hint">{t('screen.moveComposer.dash')}</p>
                         )
+                      ) : mode === 'climb' ? (
+                        <p className="hint wheel-hint">Climb (ASLRB B11.4): click a ▲ or ▼ handle at a corner of the cliff hexside. It takes all MF; fire at the stack is traced to the corner chosen. Esc to cancel.</p>
                       ) : mode === 'normal' ? (
                         <p className="hint wheel-hint">{owner && exitHexes(env, owner)?.size ? t('screen.moveComposer.clickExit') : t('screen.moveComposer.click')} {tx(ms.units.length > 1 ? 'screen.moveComposer.menuLeave' : 'screen.moveComposer.menu', { end: <b>{t('screen.moveComposer.endItsMove')}</b> })}</p>
                       ) : mode === 'smoke' ? (

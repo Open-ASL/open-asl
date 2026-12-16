@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, GameState } from '@asl/engine';
-import { ASL_TESTBED_MOVEMENT_SCENARIO, fixtureActions, newGame } from '@asl/content';
+import { ASL_TESTBED_BOARD3_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, fixtureActions, newGame } from '@asl/content';
 import { aslCoreModules, sk2CoreModules, sk3CoreModules, moveState } from '@asl/rules';
 import { act, makeEngine, RU_VS_GE } from '../../../packages/rules/test/fixtures';
 import { describeEvents } from '../src/game/describe';
-import { previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveGoesOn, moveIntoEntry, ovrStep, tpbfPanel } from '../src/game/movementEntries';
+import { previewMovingSelection, climbEntry, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveGoesOn, moveIntoEntry, ovrStep, tpbfPanel, dashBypassLine } from '../src/game/movementEntries';
 import { EXIT_ENTRY, EXIT_HINT } from '../src/game/movementEntries';
 
 /*
@@ -308,5 +308,35 @@ describe('the moving stack\'s exit hint names the ways off the map that are ther
     expect(EXIT_HINT).toContain('click the green hex beyond the map edge');
     expect(EXIT_HINT).toContain(`right-click the stack and choose ${EXIT_ENTRY}`);
     expect(EXIT_HINT).not.toMatch(/above/);
+  });
+});
+
+describe('the Climb entry of a moving stack (ASLRB B11.4)', () => {
+  // The board 3 test bed's cliff position: a German 4-4-7 at the foot of the C4–D3 cliff and one at its top.
+  function cliff() {
+    const g = newGame(ASL_TESTBED_BOARD3_SCENARIO, 'climb-entry');
+    let state = g.state;
+    for (const a of fixtureActions(g.engine, state, 'board3-cliff')) state = g.engine.submit(state, a).state;
+    const submit = (s: GameState, a: Record<string, unknown>) => {
+      const d = g.engine.currentDecision(s)!;
+      return g.engine.submit(s, { ...a, side: d.owner, decisionId: d.id } as Action).state;
+    };
+    const squad = (hex: string) => Object.values(state.pieces).find((p) => p.defId === 'ge.447' && p.loc.kind === 'hex' && p.loc.hex === hex)!.id;
+    return { g, state, submit, squad };
+  }
+
+  it('beside the cliff, at its foot or its top, before any MF: offered; on the face, or away from the cliff: none', () => {
+    const { g, state, submit, squad } = cliff();
+    expect(climbEntry(g.engine.env(state))).toBeNull();
+    const started = submit(state, { type: 'move.start', units: [squad('3C4')] });
+    expect(climbEntry(g.engine.env(started))).toMatchObject({ label: 'Climb…', disabled: null });
+    const climb = g.engine.legalActions(started, 'ge').find((a) => a.type === 'move.climb')!;
+    const onFace = g.engine.submit(started, climb).state;
+    expect(climbEntry(g.engine.env(onFace))).toBeNull();
+    // From the top the entry is there too; once the stack has stepped away from the cliff there is none.
+    const top = submit(state, { type: 'move.start', units: [squad('3D3')] });
+    expect(climbEntry(g.engine.env(top))).toMatchObject({ label: 'Climb…', disabled: null });
+    const moved = submit(top, { type: 'move.step', to: '3E3' });
+    expect(climbEntry(g.engine.env(moved))).toBeNull();
   });
 });

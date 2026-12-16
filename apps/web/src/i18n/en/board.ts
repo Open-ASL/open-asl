@@ -107,6 +107,9 @@ export const board = {
   'board.stackPeek.ti': 'TI: no fire, movement or advance this Player Turn; CC +1/-1 (ASLRB A4.8)',
   'board.stackPeek.ftDcUsed':
     'used its FT/DC this Player Turn: no other FT or DC until the next (ASLRB A22.3)',
+  /** On a cliff face (ASLRB B11.42, B11.434): `level` is its Climb counter's level. */
+  'board.stackPeek.climbing':
+    'Climbing, level {level}: CX and Hazardous Movement (-2), never pinned, no favourable TEM; eliminated if it breaks or is wounded (ASLRB B11.42, B11.434)',
   'board.stackPeek.wallAdvantage':
     'Wall Advantage: the wall TEM vs fire across its hexside, no in-hex TEM; denies it to the enemy across (ASLRB B9.31, B9.321)',
   /** {entrenchment} is the entrenchment's name, e.g. "trench". */

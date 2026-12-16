@@ -117,6 +117,17 @@ const isInfantry = (env: QueryEnv, p: Piece) => !!mmc(env, p) || !!smc(env, p);
 const isCz = (p: Piece) => p.defId === 'asl.cz' || p.defId === 'asl.cz5';
 const wounded = (p: Piece) => ((p.tags[T.wounds] as number | undefined) ?? 0) > 0;
 
+/** Why these units may not Climb, whatever the cliff (B11.4, B11.41), or null: Good Order Infantry, unwounded, carrying no more than their IPC less one. */
+export function climbersIllegal(env: QueryEnv, ids: PieceId[]): string | null {
+  for (const p of ids.map((u) => pieceOf(env, u)).filter((q) => !isCz(q))) {
+    if (!isInfantry(env, p) || isBroken(p) || !isGoodOrder(env, p)) return `${p.id} is not Good Order Infantry: it may not Climb (ASLRB B11.4)`;
+    if (wounded(p)) return `${p.id} is wounded: it may not Climb (ASLRB B11.41)`;
+    const ipc = env.query('unit.ipc', { unit: p.id }, 0);
+    if (ppCarried(env, p.id) > ipc - 1) return `${p.id} carries more than its IPC less one (${ipc - 1} PP): it may not Climb (ASLRB B11.41)`;
+  }
+  return null;
+}
+
 /** What the moving stack's climb across the hexside to `across` would be, or why it may not Climb (B11.4-B11.43). */
 export function climbPlan(env: QueryEnv, a: Pick<ClimbAction, 'across' | 'corner' | 'dir'>): { lower: HexId; upper: HexId; low: number; high: number; from: number; dir: 'up' | 'down'; starting: boolean } | string {
   const ms = moveState(env);
@@ -125,13 +136,9 @@ export function climbPlan(env: QueryEnv, a: Pick<ClimbAction, 'across' | 'corner
   if (!ms.hex || ms.off) return 'A climb starts on the map';
   if (ms.halted || ms.ending) return 'The stack has ended its movement';
   if (ms.hexesEntered > 0 || ms.mfHere > 0 || ms.units.some((u) => (ms.spent[u] ?? 0) > 0)) return "Climbing takes all of a unit's MF: nothing may be spent before it (ASLRB B11.43)";
+  const unfit = climbersIllegal(env, ms.units);
+  if (unfit) return unfit;
   const units = ms.units.map((u) => pieceOf(env, u)).filter((p) => !isCz(p));
-  for (const p of units) {
-    if (!isInfantry(env, p) || isBroken(p) || !isGoodOrder(env, p)) return `${p.id} is not Good Order Infantry: it may not Climb (ASLRB B11.4)`;
-    if (wounded(p)) return `${p.id} is wounded: it may not Climb (ASLRB B11.41)`;
-    const ipc = env.query('unit.ipc', { unit: p.id }, 0);
-    if (ppCarried(env, p.id) > ipc - 1) return `${p.id} carries more than its IPC less one (${ipc - 1} PP): it may not Climb (ASLRB B11.41)`;
-  }
   const on = units.filter((p) => isClimbing(p));
   if (on.length && on.length !== units.length) return 'Units on the cliff face and units off it Climb separately';
   const starting = on.length === 0;

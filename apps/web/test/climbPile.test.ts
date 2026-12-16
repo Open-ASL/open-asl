@@ -20,7 +20,9 @@ describe('a unit on a cliff face is drawn at its corner', () => {
     const known = { tags: { climb: 1, climbAt: '3D3|5' } };
     expect(qmarkClimbCorner([climber, climber, known])).toBe(5);
     expect(qmarkClimbCorner([climber, { tags: { concealed: true } }])).toBeNull();
-    expect(qmarkClimbCorner([climber, { tags: { concealed: true, climb: 1, climbAt: '3D3|0' } }])).toBeNull();
+    // Concealed units at two corners: the "?" counters go on the first pile, in the order of the piles' places.
+    expect(qmarkClimbCorner([climber, { tags: { concealed: true, climb: 1, climbAt: '3D3|0' } }])).toBe(0);
+    expect(qmarkClimbCorner([{ tags: { concealed: true, climb: 2, climbAt: '3D3|5' } }, climber])).toBe(5);
     expect(qmarkClimbCorner([known])).toBeNull();
     expect(qmarkClimbCorner([])).toBeNull();
   });

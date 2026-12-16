@@ -6,7 +6,7 @@ import { gurkhaHthMarkers } from '../game/gurkha';
 import { Application, Assets, Color, Container, Graphics, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
 import { cubeDistance, cubeNeighbors, type GameState, type HexId, type Piece, type PieceId, type QueryEnv, type SideId } from '@asl/engine';
 import { GEO, leaderName, rmgSpine, stunLabel, coveredArc, defOf, gun as gunDef, gunHex, hexOf as hexOfPiece, inCoveredArc, isCaptured, isWeaponDef, isWreck, spineDirections, swHeldBy, tcaOf, vcaOf, vehicle as vehicleDef, type MapHex, type ObjectiveArea, type Statics, acquisitionOf, gunIdents, ordnanceOf, SMOKE12, SMOKE58, stackOrder, hexOfLoc, levelOfLoc, locKey, smoke12Counters } from '@asl/rules';
-import { CAVE_GONE, CZ5_DEF_ID, CZ_CA, CZ_DEF_ID, UNKNOWN_DEF_ID, cavesParams, caveLoc, cornerOffset, hexPixel, isCaveLoc, isPillboxLoc, moveState, pillboxCaHexsides, pillboxLoc, shownFireMarker, sideToward, smokeGrenades } from '@asl/rules';
+import { CAVE_GONE, CZ5_DEF_ID, CZ_CA, CZ_DEF_ID, UNKNOWN_DEF_ID, qmarkFacePile, cavesParams, caveLoc, cornerOffset, hexPixel, isCaveLoc, isPillboxLoc, moveState, pillboxCaHexsides, pillboxLoc, shownFireMarker, sideToward, smokeGrenades } from '@asl/rules';
 import { clipPolygonToRect, mapClipRect, playableBounds, playableRect, printedRect, segmentInRect, type CropPlacement } from './crop';
 import { assetUrl, boardLayers, counterImage, cxMarker, loadTurrets, markerImage, splitTurret } from '../game/assets';
 import { qmarkArt } from '../game/cz58Entries';
@@ -454,22 +454,26 @@ export const climbCornerOf = (p: Pick<Piece, 'tags'>): number | null => {
 };
 /**
  * The corner the "?" counters of one Location and side are drawn at with their units (full ASL, A12.1): a "?" lies on the
- * units it conceals, so when every concealed unit of `pieces` is on the cliff face at one corner the counters go on that
- * pile. Null while a concealed unit still stands in the hex, or with none on the face.
+ * units it conceals, so when every concealed unit of `pieces` is on the cliff face the counters go on a pile there, the
+ * one the rules name (`qmarkFacePile`: the first, with units at more than one corner). Null while a concealed unit
+ * still stands in the hex, or with none on the face.
  */
 export function qmarkClimbCorner(pieces: Pick<Piece, 'tags'>[]): number | null {
-  const hidden = pieces.filter((p) => p.tags['concealed']);
-  const corners = new Set(hidden.map(climbCornerOf));
-  const only = corners.size === 1 ? [...corners][0]! : null;
-  return hidden.length > 0 && only !== null ? only : null;
+  const on = qmarkFacePile(pieces.filter((p) => p.tags['concealed']));
+  return on ? climbCornerOf(on) : null;
 }
-/** For a "?" counter on the map: the corner and the level its units Climb at when it is drawn with them (`qmarkClimbCorner`), or null. */
+/**
+ * For a "?" on the map: the corner and the level it is drawn at on the cliff face, or null. The other side's "?" over a
+ * pile on the face carries them itself (`asl.climbing.standIn`); a "?" counter in its owner's view goes with its units
+ * (`qmarkClimbCorner`).
+ */
 function qmarkClimb(pieces: Record<string, Piece>, p: Piece): { corner: number; level: number } | null {
-  if (!isQmark(p) || p.defId === UNKNOWN_DEF_ID || p.loc.kind !== 'hex') return null;
+  if (!isQmark(p) || p.loc.kind !== 'hex') return null;
   const at = locKey(p.loc);
-  const units = Object.values(pieces).filter((q) => q.side === p.side && !isQmark(q) && q.loc.kind === 'hex' && locKey(q.loc) === at);
-  const corner = qmarkClimbCorner(units);
-  const level = units.find((q) => q.tags['concealed'])?.tags['climb'];
+  const units = Object.values(pieces).filter((q) => q.side === p.side && !isQmark(q) && q.tags['concealed'] && q.loc.kind === 'hex' && locKey(q.loc) === at);
+  const on = p.defId === UNKNOWN_DEF_ID ? p : qmarkFacePile(units);
+  const corner = on ? climbCornerOf(on) : null;
+  const level = on?.tags['climb'];
   return corner !== null && typeof level === 'number' ? { corner, level } : null;
 }
 /** The pile key suffix of the units drawn on the hexside they crossed, for a Snap Shot (full ASL). */

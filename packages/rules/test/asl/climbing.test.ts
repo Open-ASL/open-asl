@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { CLIMB, CLIMB_EVENT, CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, climbersIllegal, fallingResult, firerLos, moveState, piecesModule, statics, turnModule, type HexTerrainSpec } from '../../src';
+import { CLIMB, CLIMB_EVENT, CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, buildAttack, climbCorners, climberSeenFrom, climbersIllegal, fallingResult, firerLos, moveState, piecesModule, redactState, statics, turnModule, type HexTerrainSpec } from '../../src';
 import { overstackEntryMf, targetPenalty } from '../../src/asl/overstacking';
 import { acrossSide, mod6, sideToward } from '../../src/common/hexCorners';
 import { sk1CoreModules } from '../../src/sk1';
@@ -278,29 +278,51 @@ describe('B11.431, B11.42, B11.43: a corner of its own, and a level of its own',
     expect(engine.legalActions(r.state, 'ru').some((a) => a.type === 'endPhase')).toBe(true);
   });
 
-  it('B11.42, A12.1: the "?" the enemy sees over a concealed stack on the face carries its corner and level; not while a concealed unit still stands in the hex', () => {
+  it('B11.42, A12.1: the enemy sees a "?" of its own over each concealed pile on the face, at its corner and level; the "?" counters stay with a concealed unit in the hex, or go on the first pile', () => {
     const squad = (id: string): PieceSpec => ({ id, def: 'ge.467', side: 'ge', hex: 'yT5', tags: { concealed: true } });
     const bed = () => makeEngine({ board: 'y', terrain: CLIFF, hexsides: [['yS5', 'yT5', 'cliff']], scenario: GE_RU, modules: [...ASL, ...aslConcealmentModules], counters: { [CZ_DEF_ID]: CZ_DEF }, startPhase: 'MPh', dice: [4, 4, 4, 4], pieces: [{ id: 'q', def: CZ_DEF_ID, side: 'ge', hex: 'yT5' }, squad('g'), squad('h'), { id: 'r', def: 'ru.447', side: 'ru', hex: 'yGG10' }] });
     const { engine, state } = bed();
-    const standIn = (s: GameState, viewer: string) => engine.env(s).query('piece.standIn', { piece: 'g', viewer }, null);
-    expect(standIn(state, 'ru')).toMatchObject({ defId: '?' });
-    expect(standIn(state, 'ru')!.tags[CLIMB]).toBeUndefined();
-    const corner = climbCorners(engine.env(state), 'yT5', 'yS5')![0];
-    // One of the two goes onto the face, the other stays in the hex: their one "?" stays where it was.
+    const standIn = (e: Engine, s: GameState, piece: string, viewer = 'ru') => e.env(s).query('piece.standIn', { piece, viewer }, null);
+    const seen = (e: Engine, s: GameState) => Object.values(redactState(e, s, 'ru').pieces).filter((p) => p.side === 'ge');
+    expect(standIn(engine, state, 'g')).toMatchObject({ defId: '?', tags: { counters: 3 } });
+    expect(standIn(engine, state, 'g')!.tags[CLIMB]).toBeUndefined();
+    const [corner, other] = climbCorners(engine.env(state), 'yT5', 'yS5')!;
+    // One of the two goes onto the face, the other stays in the hex: the "?" counter stays in the hex on that unit, and
+    // the unit on the face is a "?" pile of its own, one counter high, at its corner.
     let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
     s = act(engine, s, { type: 'move.climb', across: 'yS5', corner }).state;
     expect(s.pieces['g']!.tags).toMatchObject({ [CLIMB]: 1, concealed: true });
-    expect(standIn(s, 'ru')!.tags[CLIMB]).toBeUndefined();
-    // Both Climb at that corner, to level 1: the "?" is there with them for the enemy; their owner sees the units.
+    expect(standIn(engine, s, 'g')!.tags).toMatchObject({ [CLIMB]: 1, climbAt: `yS5|${corner}`, concealed: true, counters: 1 });
+    expect(standIn(engine, s, 'h')!.tags).toMatchObject({ concealed: true, counters: 2 });
+    expect(standIn(engine, s, 'h')!.tags[CLIMB]).toBeUndefined();
+    expect(standIn(engine, s, 'q')!.id).toBe(standIn(engine, s, 'h')!.id);
+    expect(standIn(engine, s, 'g')!.id).not.toBe(standIn(engine, s, 'h')!.id);
+    expect(seen(engine, s).map((p) => `${p.defId} ${p.tags[CLIMB] ?? 'in the hex'}`).sort()).toEqual(['? 1', '? in the hex']);
+    // Both Climb at that corner, to level 1: the one "?" is there with them for the enemy; their owner sees the units.
     const both = bed();
     let t = act(both.engine, both.state, { type: 'move.start', units: ['g', 'h'] }).state;
     t = act(both.engine, t, { type: 'move.climb', across: 'yS5', corner }).state;
     expect(t.pieces['h']!.tags).toMatchObject({ [CLIMB]: 1, concealed: true });
-    expect(standIn(t, 'ru')!.tags).toMatchObject({ [CLIMB]: 1, climbAt: t.pieces['g']!.tags['climbAt'], concealed: true });
-    expect(standIn(t, 'ge')).toBeNull();
+    expect(standIn(both.engine, t, 'g')!.tags).toMatchObject({ [CLIMB]: 1, climbAt: t.pieces['g']!.tags['climbAt'], concealed: true, counters: 3 });
+    expect(standIn(both.engine, t, 'h')!.id).toBe(standIn(both.engine, t, 'g')!.id);
+    expect(standIn(both.engine, t, 'g', 'ge')).toBeNull();
+    expect(seen(both.engine, t)).toHaveLength(1);
     // It stays so through the turn, and comes off the corner with them when they step off in their APh.
-    t = playTo(engine, t, germanPhase('APh'));
-    expect(standIn(t, 'ru')!.tags).toMatchObject({ [CLIMB]: 1 });
+    t = playTo(both.engine, t, germanPhase('APh'));
+    expect(standIn(both.engine, t, 'g')!.tags).toMatchObject({ [CLIMB]: 1 });
+    // One at each corner of the hexside: two "?" piles on the face and none in the hex. The "?" counter lies on the first.
+    const split = bed();
+    const at = (id: string, k: number) => ({ ...split.state.pieces[id]!, tags: { ...split.state.pieces[id]!.tags, [CLIMB]: 1, climbAt: `yS5|${k}`, cx: true } });
+    const two: GameState = { ...split.state, pieces: { ...split.state.pieces, g: at('g', corner), h: at('h', other) } };
+    const first = corner < other ? 'g' : 'h';
+    const second = first === 'g' ? 'h' : 'g';
+    expect(standIn(split.engine, two, first)!.tags).toMatchObject({ [CLIMB]: 1, climbAt: two.pieces[first]!.tags['climbAt'], counters: 2 });
+    expect(standIn(split.engine, two, second)!.tags).toMatchObject({ [CLIMB]: 1, climbAt: two.pieces[second]!.tags['climbAt'], counters: 1 });
+    expect(standIn(split.engine, two, 'q')!.id).toBe(standIn(split.engine, two, first)!.id);
+    expect(seen(split.engine, two).map((p) => `${p.defId} ${p.tags['climbAt']}`).sort()).toEqual([`? yS5|${corner}`, `? yS5|${other}`].sort());
+    // The game plays on from there: the German ends the phase with both piles still on the face.
+    const on = playTo(split.engine, two, germanPhase('APh'));
+    expect(seen(split.engine, on).filter((p) => p.tags[CLIMB] !== undefined)).toHaveLength(2);
   });
 
   it('B11.43: each level of the face stacks by itself, apart from the hex at its foot', () => {

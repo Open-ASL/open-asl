@@ -12,7 +12,7 @@ import { moveInternals, moveState, ppCarried, type MoveState } from '../sk1/move
 import { T, isBroken, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
 import { levelOf } from '../sk2/elevation';
 import { isHidden } from '../sk2/status';
-import { concealedAt } from '../sk4/status';
+import { concealedAt, standInDoneTags } from '../sk4/status';
 import { cliffBetween } from './cliffs';
 import { isGurkha } from './nationality';
 
@@ -69,6 +69,21 @@ export function climbFace(p: Piece): { lower: HexId; upper: HexId; corner: numbe
   if (!isClimbing(p) || p.loc.kind !== 'hex' || typeof p.tags[CLIMB_AT] !== 'string') return null;
   const [upper, corner] = (p.tags[CLIMB_AT] as string).split('|');
   return { lower: p.loc.hex, upper: upper!, corner: Number(corner) };
+}
+
+/** A Climbing unit with its place on the face recorded. */
+const onTheFace = (p: Pick<Piece, 'tags'>): boolean => typeof p.tags[CLIMB] === 'number' && typeof p.tags[CLIMB_AT] === 'string';
+/** A Climbing unit's place on the face as one key: the upper hex, the corner and the level. Units of one key are one pile. */
+const facePlace = (p: Pick<Piece, 'tags'>): string => `${p.tags[CLIMB_AT]}|${p.tags[CLIMB]}`;
+/**
+ * The pile on the face that the "?" counters of one Location and side lie on, as one of its units (A12.1): `concealed`
+ * is the side's concealed units there. A "?" lies on units it conceals, so the counters stay in the hex while a concealed
+ * unit stands in it (null, as with none on the face); with every one on the face they go on the first pile, in the order
+ * of the piles' places.
+ */
+export function qmarkFacePile<P extends Pick<Piece, 'tags'>>(concealed: P[]): P | null {
+  if (!concealed.length || !concealed.every(onTheFace)) return null;
+  return concealed.reduce((a, b) => (facePlace(b) < facePlace(a) ? b : a));
 }
 
 /** The two corners (of the lower hex) of the cliff hexside between `lower` and `upper`, or null when it is no cliff. */
@@ -198,8 +213,11 @@ export const aslClimbingModule: RuleModule = {
   summary: 'Climbing a cliff hexside: all MF, a Falling DR each MPh for a level up or down, CX and Hazardous Movement on the face, off it in the APh.',
   requires: ['asl.cliffs', 'sk1.movement', 'sk1.fire', 'sk1.morale'],
   install(r) {
-    // The "?" over a concealed stack that is all on the face, at one corner and level, stands there with it: the Climb
-    // counter and its vertex are in plain view, as fire at the stack is traced to that corner (B11.42; A12.1).
+    // The "?" of concealed units on the face stand there with them: a Climb counter and its vertex are in plain view, as
+    // fire at the units is traced to that corner (B11.42; A12.1). Each pile on the face (one corner, one level) is a "?"
+    // of its own for the enemy, as high as its units and the weapons they hold; the "?" counters and the concealed units
+    // in the hex keep the Location's own stand-in, which is on the face too when no concealed unit stands in the hex
+    // (`qmarkFacePile`).
     r.contribute({
       id: 'asl.climbing.standIn',
       query: 'piece.standIn',
@@ -209,9 +227,22 @@ export const aslClimbingModule: RuleModule = {
         const p = env.state.pieces[piece];
         if (!v || v.defId !== UNKNOWN_DEF_ID || !p || p.loc.kind !== 'hex') return v;
         const under = concealedAt(env, locOf(env.state, p)!, p.side).filter((q) => !isHidden(q));
-        const first = under[0];
-        if (!first || !isClimbing(first) || under.some((q) => !isClimbing(q) || q.tags[CLIMB_AT] !== first.tags[CLIMB_AT] || climbLevel(q) !== climbLevel(first))) return v;
-        return { ...v, tags: { ...v.tags, [CLIMB]: climbLevel(first), [CLIMB_AT]: first.tags[CLIMB_AT]! } };
+        const onFace = under.filter(onTheFace);
+        if (!onFace.length) return v;
+        const top = qmarkFacePile(under);
+        const pile = (of: Piece) => onFace.filter((q) => facePlace(q) === facePlace(of));
+        const height = (units: Piece[]) => units.reduce((n, q) => n + 1 + swHeldBy(env.state, q.id).filter((w) => !isHidden(w)).length, 0);
+        const where = (of: Piece) => ({ [CLIMB]: climbLevel(of), [CLIMB_AT]: of.tags[CLIMB_AT]! });
+        const mine = onFace.find((q) => q.id === p.id);
+        if (mine && !(top && facePlace(top) === facePlace(mine))) {
+          const units = pile(mine);
+          return { id: `${v.id}|${facePlace(mine)}`, defId: UNKNOWN_DEF_ID, side: v.side, loc: v.loc, tags: { concealed: true, counters: height(units), ...standInDoneTags(units), ...where(mine) } };
+        }
+        // The Location's own stand-in, less the piles that stand apart from it.
+        const apart = height(top ? onFace.filter((q) => facePlace(q) !== facePlace(top)) : onFace);
+        const tags: Piece['tags'] = { ...v.tags, ...(top ? where(top) : {}) };
+        if (typeof v.tags['counters'] === 'number') tags['counters'] = v.tags['counters'] - apart;
+        return { ...v, tags };
       },
     });
     r.event<{ unit: PieceId; lower: HexId; upper: HexId; corner: number; from: number; to: number; dr: number[]; final: number; outcome: 'climbs' | 'stays' | 'falls'; dir: 'up' | 'down'; commando?: true }>({ type: CLIMB_EVENT, apply() {} });

@@ -452,6 +452,26 @@ export const climbCornerOf = (p: Pick<Piece, 'tags'>): number | null => {
   const k = Number(at.split('|')[1]);
   return Number.isInteger(k) && k >= 0 && k <= 5 ? k : null;
 };
+/**
+ * The corner the "?" counters of one Location and side are drawn at with their units (full ASL, A12.1): a "?" lies on the
+ * units it conceals, so when every concealed unit of `pieces` is on the cliff face at one corner the counters go on that
+ * pile. Null while a concealed unit still stands in the hex, or with none on the face.
+ */
+export function qmarkClimbCorner(pieces: Pick<Piece, 'tags'>[]): number | null {
+  const hidden = pieces.filter((p) => p.tags['concealed']);
+  const corners = new Set(hidden.map(climbCornerOf));
+  const only = corners.size === 1 ? [...corners][0]! : null;
+  return hidden.length > 0 && only !== null ? only : null;
+}
+/** For a "?" counter on the map: the corner and the level its units Climb at when it is drawn with them (`qmarkClimbCorner`), or null. */
+function qmarkClimb(pieces: Record<string, Piece>, p: Piece): { corner: number; level: number } | null {
+  if (!isQmark(p) || p.defId === UNKNOWN_DEF_ID || p.loc.kind !== 'hex') return null;
+  const at = locKey(p.loc);
+  const units = Object.values(pieces).filter((q) => q.side === p.side && !isQmark(q) && q.loc.kind === 'hex' && locKey(q.loc) === at);
+  const corner = qmarkClimbCorner(units);
+  const level = units.find((q) => q.tags['concealed'])?.tags['climb'];
+  return corner !== null && typeof level === 'number' ? { corner, level } : null;
+}
 /** The pile key suffix of the units drawn on the hexside they crossed, for a Snap Shot (full ASL). */
 const SNAP_PILE = '#snap';
 /** How far the piles of a hex with an upper building level move apart: the upper one up-right, the ground one down-left (full ASL). */
@@ -3503,7 +3523,8 @@ export function BoardView({
       if (byp && p.loc.kind === 'hex' && at === byp.hex && byp.units.has(p.id)) at = `${at}${BYPASS_PILE}`;
       if (o.snap && p.loc.kind === 'hex' && p.loc.hex === o.snap.hex && o.snap.units.has(p.id)) at = `${at}${SNAP_PILE}`;
       // Full ASL: units on a cliff face are their own pile on the corner they Climb at (B11.42).
-      const climbAt = p.loc.kind === 'hex' && !at.includes('#') ? climbCornerOf(p) : null;
+      // Their "?" goes with them when it conceals no unit left standing in the hex (A12.1).
+      const climbAt = p.loc.kind !== 'hex' || at.includes('#') ? null : isQmark(p) ? (qmarkClimb(s.pieces, p)?.corner ?? null) : climbCornerOf(p);
       if (climbAt !== null) at = `${at}${CLIMB_PILE}${climbAt}`;
       byHex.set(at, [...(byHex.get(at) ?? []), p]);
     }
@@ -3925,7 +3946,7 @@ export function BoardView({
           const letter = gunIdents(s, env).get(p.id);
           if (letter) box.addChild(identBadge(letter, 9, 9, 8));
         }
-        const badges = d.kind === 'gun' ? unitBadges(p, isCaptured(env as never, p)) : [...(!bare && qmarkCovered(markersOf(p)) ? ['?'] : []), ...(o.onRoad?.has(p.id) ? ['ROAD'] : []), ...(o.assaultMoving?.has(p.id) ? ['AM'] : []), ...(o.inBypass?.has(p.id) ? ['BYP'] : []), ...(o.snap?.units.has(p.id) ? ['SNAP'] : []), ...(o.smokeTried?.has(p.id) ? ['SMK'] : []), ...(typeof p.tags['wa'] === 'string' ? ['WA'] : []), ...(typeof p.tags['climb'] === 'number' ? [`Climb ${p.tags['climb']}`] : []), ...(clearingUnits(s).has(p.id) ? ['TASK'] : [])];
+        const badges = d.kind === 'gun' ? unitBadges(p, isCaptured(env as never, p)) : [...(!bare && qmarkCovered(markersOf(p)) ? ['?'] : []), ...(o.onRoad?.has(p.id) ? ['ROAD'] : []), ...(o.assaultMoving?.has(p.id) ? ['AM'] : []), ...(o.inBypass?.has(p.id) ? ['BYP'] : []), ...(o.snap?.units.has(p.id) ? ['SNAP'] : []), ...(o.smokeTried?.has(p.id) ? ['SMK'] : []), ...(typeof p.tags['wa'] === 'string' ? ['WA'] : []), ...(typeof p.tags['climb'] === 'number' ? [`Climb ${p.tags['climb']}`] : isQmark(p) && qmarkClimb(s.pieces, p) ? [`Climb ${qmarkClimb(s.pieces, p)!.level}`] : []), ...(clearingUnits(s).has(p.id) ? ['TASK'] : [])];
         // The top counter of a stack this seat may not inspect: a closed eye and the stack's height (full ASL A12.16).
         const notInspected = uninspected.get(p.id);
         if (notInspected) box.addChild(uninspectedChip(notInspected.height));

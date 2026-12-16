@@ -3,6 +3,7 @@ import { acrossSide, mod6, sideToward } from '../common/hexCorners';
 import { hexOfLoc, locOf, type LocId } from '../common/location';
 import { hexsideCrossing } from '../common/map';
 import { byId, defOf, statics, swHeldBy } from '../common/pieces';
+import { UNKNOWN_DEF_ID } from '../common/statics';
 import { PHASE_DECISION } from '../common/turn';
 import { firingSideOf } from '../sk1/fire';
 import { eliminate } from '../sk1/morale';
@@ -10,6 +11,8 @@ import type { LosTrace } from '../sk1/terrain';
 import { moveInternals, moveState, ppCarried, type MoveState } from '../sk1/movement';
 import { T, isBroken, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
 import { levelOf } from '../sk2/elevation';
+import { isHidden } from '../sk2/status';
+import { concealedAt } from '../sk4/status';
 import { cliffBetween } from './cliffs';
 import { isGurkha } from './nationality';
 
@@ -195,6 +198,22 @@ export const aslClimbingModule: RuleModule = {
   summary: 'Climbing a cliff hexside: all MF, a Falling DR each MPh for a level up or down, CX and Hazardous Movement on the face, off it in the APh.',
   requires: ['asl.cliffs', 'sk1.movement', 'sk1.fire', 'sk1.morale'],
   install(r) {
+    // The "?" over a concealed stack that is all on the face, at one corner and level, stands there with it: the Climb
+    // counter and its vertex are in plain view, as fire at the stack is traced to that corner (B11.42; A12.1).
+    r.contribute({
+      id: 'asl.climbing.standIn',
+      query: 'piece.standIn',
+      layer: 950,
+      ref: 'ASLRB B11.42, A12.1',
+      apply(v, { piece }, env) {
+        const p = env.state.pieces[piece];
+        if (!v || v.defId !== UNKNOWN_DEF_ID || !p || p.loc.kind !== 'hex') return v;
+        const under = concealedAt(env, locOf(env.state, p)!, p.side).filter((q) => !isHidden(q));
+        const first = under[0];
+        if (!first || !isClimbing(first) || under.some((q) => !isClimbing(q) || q.tags[CLIMB_AT] !== first.tags[CLIMB_AT] || climbLevel(q) !== climbLevel(first))) return v;
+        return { ...v, tags: { ...v.tags, [CLIMB]: climbLevel(first), [CLIMB_AT]: first.tags[CLIMB_AT]! } };
+      },
+    });
     r.event<{ unit: PieceId; lower: HexId; upper: HexId; corner: number; from: number; to: number; dr: number[]; final: number; outcome: 'climbs' | 'stays' | 'falls'; dir: 'up' | 'down'; commando?: true }>({ type: CLIMB_EVENT, apply() {} });
     r.event<{ units: PieceId[]; lower: HexId; upper: HexId; to: HexId }>({ type: 'asl.climb.off', apply() {} });
 

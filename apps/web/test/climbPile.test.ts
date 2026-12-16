@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { climbColour, climbCornerOf } from '../src/board/BoardView';
+import { climbColour, climbCornerOf, qmarkClimbCorner } from '../src/board/BoardView';
 
 /*
  * A Climbing unit on the board (ASLRB B11.42, B11.43): it is drawn on the corner of its hex it Climbs at, as a Climb counter
@@ -13,6 +13,16 @@ describe('a unit on a cliff face is drawn at its corner', () => {
     // A tag left without the other is no position.
     expect(climbCornerOf({ tags: { climbAt: '3D3|4' } })).toBeNull();
     expect(climbCornerOf({ tags: { climb: 1, climbAt: '3D3|9' } })).toBeNull();
+  });
+
+  it('the "?" of a concealed stack is drawn with its units on the face, unless it still conceals a unit standing in the hex (A12.1)', () => {
+    const climber = { tags: { concealed: true, climb: 1, climbAt: '3D3|5' } };
+    const known = { tags: { climb: 1, climbAt: '3D3|5' } };
+    expect(qmarkClimbCorner([climber, climber, known])).toBe(5);
+    expect(qmarkClimbCorner([climber, { tags: { concealed: true } }])).toBeNull();
+    expect(qmarkClimbCorner([climber, { tags: { concealed: true, climb: 1, climbAt: '3D3|0' } }])).toBeNull();
+    expect(qmarkClimbCorner([known])).toBeNull();
+    expect(qmarkClimbCorner([])).toBeNull();
   });
 
   it('each level has its counter\'s colour: 0 white, 1 grey, 2 yellow', () => {

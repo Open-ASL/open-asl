@@ -5104,7 +5104,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
    * step takes them and `declared: 1` is the one-MF rate. A rate the stack cannot take is shown with the reason.
    */
   const askShellholes = (hex: HexId, at: { x: number; y: number } | undefined) => {
-    if (!at || !ms?.hex || ms.vehicle || !fullAslRules || !isShellholes(env, hex)) return false;
+    // A Dashing stack has no choice of rate: it enters at one MF (ASLRB A4.63, B2.4).
+    if (!at || !ms?.hex || ms.vehicle || !fullAslRules || !isShellholes(env, hex) || (ms.dash && !ms.dash.void)) return false;
     const road = !shellholeRateChoice(env, ms, hex);
     const inHoles = { type: 'move.step', to: hex, ...(road ? { woods: true } : {}) };
     const open = { type: 'move.step', to: hex, ...(road ? {} : { declared: 1 }) };

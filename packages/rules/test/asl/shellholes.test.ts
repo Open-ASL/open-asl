@@ -190,6 +190,28 @@ describe('A4.63, B2.4: a Dash across a shellhole road hex', () => {
     expect(ground(engine, s, 'uP5')).toEqual({ open: false, tem: 1 });
   });
 
+  it('the Location Dashed to, when it is a shellhole hex, is entered at one MF with no choice too', () => {
+    // The road hex uP5 is plain Open Ground here and uQ5 beyond it is shellholes: 1 MF for the road, 1 MF for uQ5.
+    const END: Record<string, HexTerrainSpec> = { ...DASH, uP5: { terrain: 'open', features: ['road:dirt'] }, uQ5: { terrain: 'shellholes' } };
+    const { engine, state } = game([{ ...german, hex: 'uO5' }, { ...russian, hex: 'uP9' }], { terrain: END, roadHexsides: [['uP4', 'uP5'], ['uP5', 'uP6']] });
+    let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    expect(dashOptions(engine.env(s)).filter((o) => o.road === 'uP5' && o.to === 'uQ5')).toEqual([{ road: 'uP5', to: 'uQ5', cost: 2, openGround: false }]);
+    s = act(engine, s, { type: 'move.dash', road: 'uP5', to: 'uQ5' }).state;
+    for (let i = 0; i < 10 && engine.currentDecision(s)?.owner === 'ru' && engine.currentDecision(s)?.kind !== 'phase'; i++) s = act(engine, s, { type: 'defPass' }).state;
+    // In the road: one way on, at one MF; the rate is not the stack's to declare.
+    expect(stepsTo(engine, s, 'uQ5')).toEqual([{ type: 'move.step', to: 'uQ5' }]);
+    expect(check(engine, s, { type: 'move.step', to: 'uQ5', declared: 1 })).toMatch(/one MF with no choice \(ASLRB A4\.63, B2\.4\)/);
+    const on = act(engine, s, { type: 'move.step', to: 'uQ5' });
+    expect(ev(on, SHELLHOLES_OPEN_EVENT)).toEqual([{ units: ['g'], hex: 'uQ5' }]);
+    expect(ev(on, 'sk1.move.state').map((p) => p['state'] as { hex?: string; spent?: Record<string, number> } | undefined).find((m) => m?.hex === 'uQ5')).toMatchObject({ spent: { g: 2 }, shellholeOpen: 'uQ5' });
+    // Its MPh over there (A4.63), it is in the shellholes like any other unit.
+    s = on.state;
+    for (let i = 0; i < 10 && engine.currentDecision(s)?.owner === 'ru' && engine.currentDecision(s)?.kind !== 'phase'; i++) s = act(engine, s, { type: 'defPass' }).state;
+    expect(moveState(engine.env(s))).toBeUndefined();
+    expect(s.pieces['g']!.loc).toMatchObject({ hex: 'uQ5' });
+    expect(ground(engine, s, 'uQ5')).toEqual({ open: false, tem: 1 });
+  });
+
   it('a squad with three MF left can Dash where the shellholes\' own rate would leave it short', () => {
     // CX from the start costs nothing here; the check is the declaration's arithmetic: 1 + 2 fits in 3, 2 + 2 would not.
     const { engine, state } = dashGame();

@@ -121,6 +121,8 @@ function inRoad(ms: MoveState, road: HexId, cost: number): MoveState {
 
 /** The MF to enter `road` on a Dash to `to`, asked as the Dashing stack: where the hex has two rates it pays the lower ("no MF in the road ... beyond the minimum required to enter", A4.63; B2.4). */
 const roadCost = (env: QueryEnv, ms: MoveState, road: HexId, to: HexId): number => env.query('move.stepCost', { ms: { ...ms, dash: { from: ms.hex!, road, to } }, to: road }, 1);
+/** The MF to go on from `road` into the Location Dashed to, asked the same way (the same sentence of A4.63 covers "the Dashed-to location"). */
+const endCost = (env: QueryEnv, ms: MoveState, road: HexId, to: HexId, c1: number): number => env.query('move.stepCost', { ms: { ...inRoad(ms, road, c1), dash: { from: ms.hex!, road, to } }, to }, 1);
 
 /** The stack has spent no MF except on a SMOKE grenade attempt (A4.63 EXC, A24.1). */
 const onlySmokeSpent = (ms: MoveState) => ms.hexesEntered === 0 && (ms.mfHere === 0 || (!!ms.smokeTriedBy?.length && (ms.trail?.length ?? 0) === 1));
@@ -164,7 +166,7 @@ export function dashIllegal(env: QueryEnv, road: HexId, to: HexId, bypass?: HexI
   if (first) return first;
   const c1 = roadCost(env, ms, road, to);
   const there = inRoad(ms, road, c1);
-  const c2 = env.query('move.stepCost', { ms: there, to }, 1);
+  const c2 = endCost(env, ms, road, to, c1);
   for (const u of ms.units) {
     const left = (ms.allowance[u] ?? 0) - (ms.spent[u] ?? 0);
     if (c1 + c2 > left) return `${u} lacks the MF (${left}) for the two-hex move (${c1} + ${c2}) (ASLRB A4.63)`;
@@ -213,7 +215,7 @@ export function dashOptions(env: QueryEnv): DashOption[] {
     for (const to of map.neighbors(road).filter((h) => h !== ms.hex).sort()) {
       if (dashIllegal(env, road, to)) continue;
       const c1 = roadCost(env, ms, road, to);
-      out.push({ road, to, cost: c1 + env.query('move.stepCost', { ms: inRoad(ms, road, c1), to }, 1), openGround: env.query('hex.openGround', { hex: to }, false) });
+      out.push({ road, to, cost: c1 + endCost(env, ms, road, to, c1), openGround: env.query('hex.openGround', { hex: to }, false) });
     }
   }
   // In Bypass of a woods-road or building-road hex (Q&A [J1]): the cheapest way round to each end hex. (Only where a Dash

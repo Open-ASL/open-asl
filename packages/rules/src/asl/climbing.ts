@@ -5,9 +5,9 @@ import { hexsideCrossing } from '../common/map';
 import { byId, defOf, statics, swHeldBy } from '../common/pieces';
 import { UNKNOWN_DEF_ID } from '../common/statics';
 import { PHASE_DECISION } from '../common/turn';
-import { firingSideOf } from '../sk1/fire';
+import { firingSideOf, type FireAttackCtx } from '../sk1/fire';
 import { eliminate } from '../sk1/morale';
-import type { LosTrace } from '../sk1/terrain';
+import { terrainOf, type LosTrace } from '../sk1/terrain';
 import { moveInternals, moveState, ppCarried, type MoveState } from '../sk1/movement';
 import { T, isBroken, isCx, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
 import { weatherOf } from '../sk1/weather';
@@ -30,7 +30,8 @@ import { windAt } from './wind';
  *   wounded; no more PP than its CX IPC, one less than its normal IPC: a unit that is CX already (as every unit on the
  *   face is) has had that PP taken off its IPC and loses no second one.
  * - B11.433: a Commando (a Gurkha here) makes no progress only on a 12, and falls only on a 13 or more.
- * - B11.42, B11.434: on the face a unit is CX and using Hazardous Movement (-2), is never pinned, has no favourable TEM,
+ * - B11.42, B11.434: on the face a unit is CX and using Hazardous Movement (-2), is never pinned, has no favourable TEM
+ *   on the IFT (the hex's own, Height Advantage, a wall's or hedge's: `asl.climb.no-tem`; Hindrances still apply),
  *   and is eliminated if it breaks or is wounded. B11.4: it recovers and transfers no SW, and moves or advances only by
  *   Climbing.
  * - B11.431: it fires only in its own AFPh, inherent Small Arms only, never beyond Normal Range.
@@ -52,7 +53,8 @@ import { windAt } from './wind';
  * Not here: ordnance aimed at a hex it sees only at a Climbing unit's corner, the Hindrance along the LOS to the corner
  * where the hex centre is in sight too and it differs, the overstacking penalty of the face's own attacks (A5.12), OBA's
  * line of fire (B11.42), unpossessed equipment on the face (B11.43), the pin on stepping off under another movement
- * penalty (B11.432), berserk units, scaling buildings and bridges (B11.4).
+ * penalty (B11.432), berserk units, scaling buildings and bridges (B11.4), the TEM in an ordnance shot's To Hit DR at
+ * a hex whose only targets are on the face (B11.42).
  */
 
 /** The level a unit stands at on a cliff face (the Climb counter's number). */
@@ -223,6 +225,14 @@ export function climbOffIllegal(env: QueryEnv, a: ClimbOffAction): string | null
   }
   return null;
 }
+
+/** The favourable TEM of its target hex an IFT attack's DRM took (B11.42 gives a Climbing unit none), or 0. */
+function hexTemTaken(env: QueryEnv, attack: FireAttackCtx): number {
+  const t = env.explain('fire.drm', { attack }, 0).trace.find((x) => x.id === 'sk1.drm.tem' && !x.suppressedBy);
+  return t ? Math.max(0, (t.after as number) - (t.before as number)) : 0;
+}
+/** The TEM a unit has of its own in an IFT attack, which a unit on the face never has (B11.42). */
+const CLIMB_NO_TEM = ['sk2.drm.height-advantage', 'asl.roadblock.tem'];
 
 const anyClimbing = (env: QueryEnv, ms: MoveState) => ms.units.some((u) => isClimbing(env.state.pieces[u]));
 
@@ -474,6 +484,17 @@ export const aslClimbingModule: RuleModule = {
       when: ({ unit }, env) => isClimbing(env.state.pieces[unit]),
       apply: (v) => v - 2,
     });
+    // B11.42: never a favourable TEM, Height Advantage included. The attack's DRM took the hex's TEM for the hex: the
+    // unit on the face gives it back, and has none of its own.
+    r.contribute({
+      id: 'asl.climb.no-tem',
+      query: 'fire.unitDrm',
+      ref: 'ASLRB B11.42',
+      label: ({ attack }, env) => `no ${terrainOf(env, attack.target).name} TEM: Climbing`,
+      when: ({ attack, unit }, env) => isClimbing(env.state.pieces[unit]) && hexTemTaken(env, attack) > 0,
+      apply: (v, { attack }, env) => v - hexTemTaken(env, attack),
+    });
+    for (const target of CLIMB_NO_TEM) r.suppress<'fire.unitDrm'>({ id: `asl.climb.no.${target}`, query: 'fire.unitDrm', target, ref: 'ASLRB B11.42', label: 'Climbing: no favourable TEM', when: ({ unit }, env) => isClimbing(env.state.pieces[unit]) });
     // B11.434: always CX on the face, whatever takes a CX counter off elsewhere.
     r.on({
       id: 'asl.climb.cx',

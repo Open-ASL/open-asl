@@ -237,6 +237,32 @@ describe('B11.42: fire at a unit on the cliff face', () => {
     expect(r.state.pieces['g']!.tags).toEqual(before);
   });
 
+  it('B11.42: a unit on the face has no favourable TEM, the unit standing in the same Woods hex keeps it', () => {
+    const probe = setup({ r1: 'third' });
+    // The same position with T5 as Woods, the firer in the third hex at the Climbing corner; the fire DR is a 9, with a 7
+    // for a Morale Check.
+    const { engine, state } = makeEngine({ board: 'y', terrain: { ...CLIFF, yT5: { terrain: 'woods' } }, hexsides: [['yS5', 'yT5', 'cliff']], scenario: { ...GE_RU, firstSide: 'ru' }, modules: ASL, startPhase: 'PFPh', dice: [4, 5, 3, 4, 3, 4],
+      pieces: [
+        { id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5', tags: { [CLIMB]: 1, climbAt: `yS5|${probe.corner}`, cx: true } },
+        { id: 'g2', def: 'ge.467', side: 'ge', hex: 'yT5' },
+        { id: 'r1', def: 'ru.447', side: 'ru', hex: probe.hexes.third },
+        { id: 'r', def: 'ru.447', side: 'ru', hex: 'yGG10' },
+      ] });
+    const r = act(engine, state, { type: 'fire', decl: { units: ['r1'], sw: [], target: 'yT5' } });
+    const attack = r.events.find((e) => e.type === 'sk1.fire.attack')!.payload as { drm: number; explain: { id: string }[] };
+    expect(attack.explain.map((x) => x.id)).toContain('sk1.drm.tem');
+    const results = Object.fromEntries(r.events.filter((e) => e.type === 'sk1.fire.result').map((e) => [(e.payload as { unit: string }).unit, e.payload as { finalDr: number; explain: { id: string }[] }]));
+    // The Woods' +1 is the standing unit's only: the unit on the face gives it back and takes the -2 of its Hazardous Movement.
+    expect(results['g2']!.finalDr).toBe(9 + attack.drm);
+    expect(results['g']!.finalDr).toBe(9 + attack.drm - 1 - 2);
+    expect(results['g']!.explain.map((x) => x.id).sort()).toEqual(['asl.climb.hazardous', 'asl.climb.no-tem']);
+    // Height Advantage is no TEM of a unit on the face either.
+    const trace = engine.env(state).explain('fire.unitDrm', { attack: { target: 'yT5', parts: [{ firer: 'r1' }], targets: ['g'], mode: 'prep', side: 'ru', hindrance: 0 } as never, unit: 'g' }, 0);
+    expect(trace.trace.filter((t) => t.id === 'sk2.drm.height-advantage').every((t) => t.suppressedBy === 'asl.climb.no.sk2.drm.height-advantage')).toBe(true);
+    // The Russian turn plays on.
+    expect(playTo(engine, r.state, (x) => x.phase === 'MPh').phase).toBe('MPh');
+  });
+
   it('B11.42 EX: above the base level a mortar\'s hit attacks it only when the line of fire enters by the hexside opposite the cliff', () => {
     const { engine, state, hexes } = setup({ r1: 'opposite' });
     const env = engine.env(state);

@@ -1364,6 +1364,9 @@ export const screen = {
   'screen.fireWheel.ftHexHint':
     'An IFT attack on the hex: it never harms a Buttoned Up AFV, only a CE crew (SK4 4.2, 7.7)',
   'screen.fireWheel.atHexHint': 'Resolve the declared fire against this hex',
+  /** The same entry when enemy units are Climbing in the hex (ASLRB B11.42). */
+  'screen.fireWheel.atHexClimbersHint':
+    'Resolve the declared fire against this hex. A unit Climbing here is fired on at its corner of the cliff hexside: the LOS is traced to that corner, and the fire reaches each pile whose corner is seen (ASLRB B11.42)',
   'screen.fireWheel.atPillbox': 'Fire at the pillbox',
   'screen.fireWheel.atPillboxUnknown': 'Fire at the pillbox (contents unknown)',
   /** `units` lists the enemy units seen there. */

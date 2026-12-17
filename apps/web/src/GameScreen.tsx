@@ -6549,7 +6549,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (loneFt && ftOnlyAfvs)
           for (const v of unitsHere.filter((p) => p.side !== owner && vehicleDef(env, p) && !p.tags['wreck']))
             items.push(action(t('screen.fireWheel.ftAt', { vehicle: pieceLabel(env, v).replace(/^\S+ /, '') }), () => fireAt(hex, v.id), { icon: '🔥', ...ftAfvEntry(hex, v.id) }));
-        const hexHint = loneFt && ftOnlyAfvs ? t('screen.fireWheel.ftHexHint') : t('screen.fireWheel.atHexHint');
+        // Full ASL Climbing (ASLRB B11.42): the fire is declared at the hex and reaches each unit on the cliff face whose corner
+        // of the hexside every firer sees; the entry says so, as the hex's centre dot need not be in sight.
+        const climbersHere = unitsHere.some((p) => p.side !== owner && isClimbing(p));
+        const hexHint = loneFt && ftOnlyAfvs ? t('screen.fireWheel.ftHexHint') : climbersHere ? t('screen.fireWheel.atHexClimbersHint') : t('screen.fireWheel.atHexHint');
         // Defensive First Fire: greyed with the engine's reason when the declaration may not stand (a unit using FPF must fire its
         // usable MG up to its capability, ASLRB A8.31, A7.353).
         const dffWhy = (at: HexId) => (decision.kind === 'firstFire' && owner && ms ? fireRefusal({ ...buildDecl(at) }, firstFireTargetsAt(env, ms, at)) : null);

@@ -1364,9 +1364,15 @@ export const screen = {
   'screen.fireWheel.ftHexHint':
     'An IFT attack on the hex: it never harms a Buttoned Up AFV, only a CE crew (SK4 4.2, 7.7)',
   'screen.fireWheel.atHexHint': 'Resolve the declared fire against this hex',
-  /** The same entry when enemy units are Climbing in the hex (ASLRB B11.42). */
-  'screen.fireWheel.atHexClimbersHint':
-    'Resolve the declared fire against this hex. A unit Climbing here is fired on at its corner of the cliff hexside: the LOS is traced to that corner, and the fire reaches each pile whose corner is seen (ASLRB B11.42)',
+  /** The same entry when enemy units are Climbing in the hex: they are fired on at their corner (ASLRB B11.42). */
+  'screen.fireWheel.atHexFaceHint':
+    'Resolve the declared fire against the units standing in this hex: it reaches no unit on the cliff face (ASLRB B11.42)',
+  /** Fire at the units Climbing at one corner of the hex: `corner` names it by its three hexes, `units` are those units. */
+  'screen.fireWheel.atCorner': 'Fire at the {corner} corner of the cliff: {units}',
+  'screen.fireWheel.atCornerHint':
+    "Fire at the units Climbing at this corner: the LOS is traced to the corner at each unit's level, and the fire reaches only the units on the cliff face there that are seen; no TEM of the hex (ASLRB B11.42)",
+  /** A Climbing unit as the corner entry lists it: `level` is its Climb counter's level. */
+  'screen.fireWheel.climberAtLevel': '{unit} (level {level})',
   'screen.fireWheel.atPillbox': 'Fire at the pillbox',
   'screen.fireWheel.atPillboxUnknown': 'Fire at the pillbox (contents unknown)',
   /** `units` lists the enemy units seen there. */

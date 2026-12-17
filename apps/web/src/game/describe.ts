@@ -181,6 +181,9 @@ const FIRE_MODE_NAME = {
   advancing: 'game.describe.modeAdvancing',
   bounding: 'game.describe.modeBounding',
 } as const satisfies Record<string, MessageKey>;
+/** A kind of fire, marked when it was declared at a corner of a cliff face (`face`, ASLRB B11.42). */
+const atCliffCorner = (kind: string, face: number | undefined): string => (face !== undefined ? t('game.describe.attackAtCliffCorner', { kind }) : kind);
+
 /** A fire attack's kind as the log calls it; plain "Fire" for a mode it does not name. */
 const fireModeName = (mode: string | undefined): string => {
   const key = keyIn(FIRE_MODE_NAME, mode);
@@ -521,7 +524,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         const areaText = `${area ? `; ${areaCol === null ? t('game.describe.attackAreaConcealedNoColumn', { count: area.targets.length, fp: area.fp }) : t('game.describe.attackAreaConcealed', { count: area.targets.length, fp: area.fp, column: areaCol })}` : ''}${mgLong ? `; ${mgCol === null ? t('game.describe.attackAreaMgLongNoColumn', { fp: mgLong.fp }) : t('game.describe.attackAreaMgLong', { fp: mgLong.fp, column: mgCol })}` : ''}`;
         const areaFp = area ? noteLabels(area.fpExplain).join(', ') : '';
         const detail = [fp ? t('game.describe.attackDetailFp', { mods: fp }) : '', areaFp ? t('game.describe.attackDetailAreaFp', { mods: areaFp }) : '', drm ? t('game.describe.attackDetailDrm', { mods: drm }) : ''].filter(Boolean).join(' · ');
-        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; spray?: string[] };
+        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; face?: number; spray?: string[] };
         // Full ASL Spraying Fire (ASLRB A9.5): each Location's attack names both; one DR for the two.
         const sprayed = sprayText(a.spray, hexLabel);
         // The hexes fired from: on the event since 2026-10-26, else where the firers (or whoever holds
@@ -600,7 +603,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         // The line names the two SMC firing a Gun's IFE as a non-qualified MMC (ASLRB A21.13) after the kind of fire.
         const modePair = pair ? t('game.describe.attackPair', { mode, first: name(pair[0]), second: name(pair[1]) }) : mode;
         const withMolText = mol ? t('game.describe.attackWithMol', { mode: modePair }) : modePair;
-        const textKind = `${a.snap ? t('game.describe.attackSnapShotAt', { kind: withMolText, hexes: a.snap.map(hexLabel).join('-') }) : withMolText}${sprayed}`;
+        const textKind = `${atCliffCorner(a.snap ? t('game.describe.attackSnapShotAt', { kind: withMolText, hexes: a.snap.map(hexLabel).join('-') }) : withMolText, a.face)}${sprayed}`;
         out.push({
           seq: e.seq,
           kind: 'fire',
@@ -625,12 +628,12 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         break;
       }
       case 'sk1.fire.noLos': {
-        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; spray?: string[] };
+        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; face?: number; spray?: string[] };
         const from = (p['from'] as string[]).map(hexLabel).join(', ');
         const snapped = a.snap ? t('game.describe.attackSnapShotAt', { kind: fireModeName(a.mode), hexes: a.snap.map(hexLabel).join('-') }) : fireModeName(a.mode);
 // `obstructed`: a FT Long Range attack voided by a Hindrance, in games recorded under earlier rules.
         const why = p['obstructed'] ? t('game.describe.noLosObstructed') : t('game.describe.noLosBlocked', { blockers: (p['blockedBy'] as string[]).join('; ') });
-        const params = { kind: `${snapped}${sprayText(a.spray, hexLabel)}`, hex: hexLabel(a.target), from, why, units: a.parts.map(name).join(', ') };
+        const params = { kind: `${atCliffCorner(snapped, a.face)}${sprayText(a.spray, hexLabel)}`, hex: hexLabel(a.target), from, why, units: a.parts.map(name).join(', ') };
         out.push({
           seq: e.seq,
           kind: 'fire',
@@ -641,12 +644,12 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       }
       case 'sk1.fire.noDr': {
         // Full ASL: an attack whose DR could yield no game result other than a SAN is resolved without one (ASLRB A14.1).
-        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; spray?: string[] };
+        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; face?: number; spray?: string[] };
         const kind = a.parts.length ? (fireModeName(a.mode)) : t('game.describe.residualFp');
         const from = (p['from'] as string[] | undefined) ?? [];
         const drm = p['drm'] as number;
         const mods = noteLabels(p['explain']);
-        const params = { kind: `${a.snap ? t('game.describe.attackSnapShotAt', { kind, hexes: a.snap.map(hexLabel).join('-') }) : kind}${sprayText(a.spray, hexLabel)}`, hex: hexLabel(a.target), fp: String(p['fp']), drm: `${drm >= 0 ? '+' : ''}${drm}` };
+        const params = { kind: `${atCliffCorner(a.snap ? t('game.describe.attackSnapShotAt', { kind, hexes: a.snap.map(hexLabel).join('-') }) : kind, a.face)}${sprayText(a.spray, hexLabel)}`, hex: hexLabel(a.target), fp: String(p['fp']), drm: `${drm >= 0 ? '+' : ''}${drm}` };
         out.push({
           seq: e.seq,
           kind: 'fire',

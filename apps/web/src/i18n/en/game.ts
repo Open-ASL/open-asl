@@ -2034,6 +2034,8 @@ export const game = {
   'game.describe.attackSpraying': '{kind} (Spraying Fire)',
   /** `hexes` are the two hexes of the hexside aimed at, joined by "-". */
   'game.describe.attackSnapShotAt': '{kind} (Snap Shot at {hexes})',
+  /** Fire at the units Climbing at one corner of the target hex (ASLRB B11.42). */
+  'game.describe.attackAtCliffCorner': '{kind} (at a corner of the cliff face)',
   /** A MOL thrown at an AFV alone in its Location (ASLRB A22.612). */
   'game.describe.molThrowsAt': '{unit} throws it at {target}',
   'game.describe.molRollToKill': 'DR {dr}: the MOL To Kill DR',

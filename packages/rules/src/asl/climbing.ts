@@ -1,11 +1,11 @@
-import type { Action, HexId, Piece, PieceId, QueryEnv, RuleModule } from '@asl/engine';
+import type { Action, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { acrossSide, mod6, sideToward } from '../common/hexCorners';
 import { hexOfLoc, locOf, type LocId } from '../common/location';
 import { hexsideCrossing } from '../common/map';
 import { byId, defOf, statics, swHeldBy } from '../common/pieces';
 import { UNKNOWN_DEF_ID } from '../common/statics';
 import { PHASE_DECISION } from '../common/turn';
-import { firingSideOf, type FireAttackCtx } from '../sk1/fire';
+import { firingSideOf, simpleDeclarations, type FireAttackCtx } from '../sk1/fire';
 import { eliminate } from '../sk1/morale';
 import { terrainOf, type LosTrace } from '../sk1/terrain';
 import { moveInternals, moveState, ppCarried, type MoveState } from '../sk1/movement';
@@ -37,21 +37,24 @@ import { windAt } from './wind';
  * - B11.431: it fires only in its own AFPh, inherent Small Arms only, never beyond Normal Range.
  * - B11.432: in the APh a unit at the level of the upper hex may advance across the hexside, and one at the level of the
  *   lower hex may step off the face; either way it is CX. Stepping off is its choice.
- * - B11.42, fire at it: an attack on its hex reaches a Climbing unit only when every firing Location sees its corner
- *   of the hexside, at its level on the face (`climberSeenFrom`); never from the far side of the cliff hexside, but
- *   from one of the hexside's two hexes. Read as: a firer whose hex lies beyond the line of the hexside, on the upper
- *   hex's side, would see it through the cliff; one on that line (the third hex at either corner) sees along it.
+ * - B11.42, fire at it: Small Arms and SW fire is declared at the corner of the hex a Climbing unit is at
+ *   (`FireDeclaration.face`): the attack is on the units on the face at that corner alone, each of them reached only when
+ *   every firing Location sees the corner at its level on the face (`climberSeenFrom`), and fire declared at the hex
+ *   reaches no unit on a face. A LOS is never drawn from the far side of the cliff hexside, but from one of the hexside's
+ *   two hexes. Read as: a firer whose hex lies beyond the line of the hexside, on the upper hex's side, would see it
+ *   through the cliff; one on that line (the third hex at either corner) sees along it.
  * - B11.42, Indirect Fire: above the base level of its hex a Climbing unit is attacked by a mortar's hit only when the
  *   line of fire enters the hex by the hexside opposite the cliff (`ordnance.hitSpares`).
- *   Fire is declared at its hex. Where the firing Location does not see the hex at its centre dot but sees a unit on the
- *   face at its corner, the fire may be declared all the same and reaches the units on the face only (`fire.los`,
- *   `LosTrace.faceOnly`), by Small Arms and SW; an ordnance hit reaches a unit on the face only if seen at its corner.
+ *   Defensive First Fire is at the moving stack and picks no corner: at a stack moving on the face it is traced to the
+ *   stack's own corner, also where the firing Location does not see the hex at its centre dot (`fire.los`,
+ *   `LosTrace.faceOnly`). An ordnance hit on the hex reaches a unit on the face only if seen at its corner.
  * - B11.431: its own fire is traced from its corner at its level, by the same thread (`climberLos`); a stack with units
  *   on the face and off it needs both LOS.
  * - B11.43: each level of the face stacks apart from the hex and from the other levels (`stack.apart`,
  *   `asl/overstacking.ts`).
- * Not here: ordnance aimed at a hex it sees only at a Climbing unit's corner, the Hindrance along the LOS to the corner
- * where the hex centre is in sight too and it differs, the overstacking penalty of the face's own attacks (A5.12), OBA's
+ * Not here: ordnance aimed at a corner of the face (a shot at the hex it sees only at a Climbing unit's corner), a Fire
+ * Lane, Spraying Fire or a Thrown DC at a corner, the LOS between two units each on a face (traced from the firer's
+ * corner to the hex), the overstacking penalty of the face's own attacks (A5.12), OBA's
  * line of fire (B11.42), unpossessed equipment on the face (B11.43), the pin on stepping off under another movement
  * penalty (B11.432), berserk units, scaling buildings and bridges (B11.4), the TEM in an ordnance shot's To Hit DR at
  * a hex whose only targets are on the face (B11.42).
@@ -134,6 +137,12 @@ function entersOpposite(env: QueryEnv, fromHex: HexId, f: { lower: HexId; upper:
   const c = hexsideCrossing(map, { hex: fromHex, height: 0 }, { hex: f.lower, height: 0 }, faceSide(env, { lower: f.lower, upper: beyond }, mod6(k + 3)));
   return c.crossed && !c.along;
 }
+
+/** The units of the side `side` fires on that are Climbing at `corner` of the target Location's hex (B11.42), in id order. */
+export const faceTargets = (env: QueryEnv, target: LocId, corner: number, side: SideId): Piece[] =>
+  Object.values(env.state.pieces)
+    .filter((p) => p.side !== side && p.loc.kind === 'hex' && p.loc.hex === hexOfLoc(target) && climbFace(p)?.corner === corner)
+    .sort(byId);
 
 const isInfantry = (env: QueryEnv, p: Piece) => !!mmc(env, p) || !!smc(env, p);
 /** A "?" counter of a concealed stack: it goes where its units go and is no unit itself. */
@@ -397,8 +406,38 @@ export const aslClimbingModule: RuleModule = {
         return null;
       },
     });
-    // B11.431, B11.42: the LOS of fire by a unit on the face is from its corner; fire at a hex whose centre is out of
-    // sight may still be declared at a unit on the face there the firing Location sees at its corner.
+    // B11.42: fire at a corner of the hex is at the enemy units Climbing there, by Small Arms and SW, on its own.
+    r.contribute({
+      id: 'asl.climb.fire-face',
+      query: 'fire.illegal',
+      layer: 50,
+      ref: 'ASLRB B11.42',
+      apply(v, { decl, side, moving }, env) {
+        if (v || decl.face === undefined) return v;
+        if (moving || env.state.phase === 'MPh') return 'Defensive First Fire is at the moving stack: on a cliff face it is traced to the corner it Climbs at (ASLRB B11.42)';
+        if (decl.at || decl.snap || decl.spray !== undefined || decl.vsVehicle !== undefined || decl.fireLane?.length || decl.dcThrow !== undefined) return 'Fire at a corner of a cliff face is an attack of its own on the units Climbing there (ASLRB B11.42)';
+        if (!faceTargets(env, decl.target, decl.face, side).length) return `No enemy unit is Climbing at that corner of ${hexOfLoc(decl.target)} (ASLRB B11.42)`;
+        return null;
+      },
+    });
+    // Offered to `legal()`: each simple declaration at a hex with enemy units on a face, at each of their corners.
+    r.contribute({
+      id: 'asl.climb.face-offered',
+      query: 'fire.extraDeclarations',
+      ref: 'ASLRB B11.42',
+      apply(v, { side, mode }, env) {
+        const corners = new Map<HexId, number[]>();
+        for (const p of Object.values(env.state.pieces).sort(byId)) {
+          const f = p.side !== side ? climbFace(p) : null;
+          if (f && !corners.get(f.lower)?.includes(f.corner)) corners.set(f.lower, [...(corners.get(f.lower) ?? []), f.corner].sort());
+        }
+        if (!corners.size) return v;
+        return [...v, ...simpleDeclarations(env, side, [...corners.keys()].sort(), mode).flatMap((decl) => (corners.get(hexOfLoc(decl.target)) ?? []).map((face) => ({ ...decl, face })))];
+      },
+    });
+    // B11.431, B11.42: the LOS of fire by a unit on the face is from its corner; fire at a corner of the hex is traced to
+    // it, at the level of the unit there that is seen best; Defensive First Fire at a hex whose centre is out of sight may
+    // still be declared at a unit on the face there the firing Location sees at its corner.
     r.contribute({
       id: 'asl.climb.los',
       query: 'fire.los',
@@ -419,10 +458,15 @@ export const aslClimbingModule: RuleModule = {
           }
           return out ?? v;
         }
-        if (v.clear || decl.at || decl.snap) return v;
         const firer = decl.units?.[0] ?? decl.sw?.[0];
         const side = firer === undefined ? undefined : firingSideOf(env, firer);
         if (side === undefined) return v;
+        if (decl.face !== undefined) {
+          const traces = faceTargets(env, decl.target, decl.face, side).map((p) => climberLos(env, from, p));
+          const seen = traces.filter((t) => t.clear).sort((a, b) => a.hindrance - b.hindrance)[0];
+          return seen ? { ...seen, faceOnly: true as const } : (traces[0] ?? v);
+        }
+        if (v.clear || decl.at || decl.snap || env.state.phase !== 'MPh') return v;
         const hex = hexOfLoc(decl.target);
         const seen = Object.values(env.state.pieces)
           .filter((p) => isClimbing(p) && p.side !== side && p.loc.kind === 'hex' && p.loc.hex === hex)
@@ -433,8 +477,9 @@ export const aslClimbingModule: RuleModule = {
         return seen ? { ...seen, faceOnly: true as const } : v;
       },
     });
-    // B11.42: fire reaches a Climbing unit only by a LOS to its corner, and never through the cliff hexside; and where the
-    // hex itself is out of sight, only the units on the face.
+    // B11.42: fire reaches a Climbing unit only by a LOS to its corner, and never through the cliff hexside. Declared at a
+    // corner it is on the units on the face there, declared at the hex on none of them; Defensive First Fire is at the
+    // moving stack, and where the hex itself is out of sight, at the units on the face alone.
     r.contribute({
       id: 'asl.climb.seen',
       query: 'fire.targetsSeen',
@@ -442,9 +487,18 @@ export const aslClimbingModule: RuleModule = {
       apply(v, { attack }, env) {
         if (attack.mine || attack.ordnance?.indirect || !v.some((u) => isClimbing(env.state.pieces[u]))) return v;
         const froms = [...new Set(attack.parts.map((part) => locOf(env.state, pieceOf(env, part.firer))).filter((l): l is LocId => !!l))];
+        const seenAt = (u: PieceId) => froms.every((from) => climberSeenFrom(env, from, env.state.pieces[u]!));
+        if (!attack.moving && env.state.phase !== 'MPh') {
+          if (attack.face === undefined) return v.filter((u) => !isClimbing(env.state.pieces[u]));
+          // A firing Location that sees no unit at the corner has fired for nothing (A6.11); the others attack each unit
+          // there all of them see.
+          const there = v.filter((u) => climbFace(env.state.pieces[u]!)?.corner === attack.face);
+          const sighted = froms.filter((from) => there.some((u) => climberSeenFrom(env, from, env.state.pieces[u]!)));
+          return sighted.length ? there.filter((u) => sighted.every((from) => climberSeenFrom(env, from, env.state.pieces[u]!))) : [];
+        }
         const decl = { target: attack.target, units: attack.parts.filter((x) => x.kind === 'inherent').map((x) => x.piece), sw: attack.parts.filter((x) => x.kind === 'sw').map((x) => x.piece), ...(attack.at ? { at: attack.at } : {}), ...(attack.snap ? { snap: attack.snap } : {}) };
         const unseenHex = froms.some((from) => env.query('fire.los', { from, decl }, env.query('los.trace', { from, to: attack.target }, SEEN)).faceOnly === true);
-        return v.filter((u) => (isClimbing(env.state.pieces[u]) ? froms.every((from) => climberSeenFrom(env, from, env.state.pieces[u]!)) : !unseenHex));
+        return v.filter((u) => (isClimbing(env.state.pieces[u]) ? seenAt(u) : !unseenHex));
       },
     });
     // B11.43: each level of the face has its own stacking.
@@ -494,6 +548,7 @@ export const aslClimbingModule: RuleModule = {
       when: ({ attack, unit }, env) => isClimbing(env.state.pieces[unit]) && hexTemTaken(env, attack) > 0,
       apply: (v, { attack }, env) => v - hexTemTaken(env, attack),
     });
+    r.suppress<'fire.drm'>({ id: 'asl.climb.face.no-tem', query: 'fire.drm', target: 'sk1.drm.tem', ref: 'ASLRB B11.42', label: 'At a corner of the cliff face: no TEM of the hex', when: ({ attack }) => attack.face !== undefined });
     for (const target of CLIMB_NO_TEM) r.suppress<'fire.unitDrm'>({ id: `asl.climb.no.${target}`, query: 'fire.unitDrm', target, ref: 'ASLRB B11.42', label: 'Climbing: no favourable TEM', when: ({ unit }, env) => isClimbing(env.state.pieces[unit]) });
     // B11.434: always CX on the face, whatever takes a CX counter off elsewhere.
     r.on({

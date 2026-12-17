@@ -4920,6 +4920,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           else setError(t('screen.fire.severalAfvsFt'));
           return;
         }
+        // Full ASL: enemy units on a cliff face here are fired on at their corner, the hex's own units at the hex: the
+        // wheel says which (ASLRB B11.42).
+        if (declared && !firstFireLoc && climbCornersAt(hex).length) {
+          setPeek(null);
+          setSelectedHex(hex);
+          if (e.screen) setWheel({ hex, at: e.screen });
+          else setError('Enemy units on the cliff face here: right-click the hex to fire at the hex or at a corner of the cliff');
+          return;
+        }
         if (declared) fireAt(at, ftAfvs[0]);
         else setTarget(at);
         return;
@@ -5309,6 +5318,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const firstFireAt = (hex: HexId): string | null => (decision?.kind === 'firstFire' && ms?.hex === hex ? moveLoc(ms) : null);
   const locName = (l: string) =>
     isCaveLoc(l) ? t('screen.loc.cave', { hex: hexLabel(hexOfLoc(l)) }) : l === connection ? t('screen.loc.connection') : isPillboxLoc(l) ? t('screen.loc.pillbox') : levelOfLoc(l) ? t('screen.loc.level', { level: levelOfLoc(l) }) : pillboxKnownToSide(env, l, owner ?? null) ? t('screen.loc.outsidePillbox') : t('screen.loc.ground');
+  /** Full ASL: the corners of `hex` with enemy units on a cliff face the player sees, and who is at each (ASLRB B11.42). */
+  const climbCornersAt = (hex: HexId): { corner: number; names: string }[] => {
+    const at = new Map<number, string[]>();
+    for (const p of Object.values(shown.pieces).sort((a, b) => a.id.localeCompare(b.id))) {
+      const f = p.side !== owner && p.loc.kind === 'hex' && p.loc.hex === hex && !isWeaponDef(defOf(env, p)) ? climbFace(p) : null;
+      if (f) at.set(f.corner, [...(at.get(f.corner) ?? []), t('screen.fireWheel.climberAtLevel', { unit: pieceLabel(env, p).replace(/^\S+ /, ''), level: climbLevel(p) })]);
+    }
+    return [...at.entries()].sort((a, b) => a[0] - b[0]).map(([corner, names]) => ({ corner, names: names.join(', ') }));
+  };
   const enemyNames = (l: string) =>
     Object.values(shown.pieces)
       .filter((p) => p.side !== owner && p.loc.kind === 'hex' && locOf(shown, p) === l && !isWeaponDef(defOf(env, p)))
@@ -6549,10 +6567,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (loneFt && ftOnlyAfvs)
           for (const v of unitsHere.filter((p) => p.side !== owner && vehicleDef(env, p) && !p.tags['wreck']))
             items.push(action(t('screen.fireWheel.ftAt', { vehicle: pieceLabel(env, v).replace(/^\S+ /, '') }), () => fireAt(hex, v.id), { icon: '🔥', ...ftAfvEntry(hex, v.id) }));
-        // Full ASL Climbing (ASLRB B11.42): the fire is declared at the hex and reaches each unit on the cliff face whose corner
-        // of the hexside every firer sees; the entry says so, as the hex's centre dot need not be in sight.
-        const climbersHere = unitsHere.some((p) => p.side !== owner && isClimbing(p));
-        const hexHint = loneFt && ftOnlyAfvs ? t('screen.fireWheel.ftHexHint') : climbersHere ? t('screen.fireWheel.atHexClimbersHint') : t('screen.fireWheel.atHexHint');
+        // Full ASL Climbing (ASLRB B11.42): units on the cliff face are fired on at their corner of the hex, each corner an
+        // entry of its own below; fire at the hex reaches none of them. Defensive First Fire is at the moving stack.
+        const faceCorners = decision.kind === 'firstFire' ? [] : climbCornersAt(hex);
+        const hexHint = loneFt && ftOnlyAfvs ? t('screen.fireWheel.ftHexHint') : faceCorners.length ? t('screen.fireWheel.atHexFaceHint') : t('screen.fireWheel.atHexHint');
+        const faceItems = () =>
+          faceCorners.map(({ corner, names }) => {
+            const why = owner ? fireRefusal({ ...buildDecl(hex), face: corner }) : null;
+            return action(t('screen.fireWheel.atCorner', { corner: cornerLabel(statics.map, hex, corner), units: names }), () => fireAt(hex, undefined, { face: corner }), {
+              icon: '✦',
+              ...(why ? { disabled: true, hint: why } : { hint: t('screen.fireWheel.atCornerHint') }),
+            });
+          });
         // Defensive First Fire: greyed with the engine's reason when the declaration may not stand (a unit using FPF must fire its
         // usable MG up to its capability, ASLRB A8.31, A7.353).
         const dffWhy = (at: HexId) => (decision.kind === 'firstFire' && owner && ms ? fireRefusal({ ...buildDecl(at) }, firstFireTargetsAt(env, ms, at)) : null);
@@ -6565,6 +6591,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         } else
           for (const l of enemyLocs)
             items.push(action(isPillboxLoc(l) ? (enemyNames(l) ? t('screen.fireWheel.atPillboxUnits', { units: enemyNames(l) }) : t('screen.fireWheel.atPillboxUnknown')) : t('screen.fireWheel.atLoc', { loc: locName(l), units: enemyNames(l) }), () => fireAt(l), { icon: '✦', hint: isPillboxLoc(l) ? t('screen.fireWheel.pillboxHint') : locName(l) === t('screen.loc.outsidePillbox') ? t('screen.fireWheel.outsidePillboxHint') : t('screen.fireWheel.atLocHint', { hex: hexLabel(l) }) }));
+        items.push(...faceItems());
         items.push(...caveFireItems(hex, enemyLocs));
         items.push(...mgItems(enemyLocs.length < 2 ? [firstFireAt(hex) ?? enemyLocs[0] ?? hex] : enemyLocs));
         items.push(...snapItems(hex));

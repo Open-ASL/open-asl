@@ -1468,8 +1468,11 @@ export const screen = {
   'screen.gunFire.fire': 'Fire {name}',
   'screen.gunFire.intensive': 'Intensive Fire: {name}',
   'screen.gunFire.intensiveHint': 'One more shot after losing ROF: +2 To Hit, B# -2 (SK4 3.2.4)',
+  'screen.gunFire.intensiveHintAsl': 'One more shot after losing ROF: +2 To Hit, B# -2 (ASLRB C5.6)',
   'screen.gunFire.intensiveCrewHint':
     'Its crew is marked First Fire: one shot as Intensive Fire at an adjacent hex, +2 To Hit, B# -2 (SK4 3.2.4, 3.3.3)',
+  'screen.gunFire.intensiveCrewHintAsl':
+    'Its crew is marked First Fire: one shot as Intensive Fire at an adjacent hex, +2 To Hit, B# -2 (ASLRB A8.4, C5.6)',
   'screen.gunFire.ifeAdjacentHint':
     'Marked First Fire: its IFE fires at an adjacent unit at half FP (doubled for PBF), B# -2 (SK4 3.3.3, 6.8)',
   'screen.gunFire.againIntensive': '{name} again (Intensive)',
@@ -1597,6 +1600,8 @@ export const screen = {
     'Out of the pillbox, halting in its hex, even beside the enemy (ASLRB B30.6)',
   'screen.advanceWheel.up': 'Advance up to level {level}',
   'screen.advanceWheel.down': 'Advance down to the ground',
+  /** From level 2 the stairs lead to level 1, not the ground. */
+  'screen.advanceWheel.downTo': 'Advance down to level {level}',
   'screen.advanceWheel.stairsHint':
     'Up or down the stairs of this hex: an advance of one Location (ASLRB A4.7, B23.422)',
   'screen.advanceWheel.bunker': 'Advance along the trench into the bunker in {hex}',
@@ -2323,7 +2328,7 @@ export const screen = {
     'Dash (ASLRB A4.63): click an amber hex beyond the road to declare the Dash there; the stack steps into the road at once, and its next step can only be that hex. Esc to cancel.',
   'screen.moveComposer.click': 'Click green hexes to move.',
   'screen.moveComposer.clickExit':
-    'Click green hexes to move; from a violet hex the stack can leave the map (Exit the map, above).',
+    'Click green hexes to move; from a violet hex the stack can leave the map: click the green hex beyond the map edge, or right-click the stack and choose Exit the map.',
   /** `end` is the bold screen.moveComposer.endItsMove. */
   'screen.moveComposer.menu':
     'Right-click the stack to {end}, fire Smoke, place a DC, recover a SW or exit the map.',

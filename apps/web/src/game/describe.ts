@@ -1,5 +1,5 @@
 import type { GameState, LoggedEvent, Piece, PieceId, QueryEnv, SideId } from '@asl/engine';
-import { isCz, buildingHexes, OPP_EVENT, FORTIFIED_DRM, fortifiedState, STRAY_HIT_EVENT, type StrayHitEvent, SKY_NAME, chartLabel, entrenchmentAt, minefieldAt, rubbleAt, fortifiedKnownTo, defOf, hexOfLoc, levelOfLoc, entryAfterFireParams, entryGroupsParams, secretLengthParams, fortifiedParams, fortKindName, hexOf, shownCounter, type FortRecord, scatterParams, isVisibleTo, isWeaponDef, statics, weatherLabel, type CounterDef, type IftResult, type VariableReinforcementsEvent, type EntryOrderDrEvent, type EntryLossesEvent, entryOrderDrParams, entryOrderLabel, type ForceChartEvent, type ScatterState, type ScatterLanding, type EntryGroupsState, type Weather, NATION, PHASE_NAME, defLabel, hexName, hexNamer, humanize, nameIds, nationName, pieceLabel, sideNameOf, entryStretchParams, type LeaderReliefEvent, type OnceDrEvent, type OnceDrNmcEvent, type OnceDrRallyEvent, type LeaderPtcEvent, type RoutStep, sideNationalities } from '@asl/rules';
+import { isCz, UNKNOWN_DEF_ID, buildingHexes, OPP_EVENT, FORTIFIED_DRM, fortifiedState, STRAY_HIT_EVENT, type StrayHitEvent, SKY_NAME, chartLabel, entrenchmentAt, minefieldAt, rubbleAt, fortifiedKnownTo, defOf, hexOfLoc, levelOfLoc, entryAfterFireParams, entryGroupsParams, secretLengthParams, fortifiedParams, fortKindName, hexOf, shownCounter, type FortRecord, scatterParams, isVisibleTo, isWeaponDef, statics, weatherLabel, type CounterDef, type IftResult, type VariableReinforcementsEvent, type EntryOrderDrEvent, type EntryLossesEvent, entryOrderDrParams, entryOrderLabel, type ForceChartEvent, type ScatterState, type ScatterLanding, type EntryGroupsState, type Weather, NATION, PHASE_NAME, defLabel, hexName, hexNamer, humanize, nameIds, nationName, pieceLabel, sideNameOf, entryStretchParams, type LeaderReliefEvent, type OnceDrEvent, type OnceDrNmcEvent, type OnceDrRallyEvent, type LeaderPtcEvent, type RoutStep, sideNationalities } from '@asl/rules';
 import type { SeenPiece } from './lastSeen';
 import { oppDesignatedText } from './opportunityFire';
 import { sprayText } from './sprayingFire';
@@ -376,6 +376,15 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
   };
   let at = 0;
   const name = (id: string) => asDef(id, defAfter[at]?.get(id));
+  /**
+   * Whether the Random Selection `label` names was logged on its own line before event `k` (the `dice.rolled` case: its
+   * candidates, their dr and the pick, ASLRB A.9), so a later line need not list the candidates again.
+   */
+  const selectionLogged = (k: number, label: string): boolean => {
+    const re = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: random selection \\((.+)\\)$`);
+    const ids = events.slice(0, k).flatMap((x) => (x.type === 'dice.rolled' ? (re.exec((x.payload as { label: string }).label)?.[1] ?? []) : []));
+    return ids.length > 0 && !ids.some(hiddenFrom);
+  };
   // Where a piece stands now (a held Gun or SW: where its holder stands), for recordings made before
   // the fire events named the hex fired from.
   const hexOfNow = (id: string): string | undefined => {
@@ -561,6 +570,9 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
           });
           break;
         }
+        // Named only when the viewer may see both, as a director is.
+        const pairOf = (a as { smcPair?: [string, string] }).smcPair;
+        const pair = pairOf && !pairOf.some(hiddenFrom) ? pairOf : undefined;
         // Full ASL: the unit whose MOL is in the attack (ASLRB A22.611), a firer even when its own FP is not.
         const mol = (a as { mol?: string }).mol;
         const firers = [...a.parts, ...(mol && !a.parts.includes(mol) ? [mol] : [])];
@@ -585,13 +597,18 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         const withMol = mol ? t('game.describe.attackWithMol', { mode }) : mode;
         const snapped = a.snap ? t('game.describe.attackSnapShot', { kind: withMol }) : withMol;
         const titleKind = a.spray ? t('game.describe.attackSpraying', { kind: snapped }) : snapped;
-        const textKind = `${a.snap ? t('game.describe.attackSnapShotAt', { kind: withMol, hexes: a.snap.map(hexLabel).join('-') }) : withMol}${sprayed}`;
+        // The line names the two SMC firing a Gun's IFE as a non-qualified MMC (ASLRB A21.13) after the kind of fire.
+        const modePair = pair ? t('game.describe.attackPair', { mode, first: name(pair[0]), second: name(pair[1]) }) : mode;
+        const withMolText = mol ? t('game.describe.attackWithMol', { mode: modePair }) : modePair;
+        const textKind = `${a.snap ? t('game.describe.attackSnapShotAt', { kind: withMolText, hexes: a.snap.map(hexLabel).join('-') }) : withMolText}${sprayed}`;
         out.push({
           seq: e.seq,
           kind: 'fire',
           title: t('game.describe.attackTitle', { firers: firers.length ? firers.map(name).join(', ') : t('game.describe.residualFp'), hex: hexLabel(a.target), kind: titleKind }),
           rows: [
             ...(directors.length ? [{ k: t('game.describe.rowDirected'), v: directors.map(name).join(', ') }] : []),
+            // Full ASL: a Gun's IFE fired by two SMC as a non-qualified MMC (ASLRB A21.13, C2.29).
+            ...(pair ? [{ k: t('game.describe.rowFiredBy'), v: t('game.describe.firedByPair', { first: name(pair[0]), second: name(pair[1]) }) }] : []),
             ...(mol ? [{ k: t('game.describe.rowMol'), v: t('game.describe.molThrows', { unit: name(mol) }) }] : []),
             { k: t('game.describe.rowStrength'), v: t('game.describe.rowStrengthValue', { fp: String(p['fp']), strength }), mods: fpMods },
             ...(area ? [{ k: t('game.describe.rowAreaFire'), v: areaCol === null ? t('game.describe.rowAreaConcealedNoColumn', { count: area.targets.length, fp: area.fp }) : t('game.describe.rowAreaConcealed', { count: area.targets.length, fp: area.fp, column: areaCol }), mods: noteLabels(area.fpExplain) }] : []),
@@ -1402,9 +1419,19 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         break;
       }
       case 'asl.volBreak': {
-        const by = name(p['by'] as string);
+        // A "?" that permitted it is named as the "?" in its hex, as every seat sees it (A12.1).
+        const byId = p['by'] as string;
+        const byPc = env.state.pieces[byId];
+        const czHex = byPc && (isCz(byPc) || byPc.defId === UNKNOWN_DEF_ID) ? hexOfNow(byId) : undefined;
+        const by = czHex ? t('game.describe.volBreakByCz', { hex: hexLabel(czHex) }) : name(byId);
         const params = { unit: name(p['unit'] as string), by };
-        out.push({ seq: e.seq, kind: 'info', text: p['clause'] === 'range' ? t(p['revealed'] ? 'game.describe.volBreakRangeRevealed' : 'game.describe.volBreakRange', params) : t(p['revealed'] ? 'game.describe.volBreakAdjacentRevealed' : 'game.describe.volBreakAdjacent', params) });
+        out.push({ seq: e.seq, kind: 'info', text: t(p['clause'] === 'range' ? 'game.describe.volBreakRange' : 'game.describe.volBreakAdjacent', params) });
+        break;
+      }
+      // Full ASL: declared beside enemy "?" stacks that held only Dummies (A10.41, A12.11).
+      case 'asl.volBreak.refused': {
+        const locs = (p['locs'] as string[]).map(hexLabel).join(', ');
+        out.push({ seq: e.seq, kind: 'info', text: t('game.describe.volBreakRefused', { unit: name(p['unit'] as string), locs }) });
         break;
       }
       case 'asl.disrupted':
@@ -1420,6 +1447,8 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         break;
       // Full ASL Prisoners (ASLRB A20).
       case 'asl.surrender': {
+        // A Heat of Battle Surrender has said it already, with the units it surrenders to (A15.5).
+        if (p['why'] === 'heatOfBattle' && events.slice(0, at).some((x) => x.type === 'asl.hob.surrender' && (p['units'] as string[]).includes((x.payload as { unit: string }).unit))) break;
         const why = keyIn({ rout: 'game.describe.surrenderRout', disrupted: 'game.describe.surrenderDisrupted', encircled: 'game.describe.surrenderEncircled', disruptedSame: 'game.describe.surrenderDisruptedSame', failure: 'game.describe.surrenderFailure', heatOfBattle: 'game.describe.surrenderHeatOfBattle' } as const, p['why'] as string);
         out.push({ seq: e.seq, kind: 'info', text: t('game.describe.surrender', { units: (p['units'] as string[]).map(name).join(', '), hex: hexLabel(p['at'] as string), why: why ? t(why) : 'A20.21', count: (p['units'] as string[]).length }) });
         break;
@@ -1575,9 +1604,17 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         out.push({ seq: e.seq, kind: 'info', text: t('game.describe.surrenderFreed', { unit: name(p['unit'] as string), hex: hexLabel(p['at'] as string) }) });
         break;
       case 'asl.prisoners.captured': {
+        // A surrender already logged (its cause, A20.21): this line names the Guard it became a prisoner of, not a second surrender,
+        // and the Location the Guard holds it in (an adjacent Guard's, not the surrender's).
+        const surrendered = p['how'] === 'surrender' && events.slice(0, at).some((x) => (x.type === 'asl.surrender' && ((x.payload as { units: string[] }).units ?? []).includes(p['unit'] as string)) || (x.type === 'asl.hob.surrender' && (x.payload as { unit: string }).unit === p['unit']));
         const mopUp = p['why'] === 'mopUp';
-        const params = { unit: asDef(p['unit'] as string, p['from'] as string), guard: name(p['guard'] as string), hex: hexLabel(p['at'] as string) };
-        out.push({ seq: e.seq, kind: 'info', text: `  ${p['how'] === 'surrender' ? t(mopUp ? 'game.describe.prisonersSurrendersMopUp' : 'game.describe.prisonersSurrenders', params) : t(mopUp ? 'game.describe.prisonersCapturedMopUp' : 'game.describe.prisonersCaptured', params)}` });
+        const params = { unit: asDef(p['unit'] as string, p['from'] as string), guard: name(p['guard'] as string), hex: locText((p['guardAt'] ?? p['at']) as string) };
+        const key = surrendered
+          ? mopUp ? 'game.describe.prisonersBecomesMopUp' : 'game.describe.prisonersBecomes'
+          : p['how'] === 'surrender'
+            ? mopUp ? 'game.describe.prisonersSurrendersMopUp' : 'game.describe.prisonersSurrenders'
+            : mopUp ? 'game.describe.prisonersCapturedMopUp' : 'game.describe.prisonersCaptured';
+        out.push({ seq: e.seq, kind: 'info', text: `  ${t(key, params)}` });
         break;
       }
       case 'asl.prisoners.freed': {
@@ -1620,7 +1657,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         break;
       }
       case 'asl.ammoShortage': {
-        const among = p['among'] as string[];
+        const among = selectionLogged(at, 'Ammunition Shortage') ? [] : (p['among'] as string[]);
         const res = (p['results'] as { unit: string; from: string; to?: string; second?: string; broken?: boolean }[]).map((r) => {
           const to = r.to ? counters[r.to] : undefined;
           const unit = asDef(r.unit, r.from);
@@ -1630,7 +1667,8 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         break;
       }
       case 'asl.cower.marked': {
-        const among = p['among'] as string[];
+        // The Random Selection's own line (its dice, ASLRB A.9) already names the candidates: this one names who is marked.
+        const among = selectionLogged(at, 'Cowering') ? [] : (p['among'] as string[]);
         const units = p['units'] as string[];
         const sw = p['sw'] as string[];
         const params = { units: units.map(name).join(' and ') };
@@ -1807,6 +1845,12 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       case 'asl.fireLane.none':
         out.push({ seq: e.seq, kind: 'info', text: t('game.describe.fireLaneNone', { mg: name(p['mg'] as string), reason: p['reason'] as string }) });
         break;
+      case 'asl.fireLane.next': {
+        // Two or more lanes in the Location entered: their owner chose which attacks next (A9.222).
+        const others = (p['lanes'] as string[]).filter((l) => l !== p['lane']);
+        out.push({ seq: e.seq, kind: 'info', text: `Fire Lane ${p['lane']} attacks in ${hexLabel(p['loc'] as string)} before ${others.map((l) => `Fire Lane ${l}`).join(' and ')}: the order its owner chose (A9.222)` });
+        break;
+      }
       case 'asl.fireLane.malfunction':
         out.push({ seq: e.seq, kind: 'info', text: t('game.describe.fireLaneMalfunction', { lane: p['lane'] as string, mg: name(p['mg'] as string), dr: p['dr'] as number }) });
         break;
@@ -2184,10 +2228,20 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
           result: caseK && outcome !== 'noAmmo' && outcome !== 'miss' ? t(caseK.hit ? 'game.describe.shotCaseKHit' : 'game.describe.shotCaseKNotHit', { result: verdict, th: caseK.th }) : verdict,
         };
         const shotKey = p['intensive'] ? (p['red'] ? 'game.describe.shotIntensiveRed' : 'game.describe.shotIntensive') : p['red'] ? 'game.describe.shotRed' : 'game.describe.shot';
+        // Who fired it, where it is not its own crew: two SMC as a non-qualified MMC (A21.13), a light mortar fired alone (C9.2), a hero (A15.23).
+        const firer = name(p['firer'] as string);
+        const shotFiredBy =
+          typeof p['helper'] === 'string'
+            ? t('game.describe.shotFiredByPair', { weapon: shot.weapon, firer, helper: name(p['helper']) })
+            : p['asLightMortar']
+              ? t('game.describe.shotFiredAsLightMortar', { weapon: shot.weapon, firer })
+              : p['asHero']
+                ? t('game.describe.shotFiredByHero', { weapon: shot.weapon, firer })
+                : shot.weapon;
         out.push({
           seq: e.seq,
           kind: 'fire',
-          text: t(shotKey, shot),
+          text: t(shotKey, { ...shot, weapon: shotFiredBy }),
           ...(notes ? { detail: t('game.describe.shotThDrm', { notes }) } : {}),
           title: t(p['intensive'] ? 'game.describe.shotTitleIntensive' : 'game.describe.shotTitle', { weapon: shot.weapon, target: shot.target }),
           rows: [
@@ -2259,6 +2313,8 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       case 'sk2.ordnance.rof': {
         const kept = p['kept'] as boolean;
         const why = p['why'] as string | null;
+        // No Multiple ROF to lose (a mortar fired as a light mortar, C9.2; a ROF lowered to none): no line.
+        if (!kept && why === 'exceeded' && Number(p['rof']) === 0) break;
         // A Defensive First Fire hit leaves Residual FP, but not from a Weapon that uses Intensive Fire or
         // malfunctions (SK4 3.3.5): said here, since no counter appears.
         let shot: Record<string, unknown> | undefined;
@@ -2787,8 +2843,24 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         break;
       }
       case 'sk1.exited':
-        out.push({ seq: e.seq, kind: 'move', text: `  ⇥ ${(p['vp'] as number) > 0 ? t('game.describe.exitedVp', { unit: name(p['unit'] as string), vp: String(p['vp']) }) : t('game.describe.exited', { unit: name(p['unit'] as string) })}` });
+        // Full ASL A26.23: a prisoner leaving with its Guard is the captor's Exit VP; at the end the prisoner rows count again.
+        if (p['double']) out.push({ seq: e.seq, kind: 'move', text: `  ⇥ ${t('game.describe.exitedPrisonerDouble', { unit: name(p['unit'] as string), vp: String(p['vp']) })}` });
+        else if (p['prisoner']) out.push({ seq: e.seq, kind: 'move', text: `  ⇥ ${t('game.describe.exitedPrisoner', { unit: name(p['unit'] as string), guard: name(p['guard'] as string), vp: String(p['vp']) })}` });
+        else out.push({ seq: e.seq, kind: 'move', text: `  ⇥ ${(p['vp'] as number) > 0 ? t('game.describe.exitedVp', { unit: name(p['unit'] as string), vp: String(p['vp']) }) : t('game.describe.exited', { unit: name(p['unit'] as string) })}` });
         break;
+      case 'asl.escort.off': {
+        // Full ASL A20.53: a Guard escorting its prisoners off its Friendly Board Edge.
+        const n = (p['prisoners'] as string[]).length;
+        const edge = ({ N: 'north', E: 'east', S: 'south', W: 'west' } as Record<string, string>)[p['edge'] as string] ?? (p['edge'] as string);
+        for (const u of p['units'] as string[]) out.push({ seq: e.seq, kind: 'move', text: `  ⇥ ${name(u)} escorts ${n} prisoner${n === 1 ? '' : 's'} off the ${edge} edge: not eliminated, the prisoners still captured (A20.53)` });
+        break;
+      }
+      case 'asl.escort.entered': {
+        // Full ASL A20.53: an edge through which enemy units have entered is no longer a Friendly Board Edge.
+        const edges = (p['edges'] as string[]).map((x) => ({ N: 'north', E: 'east', S: 'south', W: 'west' } as Record<string, string>)[x] ?? x).join(' and ');
+        out.push({ seq: e.seq, kind: 'move', text: `  Enemy units have entered through the ${edges} edge: no longer a Friendly Board Edge of the ${sniperSide(p['side'])} (A20.53)` });
+        break;
+      }
       case 'sk4.usmc.deploy': {
         const halves = p['halves'] as string[] | undefined;
         const params = { unit: asDef(p['unit'] as string, p['from'] as string | undefined), dr: `${drText(p['dr'] as number[])}${p['drm'] ? ` ${(p['drm'] as number) > 0 ? '+' : ''}${p['drm']}` : ''}`, morale: String(p['morale']) };
@@ -3049,6 +3121,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
           strip: 'game.describe.dummyWhyStrip',
           hit: 'game.describe.dummyWhyHit',
           hindrance: 'game.describe.dummyWhyHindrance',
+          volBreak: 'game.describe.dummyWhyVolBreak',
         } as const satisfies Record<string, MessageKey>;
         const n = p['n'] as number | undefined;
         const whyKey = keyIn(dummyWhy, p['reason'] as string);

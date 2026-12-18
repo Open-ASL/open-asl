@@ -1,4 +1,5 @@
-import type { ThPreview } from '../game/ordnance';
+import type { IfePreview, ThPreview } from '../game/ordnance';
+import { drmHeadline } from '../game/targetDrm';
 import { t, tx } from '../i18n';
 
 interface Props {
@@ -16,7 +17,8 @@ interface Props {
   chOnOriginal2?: boolean;
   target: string | null;
   preview: ThPreview | null;
-  /** The "fire group" preview when the Gun fires IFE (shown by the ordinary preview). */
+  /** The IFE shot's preview: on the IFT like a MG (ASLRB C2.29), its FP, column and DRM. */
+  ife?: IfePreview | null;
   onCancel(): void;
   /** Fire at the previewed target (the Area Target Type may fire at any hex, SK4 6.11). */
   onFire?(): void;
@@ -25,16 +27,27 @@ interface Props {
   /** The leader directing the shot, if any. */
   director?: string;
   onDirector?(id: string | null): void;
+  /**
+   * A SMC's crew-served Gun fired by two SMC (ASLRB A21.13): the second one's name, or null until he is picked on the map.
+   * Absent for any other shot.
+   */
+  secondSmc?: string | null;
 }
 
 /** The side panel while a Gun is lined up: its target type, the To Hit number and the DRM a shot would take. */
-export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, intensive, light, chOnOriginal2, target, preview, onCancel, onFire, leaders, director, onDirector }: Props) {
+export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, intensive, light, chOnOriginal2, target, preview, ife, onCancel, onFire, leaders, director, onDirector, secondSmc }: Props) {
   return (
     <div className="composer gun-composer">
       <div className="row">
         <span>{t('panels.gunComposer.firing')}</span>
         <b>{gunLabel}{mannedBy ? <span className="muted"> · {t(light ? 'panels.gunComposer.possessedBy' : 'panels.gunComposer.mannedBy', { unit: mannedBy })}</span> : null}</b>
       </div>
+      {secondSmc !== undefined && (
+        <div className="row">
+          <span>Fired with</span>
+          <b>{secondSmc ?? <span className="muted">pick the second SMC on the map: right-click his counter</span>}{secondSmc ? <span className="muted"> · as a non-qualified MMC (A21.13)</span> : null}</b>
+        </div>
+      )}
       <div className="row">
         <span>{t('panels.gunComposer.targetType')}</span>
         <b>{targetType}{intensive ? ` · ${t('panels.gunComposer.intensive')}` : ''}</b>
@@ -110,7 +123,15 @@ export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, i
           {preview.illegal && <div className="error">{preview.illegal}</div>}
         </div>
       )}
-      {preview && targetType === 'IFE' && preview.illegal && <div className="error">{preview.illegal}</div>}
+      {targetType === 'IFE' && ife && (
+        <div className="preview">
+          <div className="big">
+            {ife.fp} FP → <b>{ife.column ?? '—'}</b> col · DRM {drmHeadline(ife.drmRange)}
+          </div>
+          <div className="muted">{[...ife.parts, 'LOS and hindrances are checked when you fire'].join(' · ')}</div>
+        </div>
+      )}
+      {targetType === 'IFE' && (ife?.illegal ?? preview?.illegal) && <div className="error">{ife?.illegal ?? preview?.illegal}</div>}
       {onFire && target && preview && !preview.illegal && (
         <button className="primary" onClick={onFire}>
           {t('panels.gunComposer.fireAt', { target })}
@@ -121,7 +142,7 @@ export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, i
           action: <b>{t('panels.gunComposer.fireAtHex')}</b>,
         })}
         {' '}
-        {chOnOriginal2 && targetType !== 'VTT' ? `${t('panels.gunComposer.infantryOnly')} ` : chOnOriginal2 ? '' : light ? '' : `${t('panels.gunComposer.coveredArc')} `}
+        {chOnOriginal2 && targetType !== 'VTT' ? `${t('panels.gunComposer.infantryOnly')} ` : chOnOriginal2 ? '' : light ? '' : `${t(targetType === 'IFE' ? 'panels.gunComposer.coveredArcIfe' : 'panels.gunComposer.coveredArc')} `}
         <a onClick={onCancel}>{t('panels.gunComposer.cancel')}</a>
       </p>
     </div>

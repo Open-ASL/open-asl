@@ -120,7 +120,7 @@ function ChartsBinder({ onClose, nationalities, fullAsl, onPopOut, windowed }: P
     guns: () => <GunsSection nationalities={nationalities} />,
     vehicles: () => <VehiclesSection nationalities={nationalities} />,
     afv: () => <AfvSection nationalities={nationalities} />,
-    sequence: () => <SequenceSection />,
+    sequence: () => <SequenceSection fullAsl={!!fullAsl} />,
   };
   const current = SECTIONS.find((s) => s.id === section)!;
   return (
@@ -1179,20 +1179,29 @@ function AfvSection({ nationalities }: { nationalities?: string[] }) {
 
 // ------------------------------------------------------------------------------------ Sequence of Play
 
-function SequenceSection() {
+function SequenceSection({ fullAsl }: { fullAsl: boolean }) {
   return (
-    <ol className="ch-seq">
-      {D.SEQUENCE.map((p) => (
-        <li key={p.abbr}>
-          <div className="ch-seq-head">
-            <span className="abbr">{p.abbrText ? t(p.abbrText) : p.abbr}</span>
-            <span className="name">{t(p.name)}</span>
-            <span className="who">{t(p.who)}</span>
-            {p.ref && <span className="ch-ref">{p.ref}</span>}
-          </div>
-          <Bullets items={p.steps} />
-        </li>
-      ))}
-    </ol>
+    <>
+      <ol className="ch-seq">
+        {D.SEQUENCE.map((p) => (
+          <li key={p.abbr}>
+            <div className="ch-seq-head">
+              <span className="abbr">{p.abbrText ? t(p.abbrText) : p.abbr}</span>
+              <span className="name">{t(p.name)}</span>
+              <span className="who">{t(p.who)}</span>
+              {p.ref && <span className="ch-ref">{p.ref}</span>}
+            </div>
+            <Bullets items={p.steps} />
+          </li>
+        ))}
+      </ol>
+      {fullAsl && (
+        <div className="ch-grid">
+          <Card title={t('charts.victoryPoints.title')} refs="ASLRB A26.21–A26.23">
+            <Bullets items={D.VICTORY_POINTS} />
+          </Card>
+        </div>
+      )}
+    </>
   );
 }

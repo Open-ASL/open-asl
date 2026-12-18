@@ -7,7 +7,7 @@ import type { FxLevel } from '../fx/settings';
 import { DiceIcon } from '../ui/DiceIcon';
 import { MapDisplayMenu } from './MapDisplayMenu';
 import { GearIcon } from '../ui/GearIcon';
-import { fmtSe, goalText, type SideTally } from '../panels/CasualtyLedger';
+import { atEndText, atEndTip, fmtSe, goalText, type SideTally } from '../panels/CasualtyLedger';
 import { WeatherChip, type AslWindView } from './WeatherChip';
 import { Emblem, chitStock } from '../fx/TurnChit';
 import { t, tx, type MessageKey } from '../i18n';
@@ -103,7 +103,13 @@ function tallyReached(t: SideTally): boolean {
   return t.goal !== undefined && t.points >= t.goal && (t.kind !== 'vp' || !t.armor || t.armor.points >= t.armor.goal);
 }
 
-function tallyTitle(tl: SideTally, side: string): string {
+export function tallyTitle(tl: SideTally, side: string): string {
+  const base = tallyBaseTitle(tl, side);
+  if ((tl.kind !== 'cvp' && tl.kind !== 'vp') || (!tl.atEnd && !(tl.kind === 'cvp' && tl.abandoned))) return base;
+  return `${base}\n${atEndTip(tl)}`;
+}
+
+function tallyBaseTitle(tl: SideTally, side: string): string {
   if (tl.kind === 'areas') {
     const groups = tl.groups.map((g) => t('hud.hud.areasGroup', { clear: g.clear, total: g.areas.length, label: g.label, need: g.need })).join('; ');
     return tl.lost ? t('hud.hud.areasTitleLost', { groups, side, mine: fmtSe(tl.lost.mine), theirs: fmtSe(tl.lost.theirs) }) : t('hud.hud.areasTitle', { groups });
@@ -120,7 +126,7 @@ function tallyTitle(tl: SideTally, side: string): string {
     : t('hud.hud.afvTitle', { eliminated: tl.eliminated, lost: tl.lost, side });
 }
 
-function TallyChip({ t: tl, side, onClick }: { t: SideTally; side: string; onClick(): void }) {
+export function TallyChip({ t: tl, side, onClick }: { t: SideTally; side: string; onClick(): void }) {
   return (
     <button className={`cvp ${tallyReached(tl) ? 'reached' : ''}`} onClick={onClick} title={tallyTitle(tl, side)}>
       {tl.kind === 'areas' ? (
@@ -162,6 +168,7 @@ function TallyChip({ t: tl, side, onClick }: { t: SideTally; side: string; onCli
         <>
           {tl.kind === 'vp' ? t('hud.hud.vp') : t('hud.hud.cvp')} <b>{tl.points}</b>
           {tl.goal !== undefined && <span className="goal">/{goalText(tl.goal)}</span>}
+          {tl.atEnd ? <span className="goal at-end"> {atEndText(tl.atEnd)}</span> : null}
           {tl.kind === 'vp' && tl.armor && (
             <>
               {' '}{t('hud.hud.afv')} <b>{tl.armor.points}</b>

@@ -309,6 +309,8 @@ export const panels = {
   'panels.gunComposer.infantryOnly': 'Only Infantry in a building, or a Gun, may be targeted.',
   'panels.gunComposer.coveredArc':
     'A target outside the Covered Arc turns the Gun first, at a To Hit cost.',
+  'panels.gunComposer.coveredArcIfe':
+    'A target outside the Covered Arc turns the Gun first, at a DRM on the IFT.',
   'panels.gunComposer.cancel': 'Cancel',
   'panels.gunComposer.directedBy': 'Directed by',
   'panels.gunComposer.noLeader': 'no leader',

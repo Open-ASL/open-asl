@@ -211,6 +211,16 @@ export const COMMISSAR: Bullet[] = [
   { leadText: 'charts.commissar.berserkLead', text: 'charts.commissar.berserk', ref: 'A25.223, A25.221' },
 ];
 
+/** Full ASL only: Victory Points, capture and the end of the scenario (ASLRB A26.2-A26.23, A20.1, A20.53). */
+export const VICTORY_POINTS: Bullet[] = [
+  { leadText: 'charts.victoryPoints.infantryLead', text: 'charts.victoryPoints.infantry', ref: 'A26.211' },
+  { leadText: 'charts.victoryPoints.gunsLead', text: 'charts.victoryPoints.guns', ref: 'A26.212' },
+  { leadText: 'charts.victoryPoints.vehiclesLead', text: 'charts.victoryPoints.vehicles', ref: 'A26.212, A26.213' },
+  { leadText: 'charts.victoryPoints.prisonersLead', text: 'charts.victoryPoints.prisoners', ref: 'A26.222, A20.1, A20.53' },
+  { leadText: 'charts.victoryPoints.capturedGunLead', text: 'charts.victoryPoints.capturedGun', ref: 'A26.222' },
+  { leadText: 'charts.victoryPoints.exitLead', text: 'charts.victoryPoints.exit', ref: 'A26.23, A20.53' },
+];
+
 export const LEADER_CREATION_DRM: Drm[] = [
   { group: 'charts.leaderDrm.group' },
   { v: '−1', label: 'charts.leaderDrm.majors', ref: 'SK1 5.3' },

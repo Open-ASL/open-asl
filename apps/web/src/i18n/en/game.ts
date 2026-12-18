@@ -1977,6 +1977,11 @@ export const game = {
   'game.describe.molText':
     '{mode} with a MOL at {target} in {hex}: DR {dr}, the To Kill DR; no IFT attack, no other non-armored unit in its Location (ASLRB A22.612)',
   'game.describe.molThrows': '{unit} throws it: +4 FP after all modification (ASLRB A22.611)',
+  'game.describe.rowFiredBy': 'Fired by',
+  /** A Gun's IFE fired by two SMC (ASLRB A21.13): `first` and `second` are the two. */
+  'game.describe.firedByPair': '{first} and {second} as a non-qualified MMC (ASLRB A21.13): B# -2, ROF one less',
+  /** The kind of fire, then the two SMC firing a Gun's IFE as a non-qualified MMC. */
+  'game.describe.attackPair': '{mode} ({first} and {second} as a non-qualified MMC, A21.13)',
   /**
    * A fire attack's line; `kind` is the kind of fire, with a MOL, a Snap Shot or Spraying Fire said after it; the rest as
    * in `setDcText`.
@@ -2689,12 +2694,13 @@ export const game = {
   /** Voluntary Break (A10.41); `by` is the enemy unit that allows it. */
   'game.describe.volBreakRange':
     '{unit} breaks voluntarily (A10.41): in the LOS and Normal Range of {by}; DM, it may rout',
-  'game.describe.volBreakRangeRevealed':
-    '{unit} breaks voluntarily (A10.41): in the LOS and Normal Range of {by}, which is revealed; DM, it may rout',
   'game.describe.volBreakAdjacent':
     '{unit} breaks voluntarily (A10.41): ADJACENT to {by}; DM, it may rout',
-  'game.describe.volBreakAdjacentRevealed':
-    '{unit} breaks voluntarily (A10.41): ADJACENT to {by}, which is revealed; DM, it may rout',
+  /** The "?" that permitted a Voluntary Break, named by its hex as every seat sees it. */
+  'game.describe.volBreakByCz': 'a "?" in {hex}',
+  /** `locs` lists the hexes of the "?" stacks, joined by ", ". */
+  'game.describe.volBreakRefused':
+    '{unit} may not break voluntarily: the "?" ADJACENT in {locs} held no unit, only Dummies, and a Dummy permits no Voluntary Break (ASLRB A10.41, A12.11); it stays as it was',
   /** `failedBy` is how much the MC was failed by. */
   'game.describe.disrupted':
     '{unit} Disrupted (failed by {failedBy}, ELR {elr}; no lower unit to Replace it, A19.12): no Self-Rally, surrenders to an ADJACENT Good Order enemy',
@@ -2964,6 +2970,10 @@ export const game = {
    * An ordnance shot: `type` is the Target Type and the ammunition ("ITT, Smoke"), `th` the To Hit number ("red": a red TH#),
    * `dr` the dice ("5+3=8"), `drm` the signed DRM, `final` the final DR, `result` its outcome.
    */
+  /** The weapon of a shot, with who fired it where it is not its own crew; `firer` and `helper` are the units. */
+  'game.describe.shotFiredByPair': '{weapon} (fired by {firer} and {helper} as a non-qualified MMC, A21.13)',
+  'game.describe.shotFiredAsLightMortar': '{weapon} (fired by {firer} alone as a light mortar: no Multiple ROF, C9.2)',
+  'game.describe.shotFiredByHero': '{weapon} (fired by {firer} as a hero, as if captured and fired by an enemy crew, A15.23)',
   'game.describe.shot':
     '{weapon} at {target} ({type}, range {range}): TH {th}, DR {dr} {drm} → {final}: {result}',
   'game.describe.shotRed':
@@ -3176,6 +3186,11 @@ export const game = {
     'Surrender refused: {units} eliminated in {hex}; No Quarter (A20.3)',
   'game.describe.surrenderFreed':
     '{unit} freed as Unarmed in {hex}: no Guard has room for it (A20.21, A20.51)',
+  /** A unit whose surrender is already logged, now held by its Guard; `hex` is the Guard's Location. */
+  'game.describe.prisonersBecomes':
+    '{unit} becomes the prisoner of {guard} in {hex}: a prisoner above its Guard (A20.5, A20.21)',
+  'game.describe.prisonersBecomesMopUp':
+    '{unit} becomes the prisoner of {guard} in {hex}: a prisoner above its Guard (A20.5, Mopping Up, A12.153, A20.23)',
   'game.describe.prisonersSurrenders':
     '{unit} surrenders to {guard} in {hex}: a prisoner above its Guard (A20.5, A20.21)',
   'game.describe.prisonersSurrendersMopUp':
@@ -3187,7 +3202,7 @@ export const game = {
   /** A prisoner freed; `why` is one of the reasons below. */
   'game.describe.prisonersFreed': '{unit} in {hex}: {why}',
   'game.describe.prisonersFreedNoEnemy':
-    'no enemy unit left in its Location: no longer a prisoner (A20.5)',
+    'freed: no enemy unit left in its Location, no longer a prisoner (A20.5)',
   'game.describe.prisonersFreedAbandoned':
     'abandoned: still a prisoner while an enemy unit is there (A20.53)',
   'game.describe.prisonersFreedExcess': 'more than its Guard can hold: free (A20.5, A20.51)',
@@ -3545,6 +3560,10 @@ export const game = {
     '{gun} manhandled toward {hex}: DR {dr} vs M{m} — moved and stopped',
   'game.describe.gunManhandleNotMoved':
     '{gun} manhandled toward {hex}: DR {dr} vs M{m} — did not move',
+  /** A prisoner that exited with its Guard, counted again at the end (ASLRB A26.23). */
+  'game.describe.exitedPrisonerDouble': '{unit}, exited as a prisoner, counts again at the end ({vp} VP, A26.23)',
+  'game.describe.exitedPrisoner':
+    '{unit} leaves the map as a prisoner of {guard} ({vp} Exit VP to its captor, double at the end, A26.23)',
   'game.describe.exited': '{unit} exits the map',
   'game.describe.exitedVp': '{unit} exits the map ({vp} VP)',
   /** A US Marine squad's NTC to deploy (SK4 8.4); `dr` is the DR with its signed DRM, `halves` the half-squads' counter. */
@@ -3797,6 +3816,8 @@ export const game = {
   'game.describe.dummyWhyHindrance':
     'its AFV Hindrance would have changed an attack, and it could show no AFV (ASLRB D9.4)',
   /** A Dummy removal; `n` is the number of Dummy "?" removed, `why` one of the dummyWhy texts or the engine's reason. */
+  'game.describe.dummyWhyVolBreak':
+    'an enemy unit ADJACENT declared a Voluntary Break on its account, and it held no unit (ASLRB A10.41, A12.11)',
   'game.describe.dummyRemovedBeneath':
     '{hex}: {n} Dummy "?" beneath the "?" over real units removed: {why}',
   'game.describe.dummyRemovedBeneathThe':

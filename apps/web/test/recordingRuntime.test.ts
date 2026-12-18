@@ -14,7 +14,7 @@ vi.mock('@asl/content', async (original) => {
     return import(`data:text/javascript;base64,${source.toString('base64')}`);
   }) };
 });
-import { prepareRecording, restoreLocalRecording, runtimes } from '../src/match/recordingRuntime';
+import { digestRuntimeBytes, prepareRecording, restoreLocalRecording, runtimes } from '../src/match/recordingRuntime';
 
 const match = {
   status: 'active', seed: 'rollout-test',
@@ -44,4 +44,11 @@ it('historical replay does not depend on the live release registry', async () =>
   expect(await prepareRecording({ ...match, status: 'complete' }, [], false)).toBeUndefined();
   expect(() => restoreLocalRecording({ ...match, status: 'complete' }, [])).not.toThrow();
   expect(release.reads).not.toHaveBeenCalled();
+});
+
+it('rejects with a clear secure-context error when crypto.subtle is unavailable', async () => {
+  const bytes = new TextEncoder().encode('export const x = 1;').buffer;
+  await expect(digestRuntimeBytes(bytes, null)).rejects.toThrow(/HTTPS or localhost/);
+  const hex = await digestRuntimeBytes(bytes, crypto.subtle);
+  expect(hex).toMatch(/^[a-f0-9]{64}$/);
 });

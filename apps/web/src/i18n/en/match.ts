@@ -25,6 +25,9 @@ export const match = {
 
   /** `status` is the HTTP status of the failed download. */
   'match.recordingRuntime.loadFailed': "Could not load this game's rules ({status})",
+  /** Shown when Web Crypto (crypto.subtle) is unavailable in a non-secure context. */
+  'match.recordingRuntime.secureContextRequired':
+    'Cannot verify game rules without a secure connection. Serve Open ASL over HTTPS or localhost.',
   /** `id` is the rules file's SHA-256 digest. */
   'match.recordingRuntime.integrity': 'Runtime integrity check failed: {id}',
 

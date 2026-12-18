@@ -1747,6 +1747,11 @@ export const game = {
   'game.movementEntries.slips': 'The {smc} slips away (the ATTACKER picks the hex)',
   /** A leader who must fire with one of several SW; `sw` lists them, joined by " or ". */
   'game.movementEntries.with': '{leader} with {sw}',
+  /** The Climb entry of a moving stack beside a cliff (ASLRB B11.4). */
+  'game.movementEntries.climb': 'Climb…',
+  'game.movementEntries.climbHint':
+    'All MF: then click a ▲ or ▼ handle at a corner of the cliff hexside; fire at the stack is traced to that corner. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)',
+  'game.movementEntries.noClimb': 'No climb from here (ASLRB B11.4)',
   /** `required` lists the units and SW that must fire, joined by ", ". */
   'game.movementEntries.tpbf':
     'Mandatory TPBF (A8.312): {required} must attack the units that entered {hex} at once; no other First Fire until it is made',
@@ -2036,6 +2041,21 @@ export const game = {
   'game.describe.attackSnapShotAt': '{kind} (Snap Shot at {hexes})',
   /** Fire at the units Climbing at one corner of the target hex (ASLRB B11.42). */
   'game.describe.attackAtCliffCorner': '{kind} (at a corner of the cliff face)',
+  /** A Falling DR of a Climbing unit (ASLRB B11.41): `cliff` names the hexside as two hexes, `dice` the DR with its DRM, `how` what came of it. */
+  'game.describe.climb': '  {unit} Climbs the {cliff} cliff: Falling DR {dice} — {how} (ASLRB B11.41)',
+  'game.describe.climbCommando': '  {unit} Climbs the {cliff} cliff: Falling DR {dice} — {how} (Commando) (ASLRB B11.41)',
+  'game.describe.climbHowUp': 'up to level {level}',
+  'game.describe.climbHowDown': 'down to level {level}',
+  'game.describe.climbHowStays': 'no progress, still Climbing at level {level}',
+  'game.describe.climbHowFalls': 'it falls and is eliminated',
+  /** Units leave the cliff face (ASLRB B11.432). */
+  'game.describe.climbOverTop': '  {units} advances over the cliff top into {hex}: CX (ASLRB B11.432)',
+  'game.describe.climbStepsOff': '  {units} steps off the cliff face: CX (ASLRB B11.432)',
+  /** A shellhole hex entered at the one-MF rate (ASLRB B2.4). */
+  'game.describe.shellholesOneMf': {
+    one: '  {units} enters the shellhole hex {hex} at the one-MF rate: not in the shellholes this MPh, no TEM and open to FFMO until pinned (ASLRB B2.4)',
+    other: '  {units} enter the shellhole hex {hex} at the one-MF rate: not in the shellholes this MPh, no TEM and open to FFMO until pinned (ASLRB B2.4)',
+  },
   /** A MOL thrown at an AFV alone in its Location (ASLRB A22.612). */
   'game.describe.molThrowsAt': '{unit} throws it at {target}',
   'game.describe.molRollToKill': 'DR {dr}: the MOL To Kill DR',

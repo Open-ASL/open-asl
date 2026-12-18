@@ -66,6 +66,8 @@ export const board = {
   'board.boardView.badgeWa': 'WA',
   /** Clearing a Location. */
   'board.boardView.badgeTask': 'TASK',
+  /** A Climbing unit's badge: its Climb counter, `level` the level it is at (ASLRB B11.43). */
+  'board.boardView.badgeClimb': 'Climb {level}',
   'board.boardView.finder': 'The map is off screen: click to bring it back',
   'board.boardView.artMissing': 'Map art did not load.',
   'board.boardView.reload': 'Reload',

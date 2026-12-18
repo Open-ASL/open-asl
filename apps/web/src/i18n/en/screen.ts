@@ -672,6 +672,46 @@ export const screen = {
     'As if the bunker were a trench: one MF, no FFNAM, FFMO or Snap Shot (ASLRB B30.8, B27.54)',
   /** `mf` is the step's cost, or ? when unknown. */
   'screen.moveWheel.intoMf': 'Into {hex} ({mf} MF)',
+
+  /** Entering a shellhole hex in full ASL (ASLRB B2.3, B2.4): in the shellholes, or at the one-MF rate. */
+  'screen.shellholes.into': 'Into the shellholes ({mf} MF)',
+  'screen.shellholes.intoHint': '+1 Shellholes TEM against Defensive First Fire and no FFMO (ASLRB B2.3, B2.4)',
+  'screen.shellholes.intoHintRoad':
+    '+1 Shellholes TEM against Defensive First Fire and no FFMO; gives up the road bonus (ASLRB B2.3, B2.4)',
+  'screen.shellholes.alongRoad': 'Along the road ({mf} MF)',
+  'screen.shellholes.atOneMf': 'Enter at one MF ({mf} MF)',
+  'screen.shellholes.openHint':
+    'Not in the shellholes for the rest of this MPh: no TEM and -1 FFMO, until pinned (ASLRB B2.4)',
+  'screen.shellholes.openHintRoad':
+    'Not in the shellholes for the rest of this MPh: no TEM and -1 FFMO, until pinned; keeps the road bonus (ASLRB B2.4)',
+  'screen.shellholes.pushInto': 'Push into the shellholes ({mf} MF)',
+  'screen.shellholes.pushIntoHint':
+    'No FFMO; +1 on the Manhandling DR; no Shellholes TEM while Manhandling (ASLRB B2.3, B2.4)',
+  'screen.shellholes.pushAtOneMf': 'Push in at one MF ({mf} MF)',
+  'screen.shellholes.pushOpenHint':
+    'Not in the shellholes for the rest of this MPh: -1 FFMO until pinned; no +1 on the Manhandling DR (ASLRB B2.4)',
+
+  /** Climbing a cliff hexside in full ASL (ASLRB B11.4). `cliff` names the hexside as two hexes; `drm` lists the DRM of the Falling DR, each after ", ". */
+  'screen.climb.tag': 'Climb · all MF',
+  'screen.climb.cornerHintUp':
+    'Climb the {cliff} cliff at this corner (ascending): all MF; Final Falling DR 9 or less gains a level, 10 or 11 none, 12 eliminates the unit{drm}; CX and Hazardous Movement on the face; fire at it is traced to this corner (ASLRB B11.4, B11.41, B11.42)',
+  'screen.climb.cornerHintDown':
+    'Climb the {cliff} cliff at this corner (descending): all MF; Final Falling DR 9 or less gains a level, 10 or 11 none, 12 eliminates the unit{drm}; CX and Hazardous Movement on the face; fire at it is traced to this corner (ASLRB B11.4, B11.41, B11.42)',
+  'screen.climb.pickCorner':
+    'Click a ▲ or ▼ handle at a corner of the cliff hexside to Climb there; Esc to go back to moving (ASLRB B11.42)',
+  'screen.climb.entry': 'Climb…',
+  'screen.climb.entryHintOnFace':
+    'All MF, then right-click the stack to Climb up or down a level. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)',
+  'screen.climb.entryHintBeside':
+    'All MF, then click a ▲ or ▼ handle at a corner of the cliff hexside: fire at the stack is traced to that corner. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)',
+  'screen.climb.upLevel': 'Climb up a level (all MF)',
+  'screen.climb.downLevel': 'Climb down a level (all MF)',
+  'screen.climb.levelHint':
+    'Final Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated{drm} (ASLRB B11.41, B11.43)',
+  /** Leaving the cliff face (ASLRB B11.432, B11.434): `unit` is the unit that leaves. */
+  'screen.climb.overTop': 'Advance over the cliff top into {hex} ({unit})',
+  'screen.climb.stepOff': 'Step off the cliff face ({unit})',
+  'screen.climb.offHint': 'Off the Climb counter, CX (ASLRB B11.432, B11.434)',
   'screen.moveWheel.groundHint': 'Onto the ground of the hex, outside the pillbox',
   'screen.moveWheel.minimumMoveHint':
     'One hex as the whole MPh, at any cost; it counts the full cost as spent (ASLRB A4.134)',
@@ -1373,6 +1413,9 @@ export const screen = {
     "Fire at the units Climbing at this corner: the LOS is traced to the corner at each unit's level, and the fire reaches only the units on the cliff face there that are seen; no TEM of the hex (ASLRB B11.42)",
   /** A Climbing unit as the corner entry lists it: `level` is its Climb counter's level. */
   'screen.fireWheel.climberAtLevel': '{unit} (level {level})',
+  /** A left click on a hex with enemy units on its cliff face opens the wheel (ASLRB B11.42). */
+  'screen.fireWheel.climbersOpenWheel':
+    'Enemy units on the cliff face here: right-click the hex to fire at the hex or at a corner of the cliff',
   'screen.fireWheel.atPillbox': 'Fire at the pillbox',
   'screen.fireWheel.atPillboxUnknown': 'Fire at the pillbox (contents unknown)',
   /** `units` lists the enemy units seen there. */

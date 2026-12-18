@@ -187,9 +187,9 @@ export function climbEntry(env: QueryEnv): { label: string; disabled: string | n
   const across = statics(env).map.neighbors(from).filter((h) => cliffBetween(env, from, h));
   if (across.length === 0) return null;
   const plans = across.flatMap((h) => [0, 1, 2, 3, 4, 5].map((corner) => climbPlan(env, { across: h, corner })));
-  if (plans.some((p) => typeof p !== 'string')) return { label: 'Climb…', disabled: null, hint: 'All MF: then click a ▲ or ▼ handle at a corner of the cliff hexside; fire at the stack is traced to that corner. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)' };
+  if (plans.some((p) => typeof p !== 'string')) return { label: t('game.movementEntries.climb'), disabled: null, hint: t('game.movementEntries.climbHint') };
   const why = plans.find((p): p is string => typeof p === 'string' && !/one of the two corners/.test(p));
-  return { label: 'Climb…', disabled: why ?? 'No climb from here (ASLRB B11.4)', hint: '' };
+  return { label: t('game.movementEntries.climb'), disabled: why ?? t('game.movementEntries.noClimb'), hint: '' };
 }
 
 /**

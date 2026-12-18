@@ -3446,9 +3446,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         corner,
         glyph: dir === 'up' ? '▲' : '▼',
         tone: 'turret',
-        tag: 'Climb · all MF',
+        tag: t('screen.climb.tag'),
         clear: true,
-        hint: `Climb the ${short(lower)}–${short(upper)} cliff at this corner (${dir === 'up' ? 'ascending' : 'descending'}): all MF; Final Falling DR 9 or less gains a level, 10 or 11 none, 12 eliminates the unit${fallingDrm(env, lower).notes.map((n) => `, ${n}`).join('')}; CX and Hazardous Movement on the face; fire at it is traced to this corner (ASLRB B11.4, B11.41, B11.42)`,
+        hint: t(dir === 'up' ? 'screen.climb.cornerHintUp' : 'screen.climb.cornerHintDown', { cliff: `${short(lower)}–${short(upper)}`, drm: fallingDrm(env, lower).notes.map((n) => `, ${n}`).join('') }),
         onClick: () => {
           setMode('normal');
           run({ type: 'move.climb', across, corner, dir }, true);
@@ -4570,7 +4570,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         return;
       }
       if (mode === 'climb') {
-        setError('Click a ▲ or ▼ handle at a corner of the cliff hexside to Climb there; Esc to go back to moving (ASLRB B11.42)');
+        setError(t('screen.climb.pickCorner'));
         return;
       }
       if (mode === 'dash') {
@@ -4926,7 +4926,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setPeek(null);
           setSelectedHex(hex);
           if (e.screen) setWheel({ hex, at: e.screen });
-          else setError('Enemy units on the cliff face here: right-click the hex to fire at the hex or at a corner of the cliff');
+          else setError(t('screen.fireWheel.climbersOpenWheel'));
           return;
         }
         if (declared) fireAt(at, ftAfvs[0]);
@@ -5123,13 +5123,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (whyIn && whyOpen) return false;
     const cost = (a: { woods?: boolean; declared?: number }) => env.query('move.stepCost', { ms, to: hex, ...(a.woods ? { woods: true } : {}), ...(a.declared !== undefined ? { declared: a.declared } : {}) }, 0);
     const items: WheelItem[] = [
-      action(`Into the shellholes (${cost(inHoles)} MF)`, () => run(inHoles, true), {
+      action(t('screen.shellholes.into', { mf: cost(inHoles) }), () => run(inHoles, true), {
         icon: '⌂',
-        ...(whyIn ? { disabled: true, hint: whyIn } : { hint: `+1 Shellholes TEM against Defensive First Fire and no FFMO${road ? '; gives up the road bonus' : ''} (ASLRB B2.3, B2.4)` }),
+        ...(whyIn ? { disabled: true, hint: whyIn } : { hint: t(road ? 'screen.shellholes.intoHintRoad' : 'screen.shellholes.intoHint') }),
       }),
-      action(road ? `Along the road (${cost(open)} MF)` : `Enter at one MF (${cost(open)} MF)`, () => run(open, true), {
+      action(t(road ? 'screen.shellholes.alongRoad' : 'screen.shellholes.atOneMf', { mf: cost(open) }), () => run(open, true), {
         icon: road ? '═' : '➜',
-        ...(whyOpen ? { disabled: true, hint: whyOpen } : { hint: `Not in the shellholes for the rest of this MPh: no TEM and -1 FFMO, until pinned${road ? '; keeps the road bonus' : ''} (ASLRB B2.4)` }),
+        ...(whyOpen ? { disabled: true, hint: whyOpen } : { hint: t(road ? 'screen.shellholes.openHintRoad' : 'screen.shellholes.openHint') }),
       }),
     ];
     setPeek(null);
@@ -5147,13 +5147,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (whyIn && whyOpen) return false;
     const cost = (declared?: number) => Math.max(...ms.units.map((u) => env.query('move.cost', { unit: u, from: ms.hex!, to: hex, viaRoad: false, ...(declared !== undefined ? { declared } : {}) }, 1))) * 2;
     const items: WheelItem[] = [
-      action(`Push into the shellholes (${cost()} MF)`, () => run(inHoles, true), {
+      action(t('screen.shellholes.pushInto', { mf: cost() }), () => run(inHoles, true), {
         icon: '⌂',
-        ...(whyIn ? { disabled: true, hint: whyIn } : { hint: 'No FFMO; +1 on the Manhandling DR; no Shellholes TEM while Manhandling (ASLRB B2.3, B2.4)' }),
+        ...(whyIn ? { disabled: true, hint: whyIn } : { hint: t('screen.shellholes.pushIntoHint') }),
       }),
-      action(`Push in at one MF (${cost(1)} MF)`, () => run(open, true), {
+      action(t('screen.shellholes.pushAtOneMf', { mf: cost(1) }), () => run(open, true), {
         icon: '➜',
-        ...(whyOpen ? { disabled: true, hint: whyOpen } : { hint: 'Not in the shellholes for the rest of this MPh: -1 FFMO until pinned; no +1 on the Manhandling DR (ASLRB B2.4)' }),
+        ...(whyOpen ? { disabled: true, hint: whyOpen } : { hint: t('screen.shellholes.pushOpenHint') }),
       }),
     ];
     setPeek(null);
@@ -6127,8 +6127,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 ? (() => {
                     const onFace = units.some((u) => isClimbing(state.pieces[u]));
                     const why = haltedMove ?? moveErr ?? plain(climbersIllegal(env, units));
-                    const next = onFace ? 'then right-click the stack to Climb up or down a level' : 'then click a ▲ or ▼ handle at a corner of the cliff hexside: fire at the stack is traced to that corner';
-                    return [action('Climb…', () => { start(false, false); if (!onFace) setMode('climb'); }, { disabled: !!why, hint: why ?? ewdHint(`All MF, ${next}. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)`) })];
+                                        return [action(t('screen.climb.entry'), () => { start(false, false); if (!onFace) setMode('climb'); }, { disabled: !!why, hint: why ?? ewdHint(t(onFace ? 'screen.climb.entryHintOnFace' : 'screen.climb.entryHintBeside')) })];
                   })()
                 : []),
             ], { icon: '⚑' }),
@@ -7249,7 +7248,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       for (const a of legal) {
         if (a.type !== 'move.climb' || !ms || ms.hex !== hex || !ms.units.some((u) => isClimbing(state.pieces[u]))) continue;
         const dir = a['dir'] as 'up' | 'down';
-        items.push(action(dir === 'up' ? 'Climb up a level (all MF)' : 'Climb down a level (all MF)', () => run({ type: 'move.climb', across: a['across'], corner: a['corner'], dir }, true), { icon: dir === 'up' ? '▲' : '▼', hint: `Final Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated${fallingDrm(env, hex).notes.map((n) => `, ${n}`).join('')} (ASLRB B11.41, B11.43)` }));
+        items.push(action(t(dir === 'up' ? 'screen.climb.upLevel' : 'screen.climb.downLevel'), () => run({ type: 'move.climb', across: a['across'], corner: a['corner'], dir }, true), { icon: dir === 'up' ? '▲' : '▼', hint: t('screen.climb.levelHint', { drm: fallingDrm(env, hex).notes.map((n) => `, ${n}`).join('') }) }));
       }
       for (const p of unitsHere.filter((x) => x.side === owner && isClimbing(x))) {
         if (phase !== 'APh') continue;
@@ -7257,10 +7256,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const face = climbFace(p);
         const top = !!face && climbLevel(p) === (statics.map.hex(face.upper)?.elevation ?? 0);
         items.push(
-          action(`${top ? `Advance over the cliff top into ${hexLabel(face!.upper)}` : 'Step off the cliff face'} (${pieceLabel(env, p).replace(/^\S+ /, '')})`, () => run({ type: 'climb.off', units: [p.id] }), {
+          action(top ? t('screen.climb.overTop', { hex: hexLabel(face!.upper), unit: pieceLabel(env, p).replace(/^\S+ /, '') }) : t('screen.climb.stepOff', { unit: pieceLabel(env, p).replace(/^\S+ /, '') }), () => run({ type: 'climb.off', units: [p.id] }), {
             icon: '➜',
             disabled: !!why,
-            hint: why ?? 'Off the Climb counter, CX (ASLRB B11.432, B11.434)',
+            hint: why ?? t('screen.climb.offHint'),
           }),
         );
       }

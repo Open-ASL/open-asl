@@ -2904,15 +2904,23 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         out.push({ seq: e.seq, kind: 'info', text: `  ${t('game.describe.moveMinimum', { units: (p['units'] as string[]).map(name).join(', '), count: (p['units'] as string[]).length, hex: hexLabel(String(p['to'])), cost: String(p['cost']) })}` });
         break;
       case 'asl.climb': {
-        const how = p['outcome'] === 'climbs' ? `${p['dir'] === 'up' ? 'up' : 'down'} to level ${p['to']}` : p['outcome'] === 'stays' ? `no progress, still Climbing at level ${p['from']}` : 'it falls and is eliminated';
-        out.push({ seq: e.seq, kind: 'check', text: `  ${name(p['unit'] as string)} Climbs the ${hexLabel(String(p['lower']))}–${hexLabel(String(p['upper']))} cliff: Falling DR ${drText(p['dr'] as number[])}${p['drm'] ? ` ${(p['notes'] as string[]).join(' ')} = ${p['final']}` : ''} — ${how}${p['commando'] ? ' (Commando)' : ''} (ASLRB B11.41)` });
+        const how =
+          p['outcome'] === 'climbs'
+            ? t(p['dir'] === 'up' ? 'game.describe.climbHowUp' : 'game.describe.climbHowDown', { level: p['to'] as number })
+            : p['outcome'] === 'stays'
+              ? t('game.describe.climbHowStays', { level: p['from'] as number })
+              : t('game.describe.climbHowFalls');
+        const dice = `${drText(p['dr'] as number[])}${p['drm'] ? ` ${(p['notes'] as string[]).join(' ')} = ${p['final']}` : ''}`;
+        out.push({ seq: e.seq, kind: 'check', text: t(p['commando'] ? 'game.describe.climbCommando' : 'game.describe.climb', { unit: name(p['unit'] as string), cliff: `${hexLabel(String(p['lower']))}–${hexLabel(String(p['upper']))}`, dice, how }) });
         break;
       }
-      case 'asl.climb.off':
-        out.push({ seq: e.seq, kind: 'info', text: `  ${(p['units'] as string[]).map(name).join(', ')} ${p['to'] === p['upper'] ? `advances over the cliff top into ${hexLabel(String(p['to']))}` : 'steps off the cliff face'}: CX (ASLRB B11.432)` });
+      case 'asl.climb.off': {
+        const units = (p['units'] as string[]).map(name).join(', ');
+        out.push({ seq: e.seq, kind: 'info', text: p['to'] === p['upper'] ? t('game.describe.climbOverTop', { units, hex: hexLabel(String(p['to'])) }) : t('game.describe.climbStepsOff', { units }) });
         break;
+      }
       case 'asl.shellholes.open':
-        out.push({ seq: e.seq, kind: 'info', text: `  ${(p['units'] as string[]).map(name).join(', ')} ${(p['units'] as string[]).length > 1 ? 'enter' : 'enters'} the shellhole hex ${hexLabel(String(p['hex']))} at the one-MF rate: not in the shellholes this MPh, no TEM and open to FFMO until pinned (ASLRB B2.4)` });
+        out.push({ seq: e.seq, kind: 'info', text: t('game.describe.shellholesOneMf', { count: (p['units'] as string[]).length, units: (p['units'] as string[]).map(name).join(', '), hex: hexLabel(String(p['hex'])) }) });
         break;
       case 'asl.move.doubleTime':
         out.push({ seq: e.seq, kind: 'info', text: `  » ${t('game.describe.moveDoubleTime', { units: (p['units'] as string[]).map(name).join(', ') })}` });

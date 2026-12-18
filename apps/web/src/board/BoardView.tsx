@@ -3960,7 +3960,7 @@ export function BoardView({
           const climb = label.startsWith('Climb ') ? Number(label.slice(6)) : null;
           const w = climb === null ? 24 : 42;
           const bg = new Graphics().roundRect(size - 2 - w, 2 + k * 14, w, 12, 3).fill({ color: climb !== null ? climbColour(climb) : label === 'CAPT' ? 0xc0392b : label === 'ROAD' ? 0x8a6a2c : label === 'BYP' ? 0xc77d0a : label === 'SNAP' ? 0x2f7fd6 : label === 'SMK' ? 0x5b6670 : label === 'AM' ? 0x1f8a5b : label === 'WA' ? 0x6b5b3e : label === 'TASK' ? 0x7a4bb0 : 0x2a2a2a, alpha: climb !== null ? 1 : 0.9 });
-          const tx = new Text({ text: climb !== null ? label : badgeText(label), style: { fontSize: 9, fill: climb !== null ? 0x111111 : 0xffffff, fontWeight: 'bold' } });
+          const tx = new Text({ text: climb !== null ? t('board.boardView.badgeClimb', { level: climb }) : badgeText(label), style: { fontSize: 9, fill: climb !== null ? 0x111111 : 0xffffff, fontWeight: 'bold' } });
           tx.position.set(size - w, 2 + k * 14);
           box.addChild(bg, tx);
         });

@@ -59,6 +59,7 @@ export const PRODUCTS: ProductDef[] = [
   // Third-party: free scenarios by other designers.
   { id: 'lma', name: 'Laurent Martin Starter Kit scenarios', short: 'Laurent Martin', series: 'third-party', publisher: 'Laurent Martin' },
   { id: 'jay-examples', name: "Jay Richardson's ASLSK Tutorial Examples", short: 'Jay Richardson', series: 'third-party', publisher: 'Jay Richardson' },
+  { id: 'ootp', name: 'Out of the Paddock scenarios', short: 'Paddock Pack', series: 'third-party', publisher: 'horsefield'},
   // House: Open ASL's own demo scenarios, listed in the atlas under their own product.
   { id: 'demo', name: 'Open ASL', short: 'Open ASL', series: 'other', publisher: 'Open ASL' },
 ];

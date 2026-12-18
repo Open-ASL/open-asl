@@ -41,6 +41,8 @@ const SK_RULESETS: Record<string, [string, string]> = {
   'jay-example-4': ['asl-sk1', 'af7a1c416c2b4230f894542767c32bac022cd6408676e917241e25572662d181'],
   'jay-example-5': ['asl-sk1', 'af7a1c416c2b4230f894542767c32bac022cd6408676e917241e25572662d181'],
   'jay-example-6': ['asl-sk1', 'af7a1c416c2b4230f894542767c32bac022cd6408676e917241e25572662d181'],
+  'ootp1': ['asl-sk3', '1e5a2fd0191cbd4b55b4dfc98b49059ad7a73cf78a2b7c34ab9672073431ae8d'],
+  'ootp2': ['asl-sk1', 'cb2a29547f9d5f9697efe20179d739f97bf7d19dc6caff326c5240deca2a0f74'],
 };
 
 describe('rulesets', () => {

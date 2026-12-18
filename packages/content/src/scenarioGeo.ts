@@ -132,6 +132,10 @@ const ETO_PLACES: PlaceGeo[] = [
   { match: 'Training ground, Solomon Islands', region: 'Pacific', area: 'Solomon Islands', latitude: -9.43, longitude: 160.05, theater: 'pto' },
   /** The Pacific vehicles demo (board o, no real battle): pinned on Saipan. */
   { match: 'Training ground, Mariana Islands', region: 'Pacific', area: 'Marianas', latitude: 15.18, longitude: 145.75, theater: 'pto' },
+  /** OOTP2 */
+  { match: 'Krewinkel', region: 'Western Europe', area: 'Ardennes', latitude: 50.33, longitude: 6.38, theater: 'eto'},
+  /** OOTP1 */
+  { match: 'Rocherather Baracken', region: 'Western Europe', area: 'Ardennes', latitude: 50.45, longitude: 6.34, theater: 'eto'},
 ];
 
 /**

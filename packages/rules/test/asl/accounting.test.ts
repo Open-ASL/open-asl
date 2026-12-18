@@ -84,7 +84,7 @@ describe('ASLRB A19.132: underlined-morale MMC with ELR <= 4', () => {
       { scenario: mixedOb },
     );
     const env = engine.env(state);
-    expect(env.query('unit.elrExempt', { unit: 'ss' }, true)).toBe(true);
+    expect(env.query('unit.elrExempt', { unit: 'ss' }, false)).toBe(true);
     expect(currentElr(env, state.pieces['ss']!)).toBe(5);
     expect(env.query('unit.elrExempt', { unit: 'reg' }, false)).toBe(false);
     expect(currentElr(env, state.pieces['reg']!)).toBe(3);
@@ -149,11 +149,15 @@ describe('ASLRB A19.132: underlined-morale MMC with ELR <= 4', () => {
     const { engine, state } = game(
       [
         { id: 'ss', def: 'ge.658.s', side: 'ge', hex: 'uJ4', tags: { berserk: true } },
+        { id: 'ordinary', def: 'ge.658.s', side: 'ge', hex: 'uJ5' },
         { id: 'r', def: 'ru.447', side: 'ru', hex: 'uJ8' },
       ],
       { scenario },
     );
-    expect(engine.env(state).query('unit.elrExempt', { unit: 'ss' }, true)).toBe(true);
+    const env = engine.env(state);
+    // With the same printed exemption, only Berserk preserves it under this SSR.
+    expect(env.query('unit.elrExempt', { unit: 'ordinary' }, true)).toBe(false);
+    expect(env.query('unit.elrExempt', { unit: 'ss' }, true)).toBe(true);
   });
 });
 

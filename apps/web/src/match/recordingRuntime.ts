@@ -1,17 +1,28 @@
 import { recordingLoader, reconstructRecording, storedRecording, type RecordingRuntime } from '@asl/content';
-import type { Action, LoggedEvent } from '@asl/engine';
+import { sha256Hex, type Action, type LoggedEvent } from '@asl/engine';
 import type { MatchDoc } from '@asl/platform';
 import { activeRuntimeId } from '../firebase';
 import { loadGameUpdate } from '../diagnostics/gameRecovery';
 import manifest from '../../../../runtime-archive/manifest.json';
 import { t } from '../i18n';
 
+/**
+ * Compute the lowercase SHA-256 hex digest of a fetched runtime module.
+ * WebCrypto `crypto.subtle` is unavailable in non-secure contexts (such as LAN HTTP), so fall back to pure-JS SHA-256.
+ */
+export async function sha256Bytes(bytes: ArrayBuffer, subtle: SubtleCrypto | undefined = globalThis.crypto?.subtle): Promise<string> {
+  if (subtle) {
+    return Array.from(new Uint8Array(await subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return sha256Hex(new TextDecoder().decode(bytes));
+}
+
 export const runtimeManifest = manifest;
 export const runtimes = recordingLoader(manifest, async (id) => {
   const response = await fetch(`/runtimes/${id}.mjs`, { cache: 'force-cache' });
   if (!response.ok) throw new Error(t('match.recordingRuntime.loadFailed', { status: response.status }));
   const bytes = await response.arrayBuffer();
-  const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const digest = await sha256Bytes(bytes);
   if (digest !== id) throw new Error(t('match.recordingRuntime.integrity', { id }));
   const url = URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
   try { return await import(/* @vite-ignore */ url) as Omit<RecordingRuntime, 'id'>; }

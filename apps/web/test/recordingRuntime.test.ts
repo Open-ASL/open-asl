@@ -14,7 +14,7 @@ vi.mock('@asl/content', async (original) => {
     return import(`data:text/javascript;base64,${source.toString('base64')}`);
   }) };
 });
-import { prepareRecording, restoreLocalRecording, runtimes } from '../src/match/recordingRuntime';
+import { prepareRecording, restoreLocalRecording, runtimes, sha256Bytes } from '../src/match/recordingRuntime';
 
 const match = {
   status: 'active', seed: 'rollout-test',
@@ -44,4 +44,13 @@ it('historical replay does not depend on the live release registry', async () =>
   expect(await prepareRecording({ ...match, status: 'complete' }, [], false)).toBeUndefined();
   expect(() => restoreLocalRecording({ ...match, status: 'complete' }, [])).not.toThrow();
   expect(release.reads).not.toHaveBeenCalled();
+});
+
+it('falls back to pure-JS SHA-256 matching WebCrypto when crypto.subtle is unavailable', async () => {
+  const sample = 'export const runtime = { id: "test", note: "café — ½ FP" };\n';
+  const bytes = new TextEncoder().encode(sample).buffer;
+  const viaWebCrypto = await sha256Bytes(bytes, globalThis.crypto.subtle);
+  const viaFallback = await sha256Bytes(bytes, undefined);
+  expect(viaFallback).toBe(viaWebCrypto);
+  expect(viaFallback).toMatch(/^[a-f0-9]{64}$/);
 });

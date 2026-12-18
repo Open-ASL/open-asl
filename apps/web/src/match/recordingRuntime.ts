@@ -6,12 +6,20 @@ import { loadGameUpdate } from '../diagnostics/gameRecovery';
 import manifest from '../../../../runtime-archive/manifest.json';
 import { t } from '../i18n';
 
+export async function digestRuntimeBytes(
+  bytes: ArrayBuffer,
+  subtle: SubtleCrypto | null | undefined = globalThis.crypto?.subtle,
+): Promise<string> {
+  if (!subtle) throw new Error(t('match.recordingRuntime.secureContextRequired'));
+  return Array.from(new Uint8Array(await subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export const runtimeManifest = manifest;
 export const runtimes = recordingLoader(manifest, async (id) => {
   const response = await fetch(`/runtimes/${id}.mjs`, { cache: 'force-cache' });
   if (!response.ok) throw new Error(t('match.recordingRuntime.loadFailed', { status: response.status }));
   const bytes = await response.arrayBuffer();
-  const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const digest = await digestRuntimeBytes(bytes);
   if (digest !== id) throw new Error(t('match.recordingRuntime.integrity', { id }));
   const url = URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
   try { return await import(/* @vite-ignore */ url) as Omit<RecordingRuntime, 'id'>; }

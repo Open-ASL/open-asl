@@ -67,7 +67,19 @@ describe('rulesets', () => {
   it('lists the test beds only under the Full ASL ruleset', () => {
     expect(scenariosOfRuleset('full-asl').map((s) => s.id)).toEqual(['asl-testbed', 'asl-testbed-fire', 'asl-testbed-mines', 'asl-testbed-pillbox', 'asl-testbed-vehicles', 'asl-testbed-deploy', 'asl-testbed-movement', 'asl-testbed-stacking', 'asl-testbed-british', 'asl-testbed-morale', 'asl-testbed-cc', 'asl-testbed-prisoners', 'asl-testbed-hob', 'asl-testbed-integrity', 'asl-testbed-concealment', 'asl-testbed-search', 'asl-testbed-concealment-vehicles', 'asl-testbed-flame', 'asl-testbed-demolition', 'asl-testbed-smoke', 'asl-testbed-russians', 'asl-testbed-commonwealth', 'asl-testbed-late-war', 'asl-testbed-victory']);
     expect(scenariosOfRuleset('starter-kit').map((s) => s.id)).not.toContain('asl-testbed');
-    // It has the full counter set, like an SK3 game.
+    // It has the full counter set, including SK4 counters and Full ASL additions.
     expect(staticsFor(ASL_TESTBED_SCENARIO).counters['ru.447']).toBeDefined();
+    expect(staticsFor(ASL_TESTBED_SCENARIO).counters['ja.447']).toBeDefined();
+  });
+
+  it('loads fullAslCounters (with SK4 base) even when a full-asl scenario also triggers needsSk4', () => {
+    const ptoFullAsl = {
+      ...ASL_TESTBED_SCENARIO,
+      ssr: [...ASL_TESTBED_SCENARIO.ssr, { module: 'pto-terrain', text: 'PTO Terrain is in effect.' }],
+    };
+    const counters = staticsFor(ptoFullAsl).counters;
+    // Keeps SK4 counters (Japanese) AND Full ASL extra counters (e.g. German 8-3-8 Assault Engineers / '?' concealment).
+    expect(counters['ja.447']).toBeDefined();
+    expect(counters['ge.838']).toBeDefined();
   });
 });

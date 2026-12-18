@@ -81,6 +81,8 @@ import { aslSniperResolveModule } from './sniperResolve';
 import { aslSniperCheckModule } from './sniperCheck';
 import { aslDrNeededModule } from './drNeeded';
 import { aslVictoryModule } from './victory';
+import { aslNationalitiesModule } from './nationalities';
+import { aslNationalityExtrasModule } from './nationalityExtras';
 import { aslEscortModule } from './escort';
 import { aslControlArmedModule } from './controlArmed';
 import { aslSmcGunsModule } from './smcGuns';
@@ -177,6 +179,46 @@ export * from './sniperTiming';
 export * from './drNeeded';
 export * from './integrity';
 export * from './victory';
+export {
+  NAT_SSR,
+  NAT_TAG,
+  aslNationalitiesModule,
+  battleHardeningOverride,
+  earlyWarDoctrineActive,
+  isAirborne,
+  isAlliedMinor,
+  isCombatEngineer,
+  isItalian,
+  isLateWarSs,
+  isNonEliteItalian,
+  isPre1941WithoutSmg,
+  isSs,
+  nationalityYear,
+  type ForkNationalitySsrParams,
+} from './nationalities';
+export {
+  NATIONALITY_EXTRAS_EXT,
+  NAT_EXTRA_SSR,
+  NAT_EXTRA_TAG,
+  aslNationalityExtrasModule,
+  finnishCapabilities,
+  isAxisMinor,
+  isEritrean,
+  isFinnish,
+  isFreeFrench,
+  isFrench,
+  isPartisan,
+  italianCapabilities,
+  minorNationalityCapabilities,
+  nationalityIsStealthy,
+  nationalitySelfRallyDrm,
+  partisanCapabilities,
+  type FinnishCapabilities,
+  type ItalianCapabilities,
+  type MinorNationalityCapabilities,
+  type NationalityExtrasSsrParams,
+  type PartisanCapabilities,
+} from './nationalityExtras';
 export * from './escort';
 export * from './controlArmed';
 export * from './smcGuns';
@@ -232,4 +274,4 @@ import { concealmentModule } from '../sk4/concealment';
  */
 export const aslConcealmentModules: RuleModule[] = [concealmentModule, czWindowModule, aslConcealmentModule, aslSearchModule, aslMopUpModule, aslHipFullModule, aslCz58Module];
 
-export const aslCoreModules: RuleModule[] = [aslFreshIdModule, aslLocationsModule, aslLevelsModule, aslLosModule, aslRandomSelectionModule, aslFieldPromotionModule, aslLeaderCreationModule, aslSwRepairModule, aslTerrainModule, aslBypassModule, aslSnapShotModule, aslTpbfModule, aslFortifiedModule, aslWindModule, aslLaborModule, aslFireModule, aslSmokeDriftModule, aslSmokeGrenadesModule, aslWpModule, aslRubbleModule, aslFortificationsModule, aslEntrenchmentsModule, aslWireModule, aslWallAdvantageModule, aslRoadblocksModule, aslClearanceModule, aslVoluntaryRoutModule, aslCzDetectModule, aslMinesModule, aslPillboxesModule, aslHullDownModule, aslHullDownChoiceModule, aslManhandleModule, setupDeployModule, aslDeployModule, aslMinimumMoveModule, aslDoubleTimeModule, aslAfphLimitsModule, aslDashModule, aslInfantryOvrModule, aslOverstackingModule, aslAdvanceDifficultModule, aslOpportunityFireModule, aslFollowUpModule, aslSprayingFireModule, aslMgDirectionModule, aslMgVehiclesModule, aslSwSelfDestructionModule, aslDismantledModule, aslFieldOfFireModule, aslFireLanesModule, aslCoweringModule, aslFpfModule, aslEncirclementModule, aslLeaderLossModule, aslDesperationMoraleModule, aslDisruptionModule, aslPrisonersModule, aslSurrenderModule, aslVolBreakModule, aslRoutModule, aslFanaticModule, aslAmmoShortageModule, aslStealthModule, aslCloseCombatModule, aslWithdrawalModule, aslStreetFightingModule, aslCaptureModule, aslGuardsModule, aslEscapeModule, aslHeatOfBattleModule, aslHeroesModule, aslBerserkModule, aslCommissarModule, aslChargeModule, aslWoundsModule, aslSniperModule, aslSniperTargetModule, aslSniperResolveModule, aslSniperCheckModule, aslDrNeededModule, aslControlViewModule, aslInspectionModule, aslFlamethrowerModule, aslMolotovAfvModule, aslMolotovModule, aslDcPositionModule, aslDcThrownModule, aslDcSetModule, aslDcDetonateModule, aslHumanWaveModule, aslNationalityModule, aslVictoryModule, aslEscortModule, aslControlArmedModule, aslSmcGunsModule];
+export const aslCoreModules: RuleModule[] = [aslFreshIdModule, aslLocationsModule, aslLevelsModule, aslLosModule, aslRandomSelectionModule, aslFieldPromotionModule, aslLeaderCreationModule, aslSwRepairModule, aslTerrainModule, aslBypassModule, aslSnapShotModule, aslTpbfModule, aslFortifiedModule, aslWindModule, aslLaborModule, aslFireModule, aslSmokeDriftModule, aslSmokeGrenadesModule, aslWpModule, aslRubbleModule, aslFortificationsModule, aslEntrenchmentsModule, aslWireModule, aslWallAdvantageModule, aslRoadblocksModule, aslClearanceModule, aslVoluntaryRoutModule, aslCzDetectModule, aslMinesModule, aslPillboxesModule, aslHullDownModule, aslHullDownChoiceModule, aslManhandleModule, setupDeployModule, aslDeployModule, aslMinimumMoveModule, aslDoubleTimeModule, aslAfphLimitsModule, aslDashModule, aslInfantryOvrModule, aslOverstackingModule, aslAdvanceDifficultModule, aslOpportunityFireModule, aslFollowUpModule, aslSprayingFireModule, aslMgDirectionModule, aslMgVehiclesModule, aslSwSelfDestructionModule, aslDismantledModule, aslFieldOfFireModule, aslFireLanesModule, aslCoweringModule, aslFpfModule, aslEncirclementModule, aslLeaderLossModule, aslDesperationMoraleModule, aslDisruptionModule, aslPrisonersModule, aslSurrenderModule, aslVolBreakModule, aslRoutModule, aslFanaticModule, aslAmmoShortageModule, aslStealthModule, aslCloseCombatModule, aslWithdrawalModule, aslStreetFightingModule, aslCaptureModule, aslGuardsModule, aslEscapeModule, aslHeatOfBattleModule, aslHeroesModule, aslBerserkModule, aslCommissarModule, aslChargeModule, aslWoundsModule, aslSniperModule, aslSniperTargetModule, aslSniperResolveModule, aslSniperCheckModule, aslDrNeededModule, aslControlViewModule, aslInspectionModule, aslFlamethrowerModule, aslMolotovAfvModule, aslMolotovModule, aslDcPositionModule, aslDcThrownModule, aslDcSetModule, aslDcDetonateModule, aslHumanWaveModule, aslNationalityModule, aslNationalitiesModule, aslNationalityExtrasModule, aslVictoryModule, aslEscortModule, aslControlArmedModule, aslSmcGunsModule];

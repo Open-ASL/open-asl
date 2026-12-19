@@ -1423,7 +1423,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** Whether a placed Gun may set up hidden where it stands: null if so, a reason to grey the entry, undefined for none. */
   const hipWhy = (gunId: PieceId) => gunHipRefusal(env, gunId, swHexes[gunId], swAssign, statics.scenario.ruleset === 'full-asl');
   const hipAllowed = (gunId: PieceId) => hipWhy(gunId) === null;
-  const pendingHip = new Set([...setupHip(env, gunTodo.map((g) => g.id), swHexes, openGuns)].filter(hipAllowed));
+  const pendingHip = new Set([...setupHip(env, gunTodo.map((g) => g.id), swHexes, openGuns, swAssign)].filter(hipAllowed));
   // The other player's setup as they lay it out (online): shown as it changes, translucent until confirmed.
   const theirPlacing = waitingOn && (decision?.kind === 'setup' || decision?.kind === 'offboardSetup') ? decision : null;
   const theirTodo = useMemo(() => (theirPlacing ? piecesToPlace(env, theirPlacing) : []), [theirPlacing, env]);

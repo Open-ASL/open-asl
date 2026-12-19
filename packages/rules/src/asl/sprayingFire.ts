@@ -141,6 +141,9 @@ export function sprayIllegal(env: QueryEnv, decl: FireDeclaration, mode: FireMod
   // Location this phase (a ROF shot apart, A9.2).
   if (!moving && mode !== 'subsequentFirst' && mode !== 'fpf' && decl.units.length === 0 && !isRofShot(env, decl)) {
     for (const id of decl.sw) {
+      const p = pieceOf(env, id);
+      // Guns using IFE and vehicular MGs/IFE cannot form a FG with Infantry in their Location (C2.29, D3.5).
+      if (gun(env, p) || vehicleIfe(env, p) || vehicleMgOf(env, id)) continue;
       const at = locOf(env.state, holderOf(env, id))!;
       for (const loc of [decl.target, spray]) {
         const earlier = firedAt(env, at, loc, false).filter((x) => !pieces.includes(x) && !!mmc(env, pieceOf(env, x)));

@@ -11,6 +11,7 @@ import {
   shownFireMarker,
   firedMarker,
   finalFireMarker,
+  gun,
   hasDm,
   inMelee,
   inherentOf,
@@ -659,6 +660,11 @@ export const firedAt = (env: QueryEnv, loc: LocId, target: LocId, moving: boolea
 const vehicleArmament = (env: QueryEnv, id: PieceId): boolean => {
   const p = env.state.pieces[id];
   return !!p && ((p.loc.kind === 'hex' && !!vehicleIfe(env, p)) || !!sw(env, p)?.fixed);
+};
+/** A non-vehicular Gun firing IFE (SK4 6.8, ASLRB C2.29): cannot form a multi-unit FG, so Mandatory FG does not bind it. */
+const gunIfePiece = (env: QueryEnv, id: PieceId): boolean => {
+  const p = env.state.pieces[id];
+  return !!p && !!gun(env, p);
 };
 const firerLoc = (env: QueryEnv, id: PieceId): LocId => locOf(env.state, pieceOf(env, id))!;
 /**
@@ -1878,11 +1884,12 @@ function basicIllegal(env: QueryEnv, decl: FireDeclaration, mode: FireMode, side
   const exp = moving ? expenditureKey(env) : undefined;
   for (const hex of locs) {
     // A vehicle's IFE and MGs never join the other units in their hex, so their attacks bind only each other (sk3.vehicleMg),
-    // whichever fired first (SK4 7.8: they form Fire Groups only with each other).
-    if ([...decl.units, ...decl.sw].filter((id) => firerLoc(env, id) === hex).every((id) => vehicleArmament(env, id))) continue;
+    // whichever fired first (SK4 7.8: they form Fire Groups only with each other). A non-vehicular Gun firing IFE likewise
+    // cannot form a FG with other units (SK4 6.8, ASLRB C2.29), so Mandatory FG (A7.55) does not bind it to the hex's units.
+    if ([...decl.units, ...decl.sw].filter((id) => firerLoc(env, id) === hex).every((id) => vehicleArmament(env, id) || gunIfePiece(env, id))) continue;
     // "A SMC may attack alone with a MOL without combining into a FG" (ASLRB A22.611): his Location binds no Fire Group.
     if (decl.mol !== undefined && smcMolAlone(env, decl, hex)) continue;
-    const used =log.pairs[pairKey(hex, fgTarget(decl), exp)]?.filter((id) => !(env.state.pieces[id] && isFt(env, id)) && !vehicleArmament(env, id));
+    const used = log.pairs[pairKey(hex, fgTarget(decl), exp)]?.filter((id) => !(env.state.pieces[id] && isFt(env, id)) && !vehicleArmament(env, id) && !gunIfePiece(env, id));
     if (used?.length === 0) continue;
     if (used && exp && !hasFt) {
       // Defensive First Fire, Subsequent First Fire and FPF alike: MF spent at once (two to enter a building) are one
@@ -1893,7 +1900,7 @@ function basicIllegal(env: QueryEnv, decl: FireDeclaration, mode: FireMode, side
       const times = (id: PieceId) => used.filter((u) => u === id).length;
       const most = Math.max(...used.map(times));
       // Only this Location's units: those of another hex of a multi-hex FG answer to their own Location's record.
-      const late = [...decl.units, ...decl.sw, ...(decl.mol !== undefined && !decl.units.includes(decl.mol) ? [decl.mol] : [])].filter((id) => firerLoc(env, id) === hex && !(env.state.pieces[id] && isFt(env, id)) && !vehicleArmament(env, id) && times(id) < most);
+      const late = [...decl.units, ...decl.sw, ...(decl.mol !== undefined && !decl.units.includes(decl.mol) ? [decl.mol] : [])].filter((id) => firerLoc(env, id) === hex && !(env.state.pieces[id] && isFt(env, id)) && !vehicleArmament(env, id) && !gunIfePiece(env, id) && times(id) < most);
       if (late.length) return `Units in ${hex} already fired at this stack on this MF expenditure without ${late.join(', ')} (must form one Fire Group)`;
       continue;
     }

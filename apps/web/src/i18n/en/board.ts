@@ -71,9 +71,11 @@ export const board = {
   'board.boardView.reload': 'Reload',
 
   /** Compass abbreviations of a vehicle's facing (its spine direction). */
+  'board.stackPeek.spineN': 'N',
   'board.stackPeek.spineNe': 'NE',
   'board.stackPeek.spineE': 'E',
   'board.stackPeek.spineSe': 'SE',
+  'board.stackPeek.spineS': 'S',
   'board.stackPeek.spineSw': 'SW',
   'board.stackPeek.spineW': 'W',
   'board.stackPeek.spineNw': 'NW',

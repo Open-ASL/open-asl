@@ -433,10 +433,12 @@ export const panels = {
   'panels.stackInspector.firstFire': 'First Fire',
   'panels.stackInspector.finalFire': 'Final Fire',
   'panels.stackInspector.opportunityFire': 'Opportunity Fire',
-  /** Hexspine directions (north-east, east…), as a Covered Arc's: "CA NE". */
+  /** Hexspine directions (north, north-east, east…), as a Covered Arc's: "CA NE". */
+  'panels.stackInspector.spineN': 'N',
   'panels.stackInspector.spineNe': 'NE',
   'panels.stackInspector.spineE': 'E',
   'panels.stackInspector.spineSe': 'SE',
+  'panels.stackInspector.spineS': 'S',
   'panels.stackInspector.spineSw': 'SW',
   'panels.stackInspector.spineW': 'W',
   'panels.stackInspector.spineNw': 'NW',

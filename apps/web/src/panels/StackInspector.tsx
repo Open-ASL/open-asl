@@ -14,6 +14,7 @@ import { StunCase } from '../game/StunCase';
 import { isUninspectedStandIn, type LastSeenBook } from '../game/lastSeen';
 import { UninspectedRow } from './UninspectedCard';
 import { sniperCounters } from '../game/sniper';
+import { spineCompassIndex } from '../board/StackPeek';
 import { t, tx, type MessageKey } from '../i18n';
 
 interface Props {
@@ -78,19 +79,21 @@ const STATUS = [
 ] as const satisfies readonly (readonly [string, MessageKey])[];
 /** A vehicular MG piece: part of its vehicle, not a counter of its own. */
 const isFixedMg = (d: { kind: string; fixed?: boolean }) => d.kind === 'sw' && !!d.fixed;
-/** The hexspines' compass names, clockwise from the north-east: a Covered Arc's direction. */
+/** The 8-point compass names, clockwise from north: a Covered Arc's direction in scenario compass orientation. */
 const SPINE_NAME = [
+  'panels.stackInspector.spineN',
   'panels.stackInspector.spineNe',
   'panels.stackInspector.spineE',
   'panels.stackInspector.spineSe',
+  'panels.stackInspector.spineS',
   'panels.stackInspector.spineSw',
   'panels.stackInspector.spineW',
   'panels.stackInspector.spineNw',
 ] as const satisfies readonly MessageKey[];
-/** A hexspine's compass name ("undefined", as before, for a direction out of range). */
-const spineName = (i: number) => {
-  const key = SPINE_NAME[i];
-  return key ? t(key) : String(key);
+/** A hexspine's compass name in scenario orientation ("undefined", as before, for a direction out of range). */
+const spineName = (i: number, compass?: { N?: 'N' | 'E' | 'S' | 'W' }) => {
+  const idx = spineCompassIndex(i, compass);
+  return idx !== null ? t(SPINE_NAME[idx]!) : 'undefined';
 };
 /** The chit colour of each nationality's own markers (CE, the hidden "?"), as the board draws them (art/markers). */
 const CHIT: Record<string, string> = { ge: '#97d0f5', ru: '#d78f1e', am: '#cad842', br: '#e5d0a5', it: '#aab0b5', al: '#8aefc2' };
@@ -257,15 +260,15 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
               <span className="muted small">
                 {' '}
                 {gunIdent(env, p) ? `${gunIdent(env, p)} · ` : ''}{t('panels.stackInspector.mp', { n: d.mp })} · {t('panels.stackInspector.af', { front: d.af.hull.front, side: d.af.hull.side })}{d.ma ? ` · ${d.ma.caliber}${d.ma.barrel ?? ''}${d.ma.rof ? ` ${t('panels.stackInspector.rof', { n: d.ma.rof })}` : ''}` : ''}
-                {p.tags['vca'] !== undefined ? ` · ${t('panels.stackInspector.vca', { dir: spineName(Number(p.tags['vca'])) })}` : ''}
-                {d.turret !== 'NT' && p.tags['ca'] !== undefined && p.tags['ca'] !== p.tags['vca'] ? ` · ${t('panels.stackInspector.tca', { dir: spineName(Number(p.tags['ca'])) })}` : ''}
+                {p.tags['vca'] !== undefined ? ` · ${t('panels.stackInspector.vca', { dir: spineName(Number(p.tags['vca']), (env.statics as Statics).scenario.compass) })}` : ''}
+                {d.turret !== 'NT' && p.tags['ca'] !== undefined && p.tags['ca'] !== p.tags['vca'] ? ` · ${t('panels.stackInspector.tca', { dir: spineName(Number(p.tags['ca']), (env.statics as Statics).scenario.compass) })}` : ''}
                 {p.tags['acqHex'] ? ` · ${t('panels.stackInspector.acquiredHex', { hex: hexName(env, String(p.tags['acqHex'])), level: String(p.tags['acqLevel']) })}` : ''}
               </span>
             )}
             {d.kind === 'gun' && (
               <span className="muted small">
                 {' '}
-                {t('panels.stackInspector.gun', { gun: gunIdent(env, p) })} · {d.rof ? `${t('panels.stackInspector.rof', { n: d.rof })} ` : ''}{d.ife ? `${t('panels.stackInspector.ife', { n: d.ife })} ` : ''}· {t('panels.stackInspector.ca', { dir: spineName(coveredArc(p)) })}{p.tags['acqHex'] ? ` · ${t('panels.stackInspector.acquiredHex', { hex: hexName(env, String(p.tags['acqHex'])), level: String(p.tags['acqLevel']) })}` : ''}
+                {t('panels.stackInspector.gun', { gun: gunIdent(env, p) })} · {d.rof ? `${t('panels.stackInspector.rof', { n: d.rof })} ` : ''}{d.ife ? `${t('panels.stackInspector.ife', { n: d.ife })} ` : ''}· {t('panels.stackInspector.ca', { dir: spineName(coveredArc(p), (env.statics as Statics).scenario.compass) })}{p.tags['acqHex'] ? ` · ${t('panels.stackInspector.acquiredHex', { hex: hexName(env, String(p.tags['acqHex'])), level: String(p.tags['acqLevel']) })}` : ''}
               </span>
             )}
             {p.loc.kind === 'hex' && d.kind !== 'vehicle' && d.kind !== 'sw' && (() => {

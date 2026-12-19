@@ -57,11 +57,33 @@ interface Props {
   lastSeen?: LastSeenBook;
 }
 
-const SPINE_NAME = ['board.stackPeek.spineNe', 'board.stackPeek.spineE', 'board.stackPeek.spineSe', 'board.stackPeek.spineSw', 'board.stackPeek.spineW', 'board.stackPeek.spineNw'] as const satisfies readonly MessageKey[];
-/** A vehicle's facing, by spine direction (0 to 5): its compass abbreviation, "?" when unknown. */
-const spineName = (dir: number): string => {
-  const key = SPINE_NAME[dir];
-  return key ? t(key) : '?';
+const NORTH_UP: Record<'N' | 'E' | 'S' | 'W', number> = { N: 0, E: 270, S: 180, W: 90 };
+const COMPASS_8 = [
+  'board.stackPeek.spineN',
+  'board.stackPeek.spineNe',
+  'board.stackPeek.spineE',
+  'board.stackPeek.spineSe',
+  'board.stackPeek.spineS',
+  'board.stackPeek.spineSw',
+  'board.stackPeek.spineW',
+  'board.stackPeek.spineNw',
+] as const satisfies readonly MessageKey[];
+
+/**
+ * 8-point compass index (0 = N clockwise through 7 = NW) for hexspine `dir` (0..5),
+ * rotated into the scenario's compass orientation so North is up. Returns null for out-of-range spines.
+ */
+export function spineCompassIndex(dir: number, compass?: { N?: 'N' | 'E' | 'S' | 'W' }): number | null {
+  if (!Number.isInteger(dir) || dir < 0 || dir > 5) return null;
+  const rot = NORTH_UP[compass?.N ?? 'N'] ?? 0;
+  const deg = ((dir * 60 + 30 + rot) % 360 + 360) % 360;
+  return Math.round(deg / 45) % 8;
+}
+
+/** A vehicle's facing, by spine direction (0 to 5) in scenario compass orientation: "?" when unknown. */
+export const spineName = (dir: number, compass?: { N?: 'N' | 'E' | 'S' | 'W' }): string => {
+  const idx = spineCompassIndex(dir, compass);
+  return idx !== null ? t(COMPASS_8[idx]!) : '?';
 };
 
 /** A vehicle's vehicular MGs (SK4 7.8) and their state: pieces held by the vehicle, never drawn themselves. */
@@ -521,9 +543,10 @@ export function StackPeek({ env, hex, at, bounds, placements, rotation, interact
           : statusOf(env, p);
     const crew = d.kind === 'vehicle' ? crewOf(p) : null;
     if (d.kind === 'vehicle' && p.tags['vca'] !== undefined && !p.tags['wreck']) {
-      const vca = spineName(Number(p.tags['vca']));
+      const compass = (env.statics as Statics).scenario.compass;
+      const vca = spineName(Number(p.tags['vca']), compass);
       const turned = d.turret !== 'NT' && p.tags['ca'] !== undefined && p.tags['ca'] !== p.tags['vca'];
-      st.unshift({ label: turned ? t('board.stackPeek.facesTurret', { hull: vca, turret: spineName(Number(p.tags['ca'])) }) : t('board.stackPeek.faces', { hull: vca }) });
+      st.unshift({ label: turned ? t('board.stackPeek.facesTurret', { hull: vca, turret: spineName(Number(p.tags['ca']), compass) }) : t('board.stackPeek.faces', { hull: vca }) });
     }
     // A Gun a SMC holds (A21.13) lies above him (A4.43), where another unit's Gun would be: the card names its holder.
     const gunHolder = d.kind === 'gun' && p.loc.kind === 'held' ? env.state.pieces[p.loc.by] : undefined;

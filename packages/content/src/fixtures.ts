@@ -1,5 +1,5 @@
 import type { Action, Decision, Engine, GameEvent, GameState, HexId, PieceId, SideId } from '@asl/engine';
-import { CZ_WINDOW, defOf, driftChains, hexOfLoc, SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, bestGoodOrderLeadership, byId, hwCandidates, moveState, nearestSpine, sideToward, smoke12Counters, sniperPinned, sniperPlacement, statics, type FortPlacement } from '@asl/rules';
+import { CZ_WINDOW, climbCorners, defOf, driftChains, hexOfLoc, SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, bestGoodOrderLeadership, byId, hwCandidates, moveState, nearestSpine, sideToward, smoke12Counters, sniperPinned, sniperPlacement, statics, type FortPlacement } from '@asl/rules';
 
 /*
  * DEV FIXTURES: named positions to start a play test from (development builds only).
@@ -4058,6 +4058,26 @@ DEV_FIXTURES.push(
     build(f) {
       board3Setup(f, { ge: { 'ge.447#1': '3C4' } });
       f.until('MPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'board3-cliff-fire',
+    scenarioId: 'asl-testbed-board3',
+    title: 'Board 3: fire at the cliff face (B11.42)',
+    description:
+      'American Turn 1 Prep Fire Phase. The German 4-4-7 from the foot of the cliff has Climbed in C4 at the corner it shares with D4 (a level up on a Falling DR of 9 or less; on a 10 or 11 it is still on level 0), and another 4-4-7 stands in the woods of C4 below it. The American picket sees that corner: the 75mm Gun in B6, the 7-4-7 with the MMG in C6 down the Hex Grain of column C, and the 7-4-7 with a DC in D4. Fire at the hex is at the unit standing in it; fire at the corner, at the unit on the face.',
+    build(f) {
+      board3Setup(f, { ge: { 'ge.447#1': '3C4', 'ge.447#2': '3C4' } });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+      // The corner of the C4-D3 hexside on D4's side: the second of the two.
+      const corner = climbCorners(f.engine.env(f.state), '3C4', '3D3')![1];
+      f.act({ type: 'move.start', units: [f.unit('ge', 'ge.447', 1)] });
+      f.settle('ge');
+      f.act({ type: 'move.climb', across: '3D3', corner, dir: 'up' });
+      f.settle('ge');
+      if (f.engine.legalActions(f.state, 'ge').some((a) => a.type === 'move.end')) f.act({ type: 'move.end' });
+      f.settle('ge');
+      f.until('PFPh', { turn: 1, attacker: 'am' });
     },
   },
 );

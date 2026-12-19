@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hexName, humanize, moveState, statics } from '@asl/rules';
+import { climbFace, climberSeenFrom, hexName, humanize, isClimbing, moveState, statics } from '@asl/rules';
 import { ASL_SCENARIOS, ASL_TESTBED_BOARD3_SCENARIO, FixtureBuilder, TESTBED_BOARD3_VC_BUILDINGS, fixtureActions, newGame } from '../src';
 
 /*
@@ -20,7 +20,7 @@ describe('T25 Full ASL Test Bed: Board 3', () => {
     expect(ASL_SCENARIOS).toContain(ASL_TESTBED_BOARD3_SCENARIO);
     expect(ASL_TESTBED_BOARD3_SCENARIO.boards.map((b) => b.board)).toEqual(['3']);
     expect(ASL_TESTBED_BOARD3_SCENARIO.sides.map((x) => x.nationality)).toEqual(['am', 'ge']);
-    // Eight 7-4-7 squads, two of them with a DC.
+    // Eight 7-4-7 squads in the village, two of them with a DC (the picket below the cliff is a group of its own).
     const ob = ASL_TESTBED_BOARD3_SCENARIO.forces.find((f) => f.side === 'am')!;
     expect(ob.units.filter((u) => u.def === 'am.747').reduce((n, u) => n + u.count, 0)).toBe(8);
     expect(ob.units.filter((u) => u.withSw?.includes('am.DC')).reduce((n, u) => n + u.count, 0)).toBe(2);
@@ -44,7 +44,10 @@ describe('T25 Full ASL Test Bed: Board 3', () => {
     expect(f.state.pieces[f.unit('am', 'am.L91')]!.loc).toMatchObject({ hex: '3M2' });
     // The two 7-4-7s with a DC: one inside the hedges of Q4, one in O5.
     expect([4, 5].map((n) => (f.state.pieces[f.unit('am', 'am.747', n)]!.loc as { hex: string }).hex)).toEqual(['3Q4', '3O5']);
-    expect(Object.values(f.state.pieces).filter((p) => p.defId === 'am.DC').map((p) => (p.loc.kind === 'held' ? p.loc.by : '')).sort()).toEqual([f.unit('am', 'am.747', 4), f.unit('am', 'am.747', 5)].sort());
+    // And the picket below the cliff: the 7-4-7 with a MMG in C6 and the one with the third DC in D4, the crew with its Gun in B6.
+    expect([9, 10].map((n) => (f.state.pieces[f.unit('am', 'am.747', n)]!.loc as { hex: string }).hex)).toEqual(['3C6', '3D4']);
+    expect(f.state.pieces[f.unit('am', 'am.228c')]!.loc).toMatchObject({ hex: '3B6' });
+    expect(Object.values(f.state.pieces).filter((p) => p.defId === 'am.DC').map((p) => (p.loc.kind === 'held' ? p.loc.by : '')).sort()).toEqual([f.unit('am', 'am.747', 4), f.unit('am', 'am.747', 5), f.unit('am', 'am.747', 10)].sort());
     expect(hexName(env(), '3M2')).toBe('M2');
     expect(hexName(env(), '3M2:2')).toBe('M2 level 2');
     // The Multi-Story Building (B23.23): levels 1 and 2 in each of its hexes.
@@ -124,5 +127,34 @@ describe('T25 Full ASL Test Bed: Board 3', () => {
       }
       expect(Object.values(after.pieces).filter((p) => p.defId.startsWith('asl.cz') && typeof p.tags['climb'] === 'number')).toEqual([]);
     }
+  });
+  it('board3-cliff-fire: in the American Turn 1 PFPh a German 4-4-7 is on the face of C4, another stands below it, and the picket may fire at the corner: the Gun, the MMG (alone or spraying) and the DC', () => {
+    const { engine, s, f, at } = built('board3-cliff-fire');
+    expect(s).toMatchObject({ phase: 'PFPh', turn: 1, attacker: 'am' });
+    const env = engine.env(s);
+    const climber = s.pieces[f.unit('ge', 'ge.447', 1)]!;
+    // A Falling DR of 12 would have taken it off the cliff: this fixture's dice leave it on the face.
+    expect(climber.loc).toMatchObject({ kind: 'hex', hex: '3C4' });
+    expect(isClimbing(climber)).toBe(true);
+    const corner = climbFace(climber)!.corner;
+    expect(at('ge', 'ge.447', 2)).toMatchObject({ hex: '3C4' });
+    expect(isClimbing(s.pieces[f.unit('ge', 'ge.447', 2)])).toBe(false);
+    // The picket: a crew with the 75mm Gun in B6, a 7-4-7 with a MMG in C6, a 7-4-7 with a DC in D4, each seeing the corner.
+    const held = (def: string) => Object.values(s.pieces).find((p) => p.defId === def && p.loc.kind === 'held' && ['3B6', '3C6', '3D4'].includes((s.pieces[(p.loc as { by: string }).by]!.loc as { hex: string }).hex))!;
+    const gun = held('am.AR75');
+    const mmg = held('am.MMG');
+    const dc = held('am.DC');
+    const holder = (p: { loc: unknown }) => (p.loc as { by: string }).by;
+    expect([gun, mmg, dc].map((p) => (s.pieces[holder(p)]!.loc as { hex: string }).hex)).toEqual(['3B6', '3C6', '3D4']);
+    for (const p of [gun, mmg, dc]) expect(climberSeenFrom(env, (s.pieces[holder(p)]!.loc as { hex: string }).hex, climber)).toBe(true);
+    const d = engine.currentDecision(s)!;
+    const ok = (a: Record<string, unknown>) => engine.validate(s, { side: d.owner, decisionId: d.id, ...a } as never);
+    const shots = engine.legalActions(s, 'am').filter((a) => a.type === 'fire.ordnance').map((a) => (a as unknown as { shot: { weapon: string; target: string; face?: number; targetType: string } }).shot);
+    expect(shots.some((x) => x.weapon === gun.id && x.target === '3C4' && x.face === corner && x.targetType === 'ITT')).toBe(true);
+    expect(shots.some((x) => x.weapon === gun.id && x.target === '3C4' && x.face === undefined && x.targetType === 'ITT')).toBe(true);
+    expect(ok({ type: 'fire', decl: { units: [], sw: [mmg.id], target: '3C4', face: corner } })).toBeNull();
+    expect(ok({ type: 'fire', decl: { units: [], sw: [mmg.id], target: '3C5', spray: '3C4', sprayFace: corner } })).toBeNull();
+    // The DC from D4, a level above the foot: at the unit on the face wherever the Falling DR left it.
+    expect(ok({ type: 'fire', decl: { units: [], sw: [dc.id], target: '3C4', dcThrow: holder(dc), face: corner } })).toBeNull();
   });
 });

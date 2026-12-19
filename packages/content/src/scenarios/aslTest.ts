@@ -1241,11 +1241,16 @@ export const ASL_TESTBED_BOARD3_SCENARIO: ScenarioDef = {
     ...ASL_TESTBED_SCENARIO.forces
       .filter((f) => f.side === 'ge')
       .map((f) => ({ ...f, setup: { kind: 'area' as const, description: 'set up on/between hexrows A and H', hexes: hexesWhere('3', { rows: ['A', 'H'] }) } })),
+    // A picket below the cliff of C4-D3, to try the attacks on units on its face (B11.42): each sees the corner C4 shares with
+    // D4. The Gun is in the woods of B6, the MMG in C6 on the Hex Grain of column C, the DC beside the cliff in D4.
+    { side: 'am', group: 'Cliff picket', units: [{ def: 'am.228c', count: 1, withSw: ['am.AR75'] }], setup: { kind: 'hexes', hexes: ['3B6'] } },
+    { side: 'am', group: 'Cliff picket', units: [{ def: 'am.747', count: 1, withSw: ['am.MMG'] }], setup: { kind: 'hexes', hexes: ['3C6'] } },
+    { side: 'am', group: 'Cliff picket', units: [{ def: 'am.747', count: 1, withSw: ['am.DC'] }], setup: { kind: 'hexes', hexes: ['3D4'] } },
   ],
   victoryText: 'Test bed victory: the Germans win at game end if they Control at least two of the three multi-hex stone buildings on/between hexrows K and V (M2-N1-N2, R3-S3, R5-R6).',
   victory: [{ kind: 'controlBuildings', side: 'ge', buildings: TESTBED_BOARD3_VC_BUILDINGS, atLeast: 2 }],
   ssr: [],
-  notes: [...ASL_TESTBED_SCENARIO.notes!, 'Board 3: its walls and hedges play by ASLRB B9 (Wall Advantage, the wall and hedge TEM, one MF more to cross) and its shellholes by B2 (entered at one MF or at two). The cliff C4-D3 plays by B11: no unit crosses it but Infantry Climbing, a level a turn.'],
+  notes: [...ASL_TESTBED_SCENARIO.notes!, 'Board 3: its walls and hedges play by ASLRB B9 (Wall Advantage, the wall and hedge TEM, one MF more to cross) and its shellholes by B2 (entered at one MF or at two). The cliff C4-D3 plays by B11: no unit crosses it but Infantry Climbing, a level a turn.', 'An American picket stands below the cliff to try fire at units on its face (B11.42): a crew with a 75mm Gun in B6, a 7-4-7 with a MMG in C6 and a 7-4-7 with a DC in D4.'],
 };
 
 export const ASL_SCENARIOS: ScenarioDef[] = [ASL_TESTBED_SCENARIO, ASL_TESTBED_FIRE_SCENARIO, ASL_TESTBED_MINES_SCENARIO, ASL_TESTBED_PILLBOX_SCENARIO, ASL_TESTBED_VEHICLES_SCENARIO, ASL_TESTBED_DEPLOY_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_STACKING_SCENARIO, ASL_TESTBED_BRITISH_SCENARIO, ASL_TESTBED_MORALE_SCENARIO, ASL_TESTBED_CC_SCENARIO, ASL_TESTBED_PRISONERS_SCENARIO, ASL_TESTBED_HOB_SCENARIO, ASL_TESTBED_INTEGRITY_SCENARIO, ASL_TESTBED_CONCEALMENT_SCENARIO, ASL_TESTBED_SEARCH_SCENARIO, ASL_TESTBED_CONCEALMENT_VEHICLES_SCENARIO, ASL_TESTBED_FLAME_SCENARIO, ASL_TESTBED_DEMOLITION_SCENARIO, ASL_TESTBED_SMOKE_SCENARIO, ASL_TESTBED_RUSSIANS_SCENARIO, ASL_TESTBED_COMMONWEALTH_SCENARIO, ASL_TESTBED_LATE_WAR_SCENARIO, ASL_TESTBED_VICTORY_SCENARIO, ASL_TESTBED_BOARD3_SCENARIO];

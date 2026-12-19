@@ -93,6 +93,12 @@ declare module '@asl/engine' {
   interface QueryCatalog {
     /** Whether a piece that is not Personnel may move as a unit in the MPh (full ASL: a "?" counter, A12.11). */
     'move.movable': { ctx: { piece: PieceId }; value: boolean };
+    /**
+     * Whether a unit in `from` has the LOS that costs `units` their "?" for an activity at `loc` (A12.14), given the LOS
+     * between the two Locations: asked only where the units are named. A unit on a cliff face is seen at its corner
+     * (`asl/climbing.ts`, B11.42).
+     */
+    'concealment.watcherSees': { ctx: { from: LocId; loc: LocId; units: PieceId[] }; value: boolean };
   }
 }
 
@@ -325,13 +331,22 @@ export function removeDummies(ctx: Ctx, loc: LocId, side: SideId, reason: string
 const isLossWatcher = (env: QueryEnv, e: Piece): boolean =>
   isInfantry(env, e) ? !isBroken(e) && isGoodOrder(env, e) : isVehicleDef(defOf(env, e)) && e.tags['wreck'] !== true;
 
-/** Good Order enemy ground units of `side` with a LOS to a Location, and the nearest one's range (A12.121, A12.14). */
-export function goodOrderWatchers(env: QueryEnv, loc: LocId, side: SideId): { piece: Piece; range: number }[] {
+/** Whether a unit in `from` sees the activity of `units` at `loc` (A12.14): the LOS to the Location, or as `'concealment.watcherSees'` has it. */
+const watcherSees = (env: QueryEnv, from: LocId, loc: LocId, units?: PieceId[]): boolean => {
+  const los = hasLos(env, from, loc);
+  return units?.length ? env.query('concealment.watcherSees', { from, loc, units }, los) : los;
+};
+
+/**
+ * Good Order enemy ground units of `side` with a LOS to a Location, and the nearest one's range (A12.121, A12.14): with
+ * `units`, the LOS that costs those units of the Location their "?".
+ */
+export function goodOrderWatchers(env: QueryEnv, loc: LocId, side: SideId, units?: PieceId[]): { piece: Piece; range: number }[] {
   const enemy = otherSide(env.state, side);
   const map = statics(env).map;
   const hex = hexOfLoc(loc);
   return Object.values(env.state.pieces)
-    .filter((e) => e.side === enemy && e.loc.kind === 'hex' && !isHidden(e) && !isConcealed(e) && isLossWatcher(env, e) && hasLos(env, locKey(e.loc), loc))
+    .filter((e) => e.side === enemy && e.loc.kind === 'hex' && !isHidden(e) && !isConcealed(e) && isLossWatcher(env, e) && watcherSees(env, locKey(e.loc), loc, units))
     .map((e) => ({ piece: e, range: map.distance(hexOf(env.state, e)!, hex) }))
     .sort((a, b) => a.range - b.range);
 }
@@ -359,7 +374,7 @@ function lossRange(env: QueryEnv, reason: string, units?: PieceId[]): number {
  */
 function lossSeen(env: QueryEnv, hexes: HexId[], side: SideId, reason: string, units?: PieceId[]): boolean {
   const range = lossRange(env, reason, units);
-  return hexes.some((h) => goodOrderWatchers(env, h, side).some((x) => x.range <= range));
+  return hexes.some((h) => goodOrderWatchers(env, h, side, units).some((x) => x.range <= range));
 }
 
 // ---------------------------------------------------------------- the Strip choice (A12.14 last case)
@@ -376,7 +391,7 @@ export function stripWatchers(env: QueryEnv, hexes: LocId[], side: SideId, reaso
   if (!enemy) return { stacks: [], units: [] };
   const map = statics(env).map;
   const range = lossRange(env, reason, actors);
-  const sees = (from: LocId) => hexes.some((h) => map.distance(hexOfLoc(from), hexOfLoc(h)) <= range && hasLos(env, from, h));
+  const sees = (from: LocId) => hexes.some((h) => map.distance(hexOfLoc(from), hexOfLoc(h)) <= range && watcherSees(env, from, h, actors));
   const stacks = czLocs(env, enemy).filter((loc) => realConcealedAt(env, loc, enemy).some((u) => !isBroken(u) && isGoodOrder(env, u)) && sees(loc));
   const units = Object.values(env.state.pieces)
     .filter((p) => p.side === enemy && p.loc.kind === 'hex' && isHidden(p) && isCzUnit(env, p) && !isBroken(p) && isGoodOrder(env, p) && sees(locKey(p.loc as never)))

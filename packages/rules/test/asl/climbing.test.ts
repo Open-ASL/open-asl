@@ -387,9 +387,34 @@ describe('B11.431, B11.42, B11.43: a corner of its own, and a level of its own',
     expect(engine.legalActions(r.state, 'ru').some((a) => a.type === 'endPhase')).toBe(true);
   });
 
+  it('A12.14, B11.42: Climbing in the LOS of a Good Order enemy costs the "?", before the First Fire it draws; that LOS is the one to its corner', () => {
+    const g = geometry();
+    // The Falling DR 8 takes the concealed 4-6-7 to level 1.
+    const climbed = (watcher: string) => {
+      const { engine, state } = makeEngine({ board: 'y', terrain: CLIFF, hexsides: [['yS5', 'yT5', 'cliff']], scenario: GE_RU, modules: [...ASL, ...aslConcealmentModules], counters: { [CZ_DEF_ID]: CZ_DEF }, startPhase: 'MPh', dice: Array<number>(20).fill(4), pieces: [{ id: 'q', def: CZ_DEF_ID, side: 'ge', hex: 'yT5' }, { id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5', tags: { concealed: true } }, { id: 'r', def: 'ru.447', side: 'ru', hex: watcher }] });
+      const s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+      return { engine, state, r: act(engine, s, { type: 'move.climb', across: 'yS5', corner: g.c0 }) };
+    };
+    // From the third hex at its corner the Russian sees it on the face.
+    const seen = climbed(g.third0);
+    expect(seen.r.state.pieces['g']!.tags[CLIMB]).toBe(1);
+    expect(seen.r.state.pieces['g']!.tags['concealed']).toBeUndefined();
+    expect(ev(seen.r, 'sk4.concealment.lost')).toEqual([expect.objectContaining({ units: ['g'], reason: 'moved' })]);
+    expect(seen.r.events.findIndex((e) => e.type === 'sk4.concealment.lost')).toBeLessThan(seen.r.events.findIndex((e) => e.type === 'decision.pushed' || e.type === 'engine.decision'));
+    expect(seen.engine.currentDecision(seen.r.state)).toMatchObject({ kind: 'firstFire', owner: 'ru' });
+    expect(playTo(seen.engine, seen.r.state, germanPhase('APh')).pieces['g']!.tags[CLIMB]).toBe(1);
+    // From beyond the cliff hexside the Russian sees the hex, but no unit on its face: the "?" stays.
+    const unseen = climbed(g.beyondTop);
+    expect(unseen.engine.env(unseen.state).query('los.trace', { from: g.beyondTop, to: 'yT5' }, { clear: false, hindrance: 0, parts: [] }).clear).toBe(true);
+    expect(unseen.r.state.pieces['g']!.tags).toMatchObject({ [CLIMB]: 1, concealed: true });
+    expect(ev(unseen.r, 'sk4.concealment.lost')).toEqual([]);
+    expect(playTo(unseen.engine, unseen.r.state, germanPhase('APh')).pieces['g']!.tags).toMatchObject({ [CLIMB]: 1, concealed: true });
+  });
+
   it('B11.42, A12.1: the enemy sees a "?" of its own over each concealed pile on the face, at its corner and level; the "?" counters stay with a concealed unit in the hex, or go on the first pile', () => {
     const squad = (id: string): PieceSpec => ({ id, def: 'ge.467', side: 'ge', hex: 'yT5', tags: { concealed: true } });
-    const bed = () => makeEngine({ board: 'y', terrain: CLIFF, hexsides: [['yS5', 'yT5', 'cliff']], scenario: GE_RU, modules: [...ASL, ...aslConcealmentModules], counters: { [CZ_DEF_ID]: CZ_DEF }, startPhase: 'MPh', dice: [4, 4, 4, 4], pieces: [{ id: 'q', def: CZ_DEF_ID, side: 'ge', hex: 'yT5' }, squad('g'), squad('h'), { id: 'r', def: 'ru.447', side: 'ru', hex: 'yGG10' }] });
+    // The Russian is beyond 16 hexes: Climbing costs no "?" there (A12.14).
+    const bed = () => makeEngine({ board: 'y', terrain: CLIFF, hexsides: [['yS5', 'yT5', 'cliff']], scenario: GE_RU, modules: [...ASL, ...aslConcealmentModules], counters: { [CZ_DEF_ID]: CZ_DEF }, startPhase: 'MPh', dice: [4, 4, 4, 4], pieces: [{ id: 'q', def: CZ_DEF_ID, side: 'ge', hex: 'yT5' }, squad('g'), squad('h'), { id: 'r', def: 'ru.447', side: 'ru', hex: 'yA1' }] });
     const { engine, state } = bed();
     const standIn = (e: Engine, s: GameState, piece: string, viewer = 'ru') => e.env(s).query('piece.standIn', { piece, viewer }, null);
     const seen = (e: Engine, s: GameState) => Object.values(redactState(e, s, 'ru').pieces).filter((p) => p.side === 'ge');

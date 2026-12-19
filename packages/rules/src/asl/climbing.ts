@@ -16,6 +16,7 @@ import { isSmokeAmmo } from '../sk2/ammo';
 import type { ShotCtx } from '../sk2/ordnance';
 import { shotWeaponOf } from '../sk2/status';
 import { isHidden } from '../sk2/status';
+import { concealmentActive, dropConcealment } from '../sk4/concealment';
 import { concealedAt, standInDoneTags } from '../sk4/status';
 import { cliffBetween } from './cliffs';
 import { isGurkha } from './nationality';
@@ -55,6 +56,11 @@ import { windAt } from './wind';
  *   on the face and off it needs both LOS.
  * - B11.43: each level of the face stacks apart from the hex and from the other levels (`stack.apart`,
  *   `asl/overstacking.ts`).
+ * - Concealment (A12.14): a concealed unit keeps its "?" on the face, but Climbing is movement that is not Assault
+ *   Movement: each Climb costs the "?" in the LOS of a Good Order enemy ground unit within 16 hexes, as any such move
+ *   does (a Hindrance short of blocking the LOS does not save it), judged where the unit is after its Falling DR. That
+ *   LOS, and the one for every other "?" loss of a unit on the face, is the one to its corner at its level
+ *   (`'concealment.watcherSees'`).
  * - B11.42, the other attacks at a corner. Ordnance (`OrdnanceShot.face`): the Infantry or Area Target Type, or IFE, by
  *   Direct Fire, its LOS to the corner; its To Hit DR has no TEM of the hex, Height Advantage, wall or entrenchment, and
  *   takes the -2 of Hazardous Movement, which the IFT DR of its hit then does not take again; a hit is on the units at the
@@ -374,6 +380,9 @@ export const aslClimbingModule: RuleModule = {
           }
         }
         moveInternals.pruneMovers(ctx);
+        // A12.14: Climbing is movement that is not Assault Movement, so it costs a "?" in the LOS of a Good Order enemy
+        // (`'concealment.watcherSees'`: the LOS to where the unit now is on the face), before the First Fire it draws.
+        if (concealmentActive(ctx)) dropConcealment(ctx, units.filter((u) => ctx.state.pieces[u]?.loc.kind === 'hex'), 'moved', [plan.lower]);
         moveInternals.afterMfExpenditure(ctx);
       },
     });
@@ -515,6 +524,19 @@ export const aslClimbingModule: RuleModule = {
           .filter((t) => t.clear)
           .sort((a, b) => a.hindrance - b.hindrance)[0];
         return seen ? { ...seen, faceOnly: true as const } : v;
+      },
+    });
+    // A12.14 with B11.42: the LOS that costs a unit on the face its "?" is the one to its corner at its level, as fire at
+    // it is traced; a unit of the stack standing in the hex is seen there.
+    r.contribute({
+      id: 'asl.climb.cz-seen',
+      query: 'concealment.watcherSees',
+      ref: 'ASLRB A12.14, B11.42',
+      apply(v, { from, units }, env) {
+        const there = units.map((u) => env.state.pieces[u]).filter((p): p is Piece => !!p && p.loc.kind === 'hex');
+        const on = there.filter((p) => isClimbing(p));
+        if (!on.length) return v;
+        return (on.length < there.length && v) || on.some((p) => climberSeenFrom(env, from, p));
       },
     });
     // B11.42: fire reaches a Climbing unit only by a LOS to its corner, and never through the cliff hexside. Declared at a

@@ -1508,6 +1508,12 @@ export const game = {
   'game.demolition.plainLeadAfphMoving':
     'The 30 FP column at {location}, +2 +1 (AFPh, ASLRB A23.62) and its TEM, every enemy unit there that is moving (A8.1); an AFV there is not harmed unless predesignated (Q&A to A23.6).',
   'game.demolition.throwAt': 'Throw DC at {vehicle}',
+  /** Full ASL Climbing (ASLRB B11.42): `corner` names a corner of the hex by its three hexes, `units` the units on the cliff face there. */
+  'game.demolition.throwAtCorner': 'Throw DC at the {corner} corner of the cliff: {units}',
+  'game.demolition.cornerLead':
+    'The 30 FP column, +2, on the units Climbing at this corner the thrower sees that are not a level above him; no TEM of the hex (ASLRB B11.42, A23.6).',
+  'game.demolition.cornerLeadAfph':
+    'The 30 FP column, +2 and +1 in the AFPh, on the units Climbing at this corner the thrower sees that are not a level above him; no TEM of the hex (ASLRB B11.42, A23.6, A23.62).',
   'game.demolition.afvLead':
     'Predesignate the AFV: a Position DR {position}: ≤ 5 its Aerial AF, 6–8 its AF, then a To Kill DR on TK {tk} (+1 rear); 9–11 a new DR vs its Vulnerable crew; ≥ 12 Area Fire vs the other unarmored units there (ASLRB A23.5, C7.346).',
   'game.demolition.afvLeadEach':

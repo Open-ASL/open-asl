@@ -623,6 +623,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** Full ASL Spraying Fire (ASLRB A9.5): the second Location of the attack being previewed at `target`, if it is a spray. */
   const [sprayWith, setSprayWith] = useState<string | null>(null);
   /**
+   * Full ASL Climbing (ASLRB B11.42): the attack being previewed is at the units on a cliff face, at a corner of the target
+   * hex (`face`) or of a spray's second Location (`sprayFace`). It holds for that target and spray only.
+   */
+  const [faceAim, setFaceAim] = useState<{ target: string; spray: string | null; face?: number; sprayFace?: number } | null>(null);
+  /** A target as the panel names it: the Location, or the corner of its hex's cliff face an attack is aimed at. */
+  const aimName = (loc: string, face?: number) => (face === undefined ? hexLabel(loc) : t('screen.fireWheel.cornerOfHex', { corner: cornerLabel(statics.map, hexOfLoc(loc), face), hex: hexLabel(loc) }));
+  const faceAimAt = (at: string | null, spray: string | null = null) => (faceAim && at !== null && faceAim.target === at && faceAim.spray === spray ? faceAim : null);
+  /**
    * Full ASL MG rules: the MGs of the declared group that lay a Fire Lane with this Defensive First Fire attack (ASLRB A9.22),
    * the second SMC firing a SMC's MG with him (A9.12), and the Fire Lane placement hovered in the `fireLane` step.
    */
@@ -2671,10 +2679,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const snapAt = (loc: string): [HexId, HexId] | null => (decision?.kind === 'firstFire' ? env.query('fire.snapSide', { target: loc }, null) : null);
   const fireDecl: FireDeclaration | null = useMemo(() => {
     if (!(isFireDecision && target && selected.size > 0)) return null;
-    if (sprayWith) return { ...buildDecl(target), spray: sprayWith };
+    const aim = snapAim ? null : faceAimAt(target, sprayWith);
+    const aimed = { ...(aim?.face !== undefined ? { face: aim.face } : {}), ...(aim?.sprayFace !== undefined ? { sprayFace: aim.sprayFace } : {}) };
+    if (sprayWith) return { ...buildDecl(target), spray: sprayWith, ...aimed };
     const snap = snapAim ? snapAt(target) : null;
-    return snap ? snapDeclFor(target, snap).decl : buildDecl(target);
-  }, [isFireDecision, target, selected, directors, heroicFirers, state, env, snapAim, sprayWith]);
+    return snap ? snapDeclFor(target, snap).decl : { ...buildDecl(target), ...aimed };
+  }, [isFireDecision, target, selected, directors, heroicFirers, state, env, snapAim, sprayWith, faceAim]);
 
   /** Shoot the declared fire group at `at`: refused (with the reason shown) when the rules do not allow it. */
   /**
@@ -2718,6 +2728,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const illegal = fireRefusal(decl, ms ? firstFireTargetsAt(env, ms, decl.target) : undefined);
     if (illegal) {
       setTarget(at);
+      setFaceAim(decl.face !== undefined && decl.dcThrow === undefined ? { target: at, spray: null, face: decl.face } : null);
       setError(illegal);
       return;
     }
@@ -2798,6 +2809,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (why) {
       setTarget(at);
       setSprayWith(spray);
+      setFaceAim(decl.face !== undefined || decl.sprayFace !== undefined ? { target: at, spray, ...(decl.face !== undefined ? { face: decl.face } : {}), ...(decl.sprayFace !== undefined ? { sprayFace: decl.sprayFace } : {}) } : null);
       setError(why);
       return;
     }
@@ -2806,15 +2818,21 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /**
    * The Spraying Fire entries of the wheel on a target hex (full ASL; none in the Starter Kit): for each target Location
    * there, a group of the Locations it may be sprayed with, each disabled with the engine's reason, or one disabled entry
-   * when the group cannot spray at all (ASLRB A9.5, A9.52, A7.34).
+   * when the group cannot spray at all (ASLRB A9.5, A9.52, A7.34). Full ASL Climbing (B11.42): with `face` the first target
+   * is the units on the cliff face at that corner of the hex, and a second Location's own corners are entries beside it.
    */
-  function sprayItems(targets: string[]): WheelItem[] {
+  function sprayItems(targets: string[], face?: { corner: number; label: string }): WheelItem[] {
     if (!fullAsl || !owner || selected.size === 0) return [];
+    const cornerName = (l: string, corner: string) => t('screen.fireWheel.cornerOfHex', { corner, hex: hexLabel(l) });
+    const corners = (l: string) => (decision?.kind === 'firstFire' || !isGroundLoc(l) ? [] : climbCornersAt(l).map((c) => ({ corner: c.corner, name: cornerName(l, cornerLabel(statics.map, l, c.corner)), who: c.names })));
     return targets.flatMap((tl) => {
-      const base = buildDecl(tl);
+      const base: FireDeclaration = { ...buildDecl(tl), ...(face ? { face: face.corner } : {}) };
       const moving = ms ? firstFireTargetsAt(env, ms, tl) : undefined;
-      const entries = sprayEntries(env, base, (l) => hexLabel(l), enemyNames, (d) => fireRefusal(d, moving));
-      const label = targets.length > 1 ? t('screen.fire.entryAt', { label: t('screen.spray.label'), loc: locName(tl) }) : t('screen.spray.label');
+      const entries = sprayEntries(env, base, (l) => hexLabel(l), enemyNames, (d) => fireRefusal(d, moving), { corners, ...(face ? { targetName: cornerName(tl, face.label) } : {}) });
+      const aimOf = (e: { sprayFace?: number }) => ({ ...(face ? { face: face.corner } : {}), ...(e.sprayFace !== undefined ? { sprayFace: e.sprayFace } : {}) });
+      const label = face
+        ? t('screen.fire.entryAt', { label: t('screen.spray.label'), loc: cornerName(tl, face.label) })
+        : targets.length > 1 ? t('screen.fire.entryAt', { label: t('screen.spray.label'), loc: locName(tl) }) : t('screen.spray.label');
       const refusal = sprayRefusal(entries);
       if (refusal) return [action(label, () => {}, { icon: '⁂', disabled: true, hint: refusal })];
       // Full ASL Defensive First Fire: a spraying MG may lay a Fire Lane (ASLRB A9.22; Q&A to A9.5), one entry per MG.
@@ -2824,10 +2842,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         group(
           label,
           sprayGroupItems(entries, lanes, {
-            fire: (e) => sprayFireAt(tl, e.spray),
+            fire: (e) => sprayFireAt(tl, e.spray, aimOf(e)),
             lane: (e) => sprayFireAt(tl, e.decl.spray!, { ...(e.decl.fireLane ? { fireLane: e.decl.fireLane } : {}), ...(e.decl.mgHelpers ? { mgHelpers: e.decl.mgHelpers } : {}) }),
-            preview: (e) => { setTarget(tl); setSprayWith(e.spray); setSnapAim(false); },
-            previewing: (e) => target === tl && sprayWith === e.spray,
+            preview: (e) => { setTarget(tl); setSprayWith(e.spray); setSnapAim(false); setFaceAim(face || e.sprayFace !== undefined ? { target: tl, spray: e.spray, ...aimOf(e) } : null); },
+            previewing: (e) => target === tl && sprayWith === e.spray && faceAimAt(tl, e.spray)?.face === face?.corner && faceAimAt(tl, e.spray)?.sprayFace === e.sprayFace,
           }),
           { icon: '⁂', hint: t('screen.spray.hint') },
         ),
@@ -2870,7 +2888,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         ? 'bounding'
         : FIRE_MODE[phase]!;
   /** The shot the lined-up Gun would take at `at` (turning first when the target is outside its arc). */
-  const buildShot = (at: HexId, targetUnit?: PieceId): OrdnanceShot | null => {
+  const buildShot = (at: HexId, targetUnit?: PieceId, face?: number): OrdnanceShot | null => {
     if (!gunShot) return null;
     const smcHelper = gunSmcHelper();
     const ca = caChangeFor(env, gunShot.gun, at, smcHelper);
@@ -2880,6 +2898,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       weapon: gunShot.gun,
       target: at,
       targetType: gunShot.targetType,
+      // Full ASL Climbing: at the units on the cliff face at this corner of the hex (ASLRB B11.42).
+      ...(face !== undefined && gunShot.targetType !== 'VTT' ? { face } : {}),
       ...(gunShot.targetType === 'VTT' && named ? { targetUnit: named } : {}),
       ...(ca !== null ? { ca } : {}),
       ...(gunShot.intensive ? { intensive: true } : {}),
@@ -2992,9 +3012,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       setBffMgs([]);
     }
   };
-  const fireGunAt = (at: HexId, targetUnit?: PieceId) => {
+  const fireGunAt = (at: HexId, targetUnit?: PieceId, face?: number) => {
     if (!owner || !decision || !gunShot) return;
-    const shot = buildShot(at, targetUnit);
+    const shot = buildShot(at, targetUnit, face);
     if (!shot) return;
     const bounding = gunMode() === 'bounding';
     // Defensive First Fire asks the engine itself, which adds the shots the moving stack's MF there allow (SK1 3.3.1).
@@ -3004,6 +3024,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         : plain(env.query('ordnance.illegal', { shot, mode: gunMode(), side: owner, ...(ms && !bounding ? { moving: firstFireTargets(env, ms) } : {}) }, null));
     if (illegal) {
       setTarget(at);
+      setFaceAim(face !== undefined ? { target: at, spray: null, face } : null);
       setError(illegal);
       return;
     }
@@ -3019,7 +3040,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   };
   const gunPreview = useMemo(() => {
     if (!gunShot || !owner || !target) return null;
-    const shot = buildShot(target);
+    const shot = buildShot(target, undefined, faceAimAt(target)?.face);
     const p = shot ? thPreview(env, shot, gunMode(), owner, gunMode() === 'bounding' || !ms ? undefined : firstFireTargets(env, ms)) : null;
     // Full ASL: a vehicle Hull Down to the shot (beneath a trench, B27.52; behind a roadblock, B9.36) is named: only a turret hit counts.
     if (p && shot && shot.targetType === 'VTT' && !p.illegal) {
@@ -3028,11 +3049,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     }
     return p;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gunShot, owner, target, env, state, ms, decision, phase]);
+  }, [gunShot, owner, target, env, state, ms, decision, phase, faceAim]);
   /** An IFE shot's preview: on the IFT like a MG (ASLRB C2.29), so FP, column and DRM, as the fire preview shows them. */
   const gunIfePreview = useMemo(() => {
     if (!gunShot || gunShot.targetType !== 'IFE' || !owner || !target) return null;
-    const shot = buildShot(target);
+    const shot = buildShot(target, undefined, faceAimAt(target)?.face);
     if (!shot) return null;
     try {
       return ifePreview(env, shot, gunMode(), owner, !ms ? undefined : firstFireTargets(env, ms));
@@ -3040,7 +3061,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gunShot, owner, target, env, state, ms, decision, phase]);
+  }, [gunShot, owner, target, env, state, ms, decision, phase, faceAim]);
   /** Everyone standing in a hex (units and vehicles; held weapons excluded). */
   const unitsHereOf = (hex: HexId): Piece[] => Object.values(state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex && !isWeaponDef(defOf(env, p)));
   /** A vehicle's MGs that have not fired and are not malfunctioned or disabled: `vehicleMgsReady` those whose crew may fire them now. */
@@ -3098,7 +3119,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const f = attackFp(env, a);
             const d = withoutSecrets(env.explain('fire.drm', { attack: a }, 0));
             const notes = fpNotes(env, a).flatMap((n) => (n.label ? [n.label] : []));
-            return { loc: a.target, fp: f, column: iftColumn(env, f), drm: d.value, notes: [...new Set([...notes, ...d.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!)])], residualOnly: !!a.spray?.residualOnly };
+            return { loc: a.target, ...(a.face !== undefined ? { face: a.face } : {}), fp: f, column: iftColumn(env, f), drm: d.value, notes: [...new Set([...notes, ...d.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!)])], residualOnly: !!a.spray?.residualOnly };
           })
         : undefined;
       return {
@@ -3112,6 +3133,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         parts: [
           // Full ASL Snap Shot (ASLRB A8.15): say what it is aimed at and why its numbers differ.
           ...(fireDecl.snap ? [t('screen.firePreview.snap', { hexside: fireDecl.snap.map((h) => withoutBoard(h)).join('-') })] : []),
+          // Full ASL Climbing (ASLRB B11.42): the attack is at the units on the cliff face at a corner of the hex.
+          ...(fireDecl.face !== undefined && !fireDecl.spray ? [t('screen.firePreview.atCorner', { corner: cornerLabel(statics.map, hexOfLoc(fireDecl.target), fireDecl.face) })] : []),
           ...drm.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!),
           // A target's own DRM (-1 vs a FT possessor) is on its result alone: named per unit (SK1 4.2, ASLRB A22.4).
           ...targetOwnDrms(env, attack, drm.value),
@@ -4900,8 +4923,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           return;
         }
         if (gunShot) {
+          // Full ASL: enemy units on a cliff face here are shot at at their corner: the wheel says which (ASLRB B11.42).
+          if (declared && !firstFireLoc && gunShot.targetType !== 'VTT' && climbCornersAt(hex).length) {
+            setPeek(null);
+            setSelectedHex(hex);
+            if (e.screen) setWheel({ hex, at: e.screen });
+            else setError(t('screen.fireWheel.climbersOpenWheel'));
+            return;
+          }
           if (declared) fireGunAt(at);
-          else setTarget(at);
+          else { setTarget(at); setFaceAim(null); }
           return;
         }
         // A Panzerfaust lined up fires the PF, never the unit's own FP.
@@ -5342,7 +5373,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (locs.length < 2) {
       const at = firstFireAt(hex) ?? locs[0] ?? hex;
       const pb = isPillboxLoc(at) ? (enemyNames(at) ? t('screen.preview.pillbox') : t('screen.preview.pillboxUnknown')) : '';
-      return [action(pb ? t('screen.preview.attackAt', { label: pb }) : t('screen.preview.attack'), () => { setTarget(at); setSnapAim(false); setSprayWith(null); }, { icon: '◎', active: target === at && !snapAim, disabled: noFirers, hint: pb ? t('screen.preview.pillboxOnly', { hint }) : hint })];
+      return [action(pb ? t('screen.preview.attackAt', { label: pb }) : t('screen.preview.attack'), () => { setTarget(at); setSnapAim(false); setSprayWith(null); setFaceAim(null); }, { icon: '◎', active: target === at && !snapAim && !faceAimAt(at), disabled: noFirers, hint: pb ? t('screen.preview.pillboxOnly', { hint }) : hint })];
     }
     // Full ASL (B30.34): an attack on a pillbox hex reaches the pillbox only when the pillbox is its target Location, and
     // the other way round; an Area Target Type shot reaches both (said in the ordnance panel).
@@ -5351,7 +5382,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const outside = !isPillboxLoc(l) && locName(l) === t('screen.loc.outsidePillbox');
       const label = isPillboxLoc(l) ? (names ? t('screen.preview.pillboxNames', { names }) : t('screen.preview.pillboxUnknown')) : outside ? t('screen.preview.outsideNames', { names }) : t('screen.preview.locNames', { loc: locName(l), names });
       const scoped = isPillboxLoc(l) ? t('screen.preview.pillboxOnly', { hint }) : outside ? t('screen.preview.outsideOnly', { hint }) : hint;
-      return action(t('screen.preview.attackAt', { label }), () => { setTarget(l); setSprayWith(null); }, { icon: '◎', active: target === l, disabled: noFirers, hint: scoped });
+      return action(t('screen.preview.attackAt', { label }), () => { setTarget(l); setSprayWith(null); setFaceAim(null); }, { icon: '◎', active: target === l && !faceAimAt(l), disabled: noFirers, hint: scoped });
     });
   }
   /** Rout steps up or down the stairs of the unit's own hex (full ASL: rout by Location, ASLRB A10.51, B23.4). */
@@ -6533,8 +6564,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const where = cave ? (l === cave ? locName(cave) : 'the hill') : 'this hex';
             const caveHint = l === cave ? ` (${caves?.rule ?? 'SSR'}: any HE KIA eliminates the Cave and its contents)` : '';
             items.push(action(turn !== null ? `Turn the Gun and fire at ${where}` : `Fire at ${where}`, () => fireGunAt(l), { icon: '✦', hint: hints.fire + caveHint }));
-            items.push(action(cave ? `Preview shot at ${where}` : t('screen.gunShot.preview'), () => setTarget(l), { icon: '◎', active: target === l, hint: hints.preview }));
+            items.push(action(cave ? `Preview shot at ${where}` : t('screen.gunShot.preview'), () => { setTarget(l); setFaceAim(null); }, { icon: '◎', active: target === l && !faceAimAt(l), hint: hints.preview }));
           }
+          // Full ASL Climbing (ASLRB B11.42): the units on the cliff face are shot at at their corner of the hex, each corner
+          // an entry of its own; a shot at the hex reaches none of them. Defensive First Fire is at the moving stack.
+          if (decision.kind !== 'firstFire' && gunShot.targetType !== 'VTT')
+            for (const { corner, names } of climbCornersAt(hex)) {
+              const label = cornerLabel(statics.map, hex, corner);
+              const shot = buildShot(hex, undefined, corner);
+              const why = shot && owner ? plain(env.query('ordnance.illegal', { shot, mode: gunMode(), side: owner }, null)) : null;
+              items.push(action(t(turn !== null ? 'screen.fireWheel.gunTurnAtCorner' : 'screen.fireWheel.gunAtCorner', { corner: label, units: names }), () => fireGunAt(hex, undefined, corner), { icon: '✦', ...(why ? { disabled: true, hint: why } : { hint: t('screen.fireWheel.gunAtCornerHint') }) }));
+              items.push(action(t('screen.fireWheel.gunPreviewCorner', { corner: label }), () => { setTarget(hex); setFaceAim({ target: hex, spray: null, face: corner }); }, { icon: '◎', active: target === hex && faceAimAt(hex)?.face === corner, hint: hints.preview }));
+            }
         }
       } else if (declared && !enemyHere && !gunShot && !pfShot && maybePillbox) {
         items.push(possiblePillboxItem());
@@ -6578,6 +6619,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               ...(why ? { disabled: true, hint: why } : { hint: t('screen.fireWheel.atCornerHint') }),
             });
           });
+        const facePreviews = () =>
+          faceCorners.map(({ corner }) =>
+            action(t('screen.fireWheel.previewCorner', { corner: cornerLabel(statics.map, hex, corner) }), () => { setTarget(hex); setSnapAim(false); setSprayWith(null); setFaceAim({ target: hex, spray: null, face: corner }); }, {
+              icon: '◎',
+              active: target === hex && !sprayWith && faceAimAt(hex)?.face === corner,
+              hint: t('screen.preview.hint'),
+            }),
+          );
         // Defensive First Fire: greyed with the engine's reason when the declaration may not stand (a unit using FPF must fire its
         // usable MG up to its capability, ASLRB A8.31, A7.353).
         const dffWhy = (at: HexId) => (decision.kind === 'firstFire' && owner && ms ? fireRefusal({ ...buildDecl(at) }, firstFireTargetsAt(env, ms, at)) : null);
@@ -6595,6 +6644,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         items.push(...mgItems(enemyLocs.length < 2 ? [firstFireAt(hex) ?? enemyLocs[0] ?? hex] : enemyLocs));
         items.push(...snapItems(hex));
         items.push(...sprayItems(enemyLocs.length < 2 ? [firstFireAt(hex) ?? enemyLocs[0] ?? hex] : enemyLocs));
+        for (const c of faceCorners) items.push(...sprayItems([hex], { corner: c.corner, label: cornerLabel(statics.map, hex, c.corner) }));
         if (maybePillbox && !enemyLocs.some(isPillboxLoc)) items.push(possiblePillboxItem());
         if (loneFt && !ftOnlyAfvs)
           for (const v of unitsHere.filter((p) => p.side !== owner && vehicleDef(env, p) && !p.tags['wreck']))
@@ -6612,6 +6662,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 }),
               );
         items.push(...previewItems(hex, false));
+        items.push(...facePreviews());
       } else if (enemyHere) {
         items.push(...previewItems(hex, selected.size === 0));
       }
@@ -6637,6 +6688,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             );
           }
         }
+        // Full ASL Climbing (ASLRB B11.42): at the units on the cliff face at each corner of the hex, an entry of its own;
+        // a DC Thrown at the hex reaches none of them. Never from the hex of the face itself (A23.61).
+        if (decision.kind !== 'firstFire')
+          for (const c of climbCornersAt(hex))
+            for (const e of dcThrowEntries(shownEnv, hex, dcMode, owner, (d) => fireRefusal(d), dcName, { face: { corner: c.corner, label: cornerLabel(statics.map, hex, c.corner), units: c.names } })) {
+              if (e.throwers.every((x) => locOf(shownEnv.state, shownEnv.state.pieces[x.unit]!) === hex)) continue;
+              items.push(action(e.label, () => (e.live.length === 1 ? fireWith(e.live[0]!.decl) : setDcPick({ kind: 'throw', entry: e, mode: dcMode, target: hex })), { icon: '✸', disabled: e.disabled, hint: e.hint }));
+            }
       }
       // Full ASL Set DC detonation (ASLRB A23.7, A23.71): on the wheel of the Set DC's hex, in a friendly fire phase and in
       // Defensive First Fire at a stack moving in its Location; greyed with the engine's reason.
@@ -9413,7 +9472,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   preview={gunPreview}
                   ife={gunIfePreview}
                   onCancel={() => { setDeclared(false); setTarget(null); setGunShot(null); setSelected(new Set()); }}
-                  {...(gunShot.targetType === 'ATT' && target ? { onFire: () => fireGunAt(target) } : {})}
+                  {...(gunShot.targetType === 'ATT' && target ? { onFire: () => fireGunAt(target, undefined, faceAimAt(target)?.face) } : {})}
                   leaders={gunLeaders}
                   {...(gunShot.director ? { director: gunShot.director } : {})}
                   onDirector={(id) => {
@@ -9510,7 +9569,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   {target && (
                     <div className="row">
                       <span>{t('screen.composer.target')}</span>
-                      <b>{sprayWith ? t('screen.composer.spray', { hex: hexLabel(target), other: hexLabel(sprayWith) }) : hexLabel(target)}</b>
+                      <b>{sprayWith ? t('screen.composer.spray', { hex: aimName(target, fireDecl?.face), other: aimName(sprayWith, fireDecl?.sprayFace) }) : aimName(target, fireDecl?.face)}</b>
                     </div>
                   )}
                   {fullAsl && fireDecl && fireDecl.sw.map((w) => arcNote(env, w)).filter(Boolean).map((n) => <div key={n!} className="muted">{n}</div>)}
@@ -9521,7 +9580,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         firePreview.spray.map((x) => (
                           <div key={x.loc} className="spray-loc">
                             <div className="big">
-                              {tx('screen.preview.sprayLoc', { hex: hexLabel(x.loc), fp: x.fp, column: <b>{x.column ?? '—'}</b>, drm: `${x.drm >= 0 ? '+' : ''}${x.drm}` })}
+                              {tx('screen.preview.sprayLoc', { hex: aimName(x.loc, 'face' in x ? x.face : undefined), fp: x.fp, column: <b>{x.column ?? '—'}</b>, drm: `${x.drm >= 0 ? '+' : ''}${x.drm}` })}
                             </div>
                             <div className="muted">{[...x.notes, ...(x.residualOnly ? [t('screen.preview.residualOnly')] : [])].join(' · ')}</div>
                           </div>

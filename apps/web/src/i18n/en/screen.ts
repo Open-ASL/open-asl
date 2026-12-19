@@ -304,6 +304,8 @@ export const screen = {
 
   /** The fire preview in the orders panel. */
   'screen.firePreview.selectFirers': 'Select firing units or SW',
+  /** The previewed attack is at the units Climbing at a corner of the hex (ASLRB B11.42). */
+  'screen.firePreview.atCorner': 'At the {corner} corner of the cliff: the units on its face there, no TEM of the hex',
   'screen.firePreview.snap':
     'Snap Shot at {hexside}: ½ FP (Area Fire), no TEM, FFNAM or FFMO; traced to both corners of the hexside',
   'screen.firePreview.losLater': 'LOS and hindrances are checked when you fire',
@@ -1411,6 +1413,15 @@ export const screen = {
   'screen.fireWheel.atCorner': 'Fire at the {corner} corner of the cliff: {units}',
   'screen.fireWheel.atCornerHint':
     "Fire at the units Climbing at this corner: the LOS is traced to the corner at each unit's level, and the fire reaches only the units on the cliff face there that are seen; no TEM of the hex (ASLRB B11.42)",
+  /** A corner of a hex's cliff face as a target, in a label that names targets ("Spraying Fire (A9.5) at …"; "… and …"). */
+  'screen.fireWheel.cornerOfHex': 'the {corner} corner of the cliff in {hex}',
+  'screen.fireWheel.previewCorner': 'Preview attack at the {corner} corner of the cliff',
+  /** A Gun's shot at the units Climbing at one corner of the hex (ASLRB B11.42). */
+  'screen.fireWheel.gunAtCorner': 'Fire at the {corner} corner of the cliff: {units}',
+  'screen.fireWheel.gunTurnAtCorner': 'Turn the Gun and fire at the {corner} corner of the cliff: {units}',
+  'screen.fireWheel.gunAtCornerHint':
+    'The shot is traced to this corner and a hit is on the units Climbing there alone: no TEM of the hex on the To Hit DR, -2 for their Hazardous Movement (ASLRB B11.42)',
+  'screen.fireWheel.gunPreviewCorner': 'Preview shot at the {corner} corner of the cliff',
   /** A Climbing unit as the corner entry lists it: `level` is its Climb counter's level. */
   'screen.fireWheel.climberAtLevel': '{unit} (level {level})',
   /** A left click on a hex with enemy units on its cliff face opens the wheel (ASLRB B11.42). */

@@ -181,7 +181,7 @@ const FIRE_MODE_NAME = {
   advancing: 'game.describe.modeAdvancing',
   bounding: 'game.describe.modeBounding',
 } as const satisfies Record<string, MessageKey>;
-/** A kind of fire, marked when it was declared at a corner of a cliff face (`face`, ASLRB B11.42). */
+/** A kind of fire, or a target hex, marked when the attack was declared at a corner of a cliff face (`face`, ASLRB B11.42). */
 const atCliffCorner = (kind: string, face: number | undefined): string => (face !== undefined ? t('game.describe.attackAtCliffCorner', { kind }) : kind);
 
 /** A fire attack's kind as the log calls it; plain "Fire" for a mode it does not name. */
@@ -2226,7 +2226,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         const ammoText = ammo && ammo !== 'HE' ? `, ${ammoName(ammo) ?? ammo}` : '';
         const shot = {
           weapon: name(p['weapon'] as string),
-          target: hexLabel(p['target'] as string),
+          target: atCliffCorner(hexLabel(p['target'] as string), p['face'] as number | undefined),
           type: `${p['targetType']}${ammoText}`,
           range: p['range'] as number,
           th: p['th'] as number,
@@ -2309,7 +2309,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
           seq: e.seq,
           kind: 'fire',
           text: (() => {
-            const noLos = { weapon: name(p['weapon'] as string), target: `${hexLabel(p['target'] as string)}${p['ammo'] ? ` (${p['ammo']})` : ''}`, blockedBy: p['blockedBy'] as string };
+            const noLos = { weapon: name(p['weapon'] as string), target: `${atCliffCorner(hexLabel(p['target'] as string), p['face'] as number | undefined)}${p['ammo'] ? ` (${p['ammo']})` : ''}`, blockedBy: p['blockedBy'] as string };
             return p['noAmmo'] ? t('game.describe.noLosNoAmmo', noLos) : p['dr'] ? t('game.describe.noLosFiredDr', { ...noLos, dr: drText(p['dr'] as number[]) }) : t('game.describe.noLosFired', noLos);
           })(),
           ...(() => {
@@ -2611,7 +2611,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       case 'asl.dc.throw': {
         const v = p['vehicle'] as string | undefined;
         // The DRM in numbers, the AFPh's included (ASLRB A23.6).
-        const params = { thrower: name(p['thrower'] as string), hex: hexLabel(p['target'] as string), mode: fireModeName(p['mode'] as string), x: String(p['x']), drm: `+2${p['afph'] ? ' +1 (AFPh)' : ''}` };
+        const params = { thrower: name(p['thrower'] as string), hex: atCliffCorner(hexLabel(p['target'] as string), p['face'] as number | undefined), mode: fireModeName(p['mode'] as string), x: String(p['x']), drm: `+2${p['afph'] ? ' +1 (AFPh)' : ''}` };
         const own = p['throwerAttack'] ? { from: hexLabel(p['from'] as string), ownDrm: `+3${p['afph'] ? ' +1' : ''}` } : null;
         const reason = String(p['throwerSpared'] ?? '');
         const text = v

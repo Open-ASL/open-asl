@@ -313,13 +313,13 @@ export interface DcThrowerChoice {
  * the map possess within a hex of the target, each with its declaration, its X# and the engine's refusal (judged as the
  * declaration is, with `moving` the moving units in Defensive First Fire). Nothing in it depends on what a "?" hides.
  */
-export function dcThrowerChoices(env: QueryEnv, target: LocId, mode: FireMode, side: SideId, opts: { vehicle?: PieceId; moving?: PieceId[] } = {}): DcThrowerChoice[] {
+export function dcThrowerChoices(env: QueryEnv, target: LocId, mode: FireMode, side: SideId, opts: { vehicle?: PieceId; moving?: PieceId[]; /** The corner of the target hex whose Climbing units it is Thrown at (B11.42). */ face?: number } = {}): DcThrowerChoice[] {
   const map = statics(env).map;
   const out: DcThrowerChoice[] = [];
   for (const p of Object.values(env.state.pieces).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (p.side !== side || p.loc.kind !== 'hex' || !kindOf(env, p) || map.distance(p.loc.hex, hexOfLoc(target)) > 1) continue;
     for (const w of swHeldBy(env.state, p.id).filter((s) => isDc(env, s.id)).sort((a, b) => (a.id < b.id ? -1 : 1))) {
-      const decl: FireDeclaration = { units: [], sw: [w.id], target, dcThrow: p.id, ...(opts.vehicle !== undefined ? { vsVehicle: opts.vehicle } : {}) };
+      const decl: FireDeclaration = { units: [], sw: [w.id], target, dcThrow: p.id, ...(opts.vehicle !== undefined ? { vsVehicle: opts.vehicle } : {}), ...(opts.face !== undefined ? { face: opts.face } : {}) };
       const why = env.query('fire.illegal', { decl, mode, side, ...(opts.moving ? { moving: opts.moving } : {}) }, null);
       out.push({ unit: p.id, dc: w.id, decl, x: dcThrownX(env, w.id, p.id), why });
     }

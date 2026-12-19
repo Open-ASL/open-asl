@@ -136,10 +136,10 @@ export function dcThrowEntries(
   side: SideId,
   refusal: (d: FireDeclaration) => string | null,
   name: (id: PieceId) => string,
-  opts: { moving?: PieceId[] } = {},
+  opts: { moving?: PieceId[]; /** Full ASL: Thrown at the units Climbing at this corner of the hex (ASLRB B11.42): its words and theirs. */ face?: { corner: number; label: string; units: string } } = {},
 ): DcThrowEntry[] {
   const throwersFor = (vehicleId?: PieceId): DcThrower[] =>
-    dcThrowerChoices(env, target, mode, side, { ...(vehicleId ? { vehicle: vehicleId } : {}), ...(opts.moving ? { moving: opts.moving } : {}) }).map((c) => ({
+    dcThrowerChoices(env, target, mode, side, { ...(vehicleId ? { vehicle: vehicleId } : {}), ...(opts.moving ? { moving: opts.moving } : {}), ...(opts.face ? { face: opts.face.corner } : {}) }).map((c) => ({
       ...c,
       why: refusal(c.decl),
       hex: hexOfLoc(locOf(env.state, env.state.pieces[c.unit]!)!),
@@ -163,6 +163,13 @@ export function dcThrowEntries(
     }
     return { label, target, ...(vehicleId ? { vsVehicle: vehicleId } : {}), throwers, live, disabled: live.length === 0, hint };
   };
+  // At a corner of a cliff face: the one entry, on the units Climbing there (no AFV is predesignated at a corner).
+  if (opts.face) {
+    const atCorner = entry(t('game.demolition.throwAtCorner', { corner: opts.face.label, units: opts.face.units }), undefined, (th) =>
+      t(th && dcThrownAfph(env, mode, th.unit, th.dc) ? 'game.demolition.cornerLeadAfph' : 'game.demolition.cornerLead'),
+    );
+    return atCorner ? [atCorner] : [];
+  }
   const out: DcThrowEntry[] = [];
   const plain = entry(t('game.demolition.throw'), undefined, (th) => {
     const afph = th ? dcThrownAfph(env, mode, th.unit, th.dc) : false;

@@ -178,7 +178,8 @@ export const gunsModule: RuleModule = {
       id: 'sk2.hip.allowed.base',
       query: 'hip.allowed',
       layer: 0,
-      // An Emplaced Gun may always set up hidden unless on a paved road (SK4 6.4).
+      // SK4 6.3–6.4 (example, p. 22): a non-crew gets neither Emplacement nor Gun HIP.
+      // A paved road also prevents Gun HIP, even with a crew.
       apply: (_v, { gun, hex, holder }, env) => !hasFeature(env, hex, 'road:paved') && !gunCrewRefusal(env, gun, holder),
     });
     // A Gun's default post faces the enemy's front and hides where the rules allow (SK4 6.4): what a player would do.

@@ -33,6 +33,7 @@ describe('a Gun set up by hand hides by default (SK4 6.4)', () => {
     expect([...setupHip(env, ['g40'], { g40: 'yM5' }, new Set(), { g40: 'sq' })]).toEqual([]);
     expect(gunHipRefusal(env, 'g40', 'yM5', { g40: 'sq' }, false)).toMatch(/crew/i);
     expect(gunHipRefusal(env, 'g40', 'yM5', { g40: 'c1' }, false)).toBeNull();
+    expect([...setupHip(env, ['g40'], { g40: 'yM5' }, new Set(), { g40: 'c1' })]).toEqual(['g40']);
   });
 
   it('is never hidden on a paved road, nor before it is placed', () => {

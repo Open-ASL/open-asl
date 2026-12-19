@@ -231,6 +231,11 @@ export interface FireDeclaration {
    */
   spray?: LocId;
   /**
+   * Full ASL, a spray whose second target is the units Climbing at one corner of the `spray` Location's hex (ASLRB B11.42,
+   * A9.5): that corner, as `face` is the first target's. Never set in the Starter Kit.
+   */
+  sprayFace?: number;
+  /**
    * A second SMC firing a SMC's MG with him, by MG: "two SMC stacked together may fire any one MG at full FP" (SK1/SK4 4.1;
    * ASLRB A9.12); without one a lone SMC fires it as Area Fire. The helper uses a SW (SK1 4.0): he loses his leadership for
    * the phase.
@@ -455,6 +460,11 @@ declare module '@asl/engine' {
      * (unchecked: the caller validates each). None in the Starter Kit; full ASL a bounded set (`asl/sprayingFire.ts`).
      */
     'fire.sprayOptions': { ctx: { decl: FireDeclaration; mode: FireMode; side: SideId; moving?: PieceId[] }; value: FireDeclaration[] };
+    /**
+     * Full ASL: the corners of the target Location's hex with units on a cliff face `side` may fire at (ASLRB B11.42), each a
+     * target of its own (`FireDeclaration.face`); none in the Starter Kit (`asl/climbing.ts`).
+     */
+    'fire.faces': { ctx: { target: LocId; side: SideId }; value: number[] };
     /** Whether a unit may use Spraying Fire (full ASL, ASLRB A1.22, A7.34: a squad whose counter's Range is underlined). */
     'unit.sprayingFire': { ctx: { unit: PieceId }; value: boolean };
     /** Whether a Defensive First Fire attack leaves Residual FP (not a Snap Shot, ASLRB A8.223). */
@@ -1971,9 +1981,10 @@ export function buildAttacks(
   const first = buildAttack(env, decl, mode, side, moving, movingInfo);
   if (decl.spray === undefined) return [first];
   const locs: [LocId, LocId] = [decl.target, decl.spray];
-  // The second Location: no Bypass point, Snap Shot hexside or corner of a cliff face (they belong to the first Location).
-  const { at: _at, snap: _snap, face: _face, spray: _spray, ...rest } = decl;
-  const second = buildAttack(env, { ...rest, target: decl.spray }, mode, side, moving ? [] : undefined);
+  // The second Location: no Bypass point or Snap Shot hexside (they belong to the first Location), and its own corner of a
+  // cliff face, if the spray is at the units Climbing there (`sprayFace`).
+  const { at: _at, snap: _snap, face: _face, spray: _spray, sprayFace, ...rest } = decl;
+  const second = buildAttack(env, { ...rest, target: decl.spray, ...(sprayFace !== undefined ? { face: sprayFace } : {}) }, mode, side, moving ? [] : undefined);
   return [
     { ...first, spray: { locs } },
     { ...second, spray: { locs, ...(moving ? { residualOnly: true as const } : {}) } },
@@ -1983,8 +1994,8 @@ export function buildAttacks(
 /** The declaration as aimed at one of its attacks' Locations (a Spraying Fire declaration's second Location: its own aim). */
 const declAt = (decl: FireDeclaration, attack: FireAttackCtx): FireDeclaration => {
   if (attack.target === decl.target) return decl;
-  const { at: _at, snap: _snap, face: _face, ...rest } = decl;
-  return { ...rest, target: attack.target };
+  const { at: _at, snap: _snap, face: _face, sprayFace, ...rest } = decl;
+  return { ...rest, target: attack.target, ...(sprayFace !== undefined ? { face: sprayFace } : {}) };
 };
 
 function resolveFire(
@@ -2006,6 +2017,7 @@ function resolveFire(
     ...(a.target === decl.target && decl.at ? { at: decl.at } : {}),
     ...(a.target === decl.target && decl.snap ? { snap: decl.snap } : {}),
     ...(a.target === decl.target && decl.face !== undefined ? { face: decl.face } : {}),
+    ...(a.target !== decl.target && decl.sprayFace !== undefined ? { face: decl.sprayFace } : {}),
     ...(a.spray ? { spray: a.spray.locs } : {}),
     // Full ASL: a Gun's IFE fired by two SMC, its possessor and the second SMC, for the log (ASLRB A21.13).
     ...(() => {
@@ -2282,7 +2294,8 @@ function recordFireLog(ctx: Ctx, decl: FireDeclaration, opts: { moving?: PieceId
   const exp = opts.moving ? expenditureKey(ctx) : undefined;
   const sightedParts = sighted.flatMap((a) => a.parts);
   for (const target of [decl.target, ...(decl.spray !== undefined ? [decl.spray] : [])]) {
-    const aim = fgTarget({ target, ...(target === decl.target && decl.snap ? { snap: decl.snap } : {}), ...(target === decl.target && decl.face !== undefined ? { face: decl.face } : {}) });
+    const face = target === decl.target ? decl.face : decl.sprayFace;
+    const aim = fgTarget({ target, ...(target === decl.target && decl.snap ? { snap: decl.snap } : {}), ...(face !== undefined ? { face } : {}) });
     // Against a moving stack each attack adds its pieces again, so the log counts how often each fired on the expenditure.
     for (const p of new Map(sightedParts.filter((p) => !(p.kind === 'mol' && smc(ctx, pieceOf(ctx, p.piece)))).map((p) => [p.piece, p])).values()) {
       const k = pairKey(firerLoc(ctx, p.firer), aim, exp);

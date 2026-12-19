@@ -5,13 +5,16 @@ import { hexsideCrossing } from '../common/map';
 import { byId, defOf, statics, swHeldBy } from '../common/pieces';
 import { UNKNOWN_DEF_ID } from '../common/statics';
 import { PHASE_DECISION } from '../common/turn';
-import { firingSideOf, simpleDeclarations, type FireAttackCtx } from '../sk1/fire';
+import { firingSideOf, simpleDeclarations, type FireAttackCtx, type FireDeclaration } from '../sk1/fire';
 import { eliminate } from '../sk1/morale';
 import { terrainOf, type LosTrace } from '../sk1/terrain';
 import { moveInternals, moveState, ppCarried, type MoveState } from '../sk1/movement';
 import { T, isBroken, isCx, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
 import { weatherOf } from '../sk1/weather';
-import { levelOf } from '../sk2/elevation';
+import { heightOf, levelOf } from '../sk2/elevation';
+import { isSmokeAmmo } from '../sk2/ammo';
+import type { ShotCtx } from '../sk2/ordnance';
+import { shotWeaponOf } from '../sk2/status';
 import { isHidden } from '../sk2/status';
 import { concealedAt, standInDoneTags } from '../sk4/status';
 import { cliffBetween } from './cliffs';
@@ -52,12 +55,20 @@ import { windAt } from './wind';
  *   on the face and off it needs both LOS.
  * - B11.43: each level of the face stacks apart from the hex and from the other levels (`stack.apart`,
  *   `asl/overstacking.ts`).
- * Not here: ordnance aimed at a corner of the face (a shot at the hex it sees only at a Climbing unit's corner), a Fire
- * Lane, Spraying Fire or a Thrown DC at a corner, the LOS between two units each on a face (traced from the firer's
- * corner to the hex), the overstacking penalty of the face's own attacks (A5.12), OBA's
- * line of fire (B11.42), unpossessed equipment on the face (B11.43), the pin on stepping off under another movement
- * penalty (B11.432), berserk units, scaling buildings and bridges (B11.4), the TEM in an ordnance shot's To Hit DR at
- * a hex whose only targets are on the face (B11.42).
+ * - B11.42, the other attacks at a corner. Ordnance (`OrdnanceShot.face`): the Infantry or Area Target Type, or IFE, by
+ *   Direct Fire, its LOS to the corner; its To Hit DR has no TEM of the hex, Height Advantage, wall or entrenchment, and
+ *   takes the -2 of Hazardous Movement, which the IFT DR of its hit then does not take again; a hit is on the units at the
+ *   corner the weapon sees, and a Direct Fire shot at the hex reaches no unit on a face. The same To Hit DRM hold for
+ *   Defensive First Fire at a stack Climbing, traced to its corner where the hex centre is out of sight. A mortar's fire is
+ *   placed in the hex (the Indirect Fire sentence above), never at a corner. Spraying Fire: either target point, or both,
+ *   may be a corner (`FireDeclaration.face`, `sprayFace`; `asl/sprayingFire.ts`). A Thrown DC: at the units at a corner
+ *   the thrower sees that are not a full level above him (`asl/dcThrown.ts`). A Fire Lane attacks a unit on the face only
+ *   at the level of the Location it exerts FP in and where its manning Infantry sees the unit's corner
+ *   (`'fireLane.reaches'`), and none is declared with fire at a stack on the face off the MG's level.
+ * Not here: the LOS between two units each on a face (traced from the firer's corner to the hex), the overstacking penalty
+ * of the face's own attacks (A5.12), OBA's line of fire (B11.42), unpossessed equipment on the face (B11.43), the pin on
+ * stepping off under another movement penalty (B11.432), berserk units, scaling buildings and bridges (B11.4), Bounding
+ * First Fire and Residual FP at a corner, a Snap Shot or a MOL at one.
  */
 
 /** The level a unit stands at on a cliff face (the Climb counter's number). */
@@ -143,6 +154,26 @@ export const faceTargets = (env: QueryEnv, target: LocId, corner: number, side: 
   Object.values(env.state.pieces)
     .filter((p) => p.side !== side && p.loc.kind === 'hex' && p.loc.hex === hexOfLoc(target) && climbFace(p)?.corner === corner)
     .sort(byId);
+
+/** The corners of `target`'s hex with units on a cliff face that `side` fires on (B11.42), in order. */
+export const faceCorners = (env: QueryEnv, target: LocId, side: SideId): number[] => [
+  ...new Set(
+    Object.values(env.state.pieces)
+      .filter((p) => p.side !== side && p.loc.kind === 'hex' && p.loc.hex === hexOfLoc(target))
+      .map((p) => climbFace(p)?.corner)
+      .filter((c): c is number => c !== undefined),
+  ),
+].sort();
+
+/** The best LOS from `from` to the units of the other side Climbing at `corner` of `target`'s hex: a clear one with the least Hindrance, else the first blocked. */
+function faceLos(env: QueryEnv, from: LocId, target: LocId, corner: number, side: SideId, fallback: LosTrace): LosTrace {
+  const traces = faceTargets(env, target, corner, side).map((p) => climberLos(env, from, p));
+  const seen = traces.filter((t) => t.clear).sort((a, b) => a.hindrance - b.hindrance)[0];
+  return seen ? { ...seen, faceOnly: true as const } : (traces[0] ?? fallback);
+}
+
+/** An ordnance shot aimed at units on a cliff face: at their corner, or Defensive First Fire at a stack all of it Climbing. */
+const shotAtFace = (sc: ShotCtx, env: QueryEnv): boolean => sc.shot.face !== undefined || (!!sc.moving?.length && sc.moving.every((u) => isClimbing(env.state.pieces[u])));
 
 const isInfantry = (env: QueryEnv, p: Piece) => !!mmc(env, p) || !!smc(env, p);
 /** A "?" counter of a concealed stack: it goes where its units go and is no unit itself. */
@@ -415,11 +446,21 @@ export const aslClimbingModule: RuleModule = {
       apply(v, { decl, side, moving }, env) {
         if (v || decl.face === undefined) return v;
         if (moving || env.state.phase === 'MPh') return 'Defensive First Fire is at the moving stack: on a cliff face it is traced to the corner it Climbs at (ASLRB B11.42)';
-        if (decl.at || decl.snap || decl.spray !== undefined || decl.vsVehicle !== undefined || decl.fireLane?.length || decl.dcThrow !== undefined) return 'Fire at a corner of a cliff face is an attack of its own on the units Climbing there (ASLRB B11.42)';
+        if (decl.at || decl.snap || decl.vsVehicle !== undefined || decl.fireLane?.length || decl.mol !== undefined) return 'Fire at a corner of a cliff face is an attack of its own on the units Climbing there (ASLRB B11.42)';
         if (!faceTargets(env, decl.target, decl.face, side).length) return `No enemy unit is Climbing at that corner of ${hexOfLoc(decl.target)} (ASLRB B11.42)`;
         return null;
       },
     });
+    // A spray's second target point at a corner (`sprayFace`) is judged as the first's, by the spray's own check of its
+    // second Location (`asl/sprayingFire.ts`); without a spray it names nothing.
+    r.contribute({
+      id: 'asl.climb.spray-face',
+      query: 'fire.illegal',
+      layer: 50,
+      ref: 'ASLRB B11.42, A9.5',
+      apply: (v, { decl }) => v ?? (decl.sprayFace !== undefined && decl.spray === undefined ? 'Only Spraying Fire has a second target point (ASLRB A9.5)' : null),
+    });
+    r.contribute({ id: 'asl.climb.faces', query: 'fire.faces', ref: 'ASLRB B11.42', apply: (v, { target, side }, env) => [...new Set([...v, ...faceCorners(env, target, side)])].sort() });
     // Offered to `legal()`: each simple declaration at a hex with enemy units on a face, at each of their corners.
     r.contribute({
       id: 'asl.climb.face-offered',
@@ -432,7 +473,10 @@ export const aslClimbingModule: RuleModule = {
           if (f && !corners.get(f.lower)?.includes(f.corner)) corners.set(f.lower, [...(corners.get(f.lower) ?? []), f.corner].sort());
         }
         if (!corners.size) return v;
-        return [...v, ...simpleDeclarations(env, side, [...corners.keys()].sort(), mode).flatMap((decl) => (corners.get(hexOfLoc(decl.target)) ?? []).map((face) => ({ ...decl, face })))];
+        const atCorners: FireDeclaration[] = simpleDeclarations(env, side, [...corners.keys()].sort(), mode).flatMap((decl) => (corners.get(hexOfLoc(decl.target)) ?? []).map((face) => ({ ...decl, face })));
+        // And each of them as Spraying Fire with a Location beside it, or with a corner there (A9.5).
+        const sprays = atCorners.filter((decl) => decl.dcThrow === undefined).flatMap((decl) => env.query('fire.sprayOptions', { decl, mode, side }, [] as FireDeclaration[]));
+        return [...v, ...atCorners, ...sprays];
       },
     });
     // B11.431, B11.42: the LOS of fire by a unit on the face is from its corner; fire at a corner of the hex is traced to
@@ -461,11 +505,7 @@ export const aslClimbingModule: RuleModule = {
         const firer = decl.units?.[0] ?? decl.sw?.[0];
         const side = firer === undefined ? undefined : firingSideOf(env, firer);
         if (side === undefined) return v;
-        if (decl.face !== undefined) {
-          const traces = faceTargets(env, decl.target, decl.face, side).map((p) => climberLos(env, from, p));
-          const seen = traces.filter((t) => t.clear).sort((a, b) => a.hindrance - b.hindrance)[0];
-          return seen ? { ...seen, faceOnly: true as const } : (traces[0] ?? v);
-        }
+        if (decl.face !== undefined) return faceLos(env, from, decl.target, decl.face, side, v);
         if (v.clear || decl.at || decl.snap || env.state.phase !== 'MPh') return v;
         const hex = hexOfLoc(decl.target);
         const seen = Object.values(env.state.pieces)
@@ -535,8 +575,106 @@ export const aslClimbingModule: RuleModule = {
       query: 'fire.unitDrm',
       ref: 'ASLRB B11.42',
       label: '-2 Hazardous Movement (Climbing)',
-      when: ({ unit }, env) => isClimbing(env.state.pieces[unit]),
+      // Once: an ordnance shot aimed at the unit took it on its To Hit DR (`asl.climb.th.hazardous`; case 21 as it Climbs).
+      when: ({ attack, unit }, env) => isClimbing(env.state.pieces[unit]) && !(attack.ordnance && (attack.face !== undefined || attack.moving?.hazardous)),
       apply: (v) => v - 2,
+    });
+    // B11.42, ordnance at units on the face: a shot at their corner, by Direct Fire on the Infantry or Area Target Type.
+    r.contribute({
+      id: 'asl.climb.ordnance-face',
+      query: 'ordnance.illegal',
+      layer: 50,
+      ref: 'ASLRB B11.42',
+      apply(v, { shot, side, moving }, env) {
+        if (v || shot.face === undefined) return v;
+        if (moving || env.state.phase === 'MPh') return 'Defensive First Fire is at the moving stack: on a cliff face it is traced to the corner it Climbs at (ASLRB B11.42)';
+        if (shot.targetType === 'VTT') return 'A shot at a corner of a cliff face is at the units Climbing there: not the Vehicle Target Type (ASLRB B11.42)';
+        const w = env.state.pieces[shot.weapon];
+        if (w && shotWeaponOf(env, w)?.type === 'MTR') return "A mortar's Indirect Fire is placed in the hex, not at a corner of its cliff face (ASLRB B11.42)";
+        if (shot.ammo !== undefined && isSmokeAmmo(shot.ammo)) return 'SMOKE is placed in the hex, not at a corner of its cliff face';
+        if (!faceTargets(env, shot.target, shot.face, side).length) return `No enemy unit is Climbing at that corner of ${hexOfLoc(shot.target)} (ASLRB B11.42)`;
+        return null;
+      },
+    });
+    // Its LOS is to that corner; Defensive First Fire by Direct Fire at a stack on the face whose hex centre is out of sight
+    // is traced to the stack's corner, as Small Arms fire is.
+    r.contribute({
+      id: 'asl.climb.ordnance-los',
+      query: 'ordnance.los',
+      ref: 'ASLRB B11.42',
+      apply(v, { from, shot, side, moving }, env) {
+        if (shot.face !== undefined) return faceLos(env, from, shot.target, shot.face, side, v);
+        const w = env.state.pieces[shot.weapon];
+        if (v.clear || !moving || (w && shotWeaponOf(env, w)?.type === 'MTR')) return v;
+        const seen = moving
+          .map((u) => env.state.pieces[u])
+          .filter((p): p is Piece => isClimbing(p))
+          .map((p) => climberLos(env, from, p))
+          .filter((t) => t.clear)
+          .sort((a, b) => a.hindrance - b.hindrance)[0];
+        return seen ? { ...seen, faceOnly: true as const } : v;
+      },
+    });
+    // Aimed at a corner it is at the units Climbing there alone; aimed at the hex by Direct Fire, at none on a face.
+    r.contribute({
+      id: 'asl.climb.ordnance-targets',
+      query: 'ordnance.targets',
+      ref: 'ASLRB B11.42',
+      apply(v, { sc }, env) {
+        if (sc.moving || env.state.phase === 'MPh') return v;
+        if (sc.shot.face !== undefined) return v.filter((u) => climbFace(env.state.pieces[u]!)?.corner === sc.shot.face);
+        return sc.def.type === 'MTR' ? v : v.filter((u) => !isClimbing(env.state.pieces[u]));
+      },
+    });
+    // No favourable TEM on its To Hit DR either, and the -2 of Hazardous Movement there (case 21 has it for a stack Climbing
+    // as it is fired on).
+    for (const target of ['sk2.th.tem', 'sk2.th.heightAdvantage', 'asl.roadblock.th', 'asl.ent.th', 'ssr.fortified.th'])
+      r.suppress<'ordnance.thDrm'>({ id: `asl.climb.th.no.${target}`, query: 'ordnance.thDrm', target, ref: 'ASLRB B11.42', label: 'Climbing: no favourable TEM', when: (sc, env) => shotAtFace(sc, env) });
+    r.contribute({
+      id: 'asl.climb.th.hazardous',
+      query: 'ordnance.thDrm',
+      ref: 'ASLRB B11.42',
+      label: '-2 target using Hazardous Movement (Climbing)',
+      when: (sc) => sc.shot.face !== undefined,
+      apply: (v) => v - 2,
+    });
+    r.suppress<'fire.drm'>({
+      id: 'asl.climb.face.no-ch-tem',
+      query: 'fire.drm',
+      target: 'sk2.drm.ch-reversed-tem',
+      ref: 'ASLRB B11.42',
+      label: 'Climbing: no TEM to reverse',
+      when: ({ attack }, env) => attack.face !== undefined || (attack.targets.length > 0 && attack.targets.every((u) => isClimbing(env.state.pieces[u]))),
+    });
+    // A Fire Lane (A9.22, A9.222): it attacks a unit on the face only at the level of the Location it exerts FP in, where
+    // its manning Infantry sees the unit's corner; none is declared with fire at a stack on the face off the MG's level.
+    r.contribute({
+      id: 'asl.climb.lane-reaches',
+      query: 'fireLane.reaches',
+      ref: 'ASLRB B11.42, A9.222',
+      apply: (v, { from, loc }, env) =>
+        v.filter((u) => {
+          const p = env.state.pieces[u];
+          return !p || !isClimbing(p) || (climbLevel(p) === heightOf(env, loc) && climberSeenFrom(env, from, p));
+        }),
+    });
+    r.contribute({
+      id: 'asl.climb.lane-level',
+      query: 'fire.laneIllegal',
+      layer: 150,
+      ref: 'ASLRB A9.22, B11.43',
+      apply(v, { decl }, env) {
+        if (v) return v;
+        const ms = moveState(env);
+        const on = (ms?.units ?? []).map((u) => env.state.pieces[u]).filter((p): p is Piece => isClimbing(p));
+        if (!on.length || !ms?.hex || hexOfLoc(decl.target) !== ms.hex) return v;
+        for (const mg of decl.fireLane ?? []) {
+          const w = env.state.pieces[mg];
+          const from = w ? locOf(env.state, w) : null;
+          if (from && on.some((p) => climbLevel(p) !== heightOf(env, from))) return "A Fire Lane needs a target at the MG's own level: the stack is on the cliff face at another (ASLRB A9.22, B11.43)";
+        }
+        return v;
+      },
     });
     // B11.42: never a favourable TEM, Height Advantage included. The attack's DRM took the hex's TEM for the hex: the
     // unit on the face gives it back, and has none of its own.

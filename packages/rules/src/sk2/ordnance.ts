@@ -61,7 +61,7 @@ import {
   vehicleIfe,
   actionIllegal,
 } from '../sk1/status';
-import { isWoodsRoad, nonInfantryTem, smoke58Counters, smoke58Markers, splitHindrance, targetHexHindrance, terrainOf, type TargetHindrance } from '../sk1/terrain';
+import { isWoodsRoad, nonInfantryTem, smoke58Counters, smoke58Markers, splitHindrance, targetHexHindrance, terrainOf, type LosTrace, type TargetHindrance } from '../sk1/terrain';
 import { AMMO_NAME, AMMO_OUT, ammoColumn, ammoKinds, ammoOut, ammoStatus, defaultAmmo, isSmokeAmmo, leavesResidual, specialAmmoOf } from './ammo';
 import { caChangeDrm, inCoveredArc, mountLabel, nearestSpine, spineChange } from './arc';
 import { emplacementLabel, emplacementThDrm, revealGun } from './guns';
@@ -113,6 +113,12 @@ export interface OrdnanceShot {
    * C9.2), which a lone SMC may always do. Offered only where `'ordnance.heroChoice'` says so.
    */
   asHero?: true;
+  /**
+   * Full ASL, a shot at the units Climbing at one corner of the target hex (ASLRB B11.42): that corner, as
+   * `FireDeclaration.face`. Its LOS is traced to the corner and a hit is on the units on the cliff face there alone; without
+   * it the shot is at the hex and Direct Fire reaches no unit on a face (`asl/climbing.ts`). Never set in the Starter Kit.
+   */
+  face?: number;
 }
 
 /** Tag: the vehicle's MA suffers Low Ammo (SK4 7.2.1; `T3.lowAmmo`, lasting). */
@@ -265,6 +271,17 @@ declare module '@asl/engine' {
      */
     'ordnance.hitSpares': { ctx: { sc: ShotCtx; loc: LocId; units: PieceId[]; indirect: boolean }; value: PieceId[] };
     /**
+     * The LOS of a shot from Location `from`: to the centre of its target Location; full ASL, to the corner of a cliff face it
+     * is aimed at, or at a stack Climbing as it draws Defensive First Fire, to that stack's corner (ASLRB B11.42).
+     */
+    'ordnance.los': { ctx: { from: LocId; shot: OrdnanceShot; side: SideId; moving?: PieceId[] }; value: LosTrace };
+    /**
+     * Full ASL: the units of its target Location a shot is at, of those it would be at there (`units`): those Climbing at
+     * the corner it is aimed at, and no unit on a cliff face when it is aimed at the hex by Direct Fire (ASLRB B11.42). All
+     * of them in the Starter Kit.
+     */
+    'ordnance.targets': { ctx: { sc: ShotCtx; units: PieceId[] }; value: PieceId[] };
+    /**
      * Whether an Infantry Target Type hit in `target`, fired from `from`, attacks this vehicle's crew (SK4 3.2.4: "All enemy
      * targets except for BU AFV in the target hex can be affected by a hit including any Crew Exposed (7.7) units"; 7.12;
      * ASLRB C3.32, D.8B). The AFV itself is never harmed. None without the vehicle rules.
@@ -356,6 +373,10 @@ const scenarioYear = (env: QueryEnv): number | undefined => {
   return m ? Number(m[1]) : undefined;
 };
 
+/** The LOS of a shot fired from Location `from` (`'ordnance.los'`): to the centre of the target Location unless a rule aims it elsewhere. */
+export const shotLos = (env: QueryEnv, from: LocId, shot: OrdnanceShot, side: SideId, moving?: PieceId[]): LosTrace =>
+  env.query('ordnance.los', { from, shot, side, ...(moving ? { moving } : {}) }, env.query('los.trace', { from, to: shot.target }, { clear: true, hindrance: 0, parts: [] }));
+
 /** Build the shot context (no legality checks). */
 export function shotContext(env: QueryEnv, shot: OrdnanceShot, mode: FireMode, side: SideId, opts: { moving?: PieceId[]; movingInfo?: FireAttackCtx['moving'] } = {}): ShotCtx {
   const g = pieceOf(env, shot.weapon);
@@ -366,7 +387,7 @@ export function shotContext(env: QueryEnv, shot: OrdnanceShot, mode: FireMode, s
   const map = statics(env).map;
   const range = map.distance(hex, hexOfLoc(shot.target));
   const spines = shot.ca !== undefined ? spineChange(coveredArc(g), shot.ca) : 0;
-  const los = env.query('los.trace', { from: loc, to: shot.target }, { clear: true, hindrance: 0, parts: [] });
+  const los = shotLos(env, loc, shot, side, opts.moving);
   const manner = env.state.pieces[firer];
   const targetVehicle = shot.targetType === 'VTT' ? (shot.targetUnit ?? vttTargetAt(env, shot.target, side, opts.moving)) : undefined;
   const asLight = env.query('ordnance.asLightMortar', { weapon: g.id, ...(shot.helper !== undefined ? { helper: shot.helper } : {}), ...(shot.asHero ? { asHero: true as const } : {}) }, false);
@@ -908,6 +929,7 @@ export function ifeDeclaration(env: QueryEnv, shot: OrdnanceShot, sc: ShotCtx): 
     units: [],
     sw: [shot.weapon],
     target: shot.target,
+    ...(shot.face !== undefined ? { face: shot.face } : {}),
     ...(sc.spines > 0 ? { caChange: { weapon: shot.weapon, spines: sc.spines, mount: sc.def.mount } } : {}),
     // Full ASL: the second SMC firing a SMC's crew-served Gun with him fires its IFE too, and so uses a SW (ASLRB A21.13).
     ...(shot.helper !== undefined && env.query('ordnance.twoSmc', { weapon: shot.weapon }, false) ? { mgHelpers: { [shot.weapon]: shot.helper } } : {}),
@@ -998,7 +1020,7 @@ function fireOrdnance(ctx: Ctx, shot: OrdnanceShot, mode: FireMode, opts: { movi
 
   // LOS: a blocked shot is still a shot (SK1 3.2, ASLRB A6.11). The Gun has fired "for all purposes",
   // so its To Hit DR is still made for breakdown, Special Ammo depletion and ROF; it cannot hit.
-  const los = ctx.query('los.trace', { from: sc.loc ?? sc.hex, to: shot.target }, { clear: true, hindrance: 0, parts: [] });
+  const los = shotLos(ctx, sc.loc ?? sc.hex, shot, side, opts.moving);
   const part = { piece: g.id, firer: sc.firer, kind: 'ordnance' as const, hex: sc.hex, range: 99, dist: sc.range };
   const blind = los.clear ? null : (los.blockedBy ?? 'blocked');
 
@@ -1035,7 +1057,8 @@ function fireOrdnance(ctx: Ctx, shot: OrdnanceShot, mode: FireMode, opts: { movi
   const drm = drmRes.value;
   const final = original + drm + extra;
   const ammo = sc.ammo;
-  const targets = blind ? [] : pfTarget(ctx, sc, shotTargets(ctx, side, shot.target, opts.moving, sc.targetVehicle, sc.loc ?? sc.hex, shot.targetType === 'ATT'));
+  const there = blind ? [] : shotTargets(ctx, side, shot.target, opts.moving, sc.targetVehicle, sc.loc ?? sc.hex, shot.targetType === 'ATT');
+  const targets = blind ? [] : pfTarget(ctx, sc, ctx.query('ordnance.targets', { sc, units: there }, there));
 
   // Breakdown (SK4 6.12): on the original TH DR.
   const b = ctx.query('ordnance.breakdown', sc, 12);
@@ -1087,7 +1110,7 @@ function fireOrdnance(ctx: Ctx, shot: OrdnanceShot, mode: FireMode, opts: { movi
   const hitTargets = caseK.units.length && !kHit ? targets.filter((u) => !caseK.units.includes(u)) : targets;
   // C8.9: a Gun that never had the Special Ammunition has not fired, so it stays hidden; otherwise it is revealed now.
   if (hipShot === 'afterAmmo' && depletion !== 'never' && isHidden(pieceOf(ctx, g.id))) revealGun(ctx, g.id, 'fire');
-  if (blind) ctx.emit('sk2.ordnance.noLos', { weapon: g.id, firer: sc.firer, from: sc.hex, target: shot.target, blockedBy: blind, dr: [white, colored], ammo, ...(depletion === 'never' ? { noAmmo: true } : {}) });
+  if (blind) ctx.emit('sk2.ordnance.noLos', { weapon: g.id, firer: sc.firer, from: sc.hex, target: shot.target, ...(shot.face !== undefined ? { face: shot.face } : {}), blockedBy: blind, dr: [white, colored], ammo, ...(depletion === 'never' ? { noAmmo: true } : {}) });
   else ctx.emit('sk2.ordnance.shot', {
     weapon: g.id,
     firer: sc.firer,
@@ -1100,6 +1123,7 @@ function fireOrdnance(ctx: Ctx, shot: OrdnanceShot, mode: FireMode, opts: { movi
     from: sc.hex,
     mode,
     target: shot.target,
+    ...(shot.face !== undefined ? { face: shot.face } : {}),
     targetType: shot.targetType,
     ammo,
     range: sc.range,
@@ -1293,6 +1317,7 @@ function resolveHitBase(ctx: Ctx, sc: ShotCtx, h: HitInfo, targets: PieceId[], r
       parts: [{ piece: sc.weapon, firer: sc.firer, kind: 'ordnance' as const, hex: sc.hex, range: 99, dist: sc.range }],
       targets: grp.units,
       ...(h.movingInfo ? { moving: h.movingInfo } : {}),
+      ...(shot.face !== undefined && grp.loc === shot.target ? { face: shot.face } : {}),
       hindrance: 0,
       ordnance: {
         targetType: shot.targetType as 'ITT' | 'ATT',
@@ -1447,14 +1472,17 @@ export function simpleShots(env: QueryEnv, side: SideId, targets: HexId[], mode:
       const dflt = defaultAmmo(env, g, def);
       const ammos: (AmmoKind | undefined)[] = [undefined, ...ammoKinds(def).filter((k) => k !== dflt && ammoStatus(env, g, def, k).available)];
       const named = vehicleThere ? env.query('ordnance.vttTargets', { target: t, side }, []) : [];
+      // Full ASL: the hex, and each corner of it with enemy units on a cliff face (ASLRB B11.42); none in the Starter Kit.
+      const faces: (number | undefined)[] = [undefined, ...(moving ? [] : env.query('fire.faces', { target: t, side }, []))];
       for (const targetType of types) {
         for (const ammo of targetType === 'IFE' ? [undefined] : ammos) {
           for (const intensive of [false, true]) {
-            for (const backblast of backblasts) for (const targetUnit of targetType === 'VTT' && named.length ? named : [undefined]) {
+            for (const backblast of backblasts) for (const targetUnit of targetType === 'VTT' && named.length ? named : [undefined]) for (const face of targetType === 'VTT' ? [undefined] : faces) {
               const shot: OrdnanceShot = {
                 weapon: g.id,
                 target: t,
                 targetType,
+                ...(face !== undefined ? { face } : {}),
                 ...(targetUnit ? { targetUnit } : {}),
                 ...(ca !== undefined ? { ca } : {}),
                 ...(intensive ? { intensive } : {}),
@@ -1500,13 +1528,15 @@ export const ordnanceModule: RuleModule = {
       asHero?: true;
       /** The hex fired from (since 2026-10-27), so the shot's LOS can be shown again later. */
       from?: HexId;
+      /** Full ASL: the corner of the target hex whose Climbing units the shot was aimed at (ASLRB B11.42). */
+      face?: number;
       th: number; red: boolean; ch: number; dr: [number, number]; drm: number; explain: { id: string; label?: string }[];
       outcome: 'miss' | 'hit' | 'ch' | 'noAmmo'; intensive: boolean; caChange: number; targets: PieceId[]; ammo: AmmoKind;
     }>({ type: 'sk2.ordnance.shot', apply() {} });
     r.event<{ weapon: PieceId; ammo: AmmoKind; depletion: number; dr: number; result: 'kept' | 'last' | 'never' | 'malf' }>({ type: 'sk2.ordnance.ammo', apply() {} });
     r.event<{ hex: HexId; kind: 'smoke' | 'wp'; dispersed: boolean; side: SideId }>({ type: 'sk2.smoke.placed', apply() {} });
     r.event<{ weapon: PieceId; target: HexId; units: PieceId[]; mod: number; ch: boolean; airBurst: boolean }>({ type: 'sk2.ordnance.wp', apply() {} });
-    r.event<{ weapon: PieceId; firer: PieceId; /** The hex fired from (since 2026-10-27). */ from?: HexId; target: HexId; blockedBy: string; /** The To Hit DR still made (since 2026-11-01). */ dr?: [number, number]; ammo?: AmmoKind; noAmmo?: boolean }>({ type: 'sk2.ordnance.noLos', apply() {} });
+    r.event<{ weapon: PieceId; firer: PieceId; /** The hex fired from (since 2026-10-27). */ from?: HexId; target: HexId; /** Full ASL: the corner of a cliff face it was aimed at (ASLRB B11.42). */ face?: number; blockedBy: string; /** The To Hit DR still made (since 2026-11-01). */ dr?: [number, number]; ammo?: AmmoKind; noAmmo?: boolean }>({ type: 'sk2.ordnance.noLos', apply() {} });
     r.event<{ weapon: PieceId; target: HexId; targetType: TargetType; ammo: AmmoKind; ch: boolean; column: number; dr: [number, number]; drm: number; units: PieceId[] }>({ type: 'sk2.ordnance.hit', apply() {} });
     // A shot at a "?" names the units under it: the firer sees the shot and its dice, the "?" in their place.
     r.redact({ id: 'sk2.ordnance.redact', events: ['sk2.ordnance.shot', 'sk2.ordnance.hit'], redactEvent: redactUnitLists });

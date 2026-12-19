@@ -37,6 +37,7 @@ import { DC_TK } from '../sk3/infantryVsAfv';
 import { isCe, isImmobile, inMotion, isWreck, vehicle } from '../sk3/status';
 import { applyVehicleEffect, crewTakesResult } from '../sk3/vehicleStatus';
 import { isVisibleTo } from '../sk1/known';
+import { climbLevel, climberSeenFrom, faceTargets, isClimbing } from './climbing';
 import { AFV_HINDRANCE } from './cz58';
 import { isPillboxLoc } from './fortifications';
 import { interiorBuildingHex } from './levels';
@@ -94,8 +95,13 @@ import { isPrisoner, isUnarmedDef } from './prisoners';
  * - Thrown across a wall or hedge hexside (a roadblock too, B29.3), its TEM applies in both Locations (B9.3 EXC), in
  *   `asl/roadblocks.ts` (`wallTems`); each attack's own `FireAttackCtx.dcThrown.other` names the Location across it.
  *
+ * - Thrown at the units Climbing at a corner of the target hex (`FireDeclaration.face`; B11.42): the target attack is on the
+ *   units on the face at that corner alone, each reached only if the thrower sees it there and it is not a full level
+ *   above him (A23.6's "full-level higher elevation", read for the level of its Climb counter); the LOS A23.6 asks for is
+ *   the one to that corner. A DC Thrown at the hex reaches no unit on a face (`asl/climbing.ts`).
+ *
  * Not here: the +3/+4 from a vehicle or by Cavalry, a DC Thrown from an AFV (no Passengers or Riders with SW use, no
- * Cavalry); the cliff case of A23.6; predesignating an AFV the thrower cannot see (a 5/8" "?"); a vehicle in Bypass
+ * Cavalry); the cliff case of A23.6 (a throw across a cliff hexside is judged as across any other); predesignating an AFV the thrower cannot see (a 5/8" "?"); a vehicle in Bypass
  * (A23.61's EXC answers through `dc.bypassSameLocation`, false until vehicles may Bypass).
  */
 
@@ -111,6 +117,8 @@ export interface DcThrowEvent {
   x: number;
   /** The AFV it is Thrown at (A23.5), if predesignated. */
   vehicle?: PieceId;
+  /** The corner of the target hex whose Climbing units it is Thrown at (B11.42), if any. */
+  face?: number;
   /** +1 to each DR (or the Position DR), Thrown in the AFPh not as Opportunity Fire (A23.62). */
   afph: boolean;
   throwerAttack: boolean;
@@ -212,18 +220,26 @@ function thrownDown(env: QueryEnv, from: LocId, target: LocId): boolean {
 
 /**
  * Why a DC may not be Thrown from `from` into `target`, or null (ASLRB A23.6, A23.61, B30.31): `bypassVehicle`, an enemy
- * vehicle in Bypass of the thrower's own Location it is Thrown at (A23.61 EXC).
+ * vehicle in Bypass of the thrower's own Location it is Thrown at (A23.61 EXC); `aim`, the corner of the target hex whose
+ * Climbing units it is Thrown at (B11.42), with the DC: the LOS is then the one to that corner.
  */
-export function dcThrowTargetIllegal(env: QueryEnv, from: LocId, target: LocId, bypassVehicle = false): string | null {
+export function dcThrowTargetIllegal(env: QueryEnv, from: LocId, target: LocId, bypassVehicle = false, aim?: { face: number; dc: PieceId }): string | null {
   if (target === from) return bypassVehicle ? null : 'A DC may not be Thrown into the Location of the unit possessing it (ASLRB A23.61)';
   if (heightOf(env, target) - heightOf(env, from) >= 1) return 'A DC cannot be Thrown up to a higher elevation (ASLRB A23.6)';
   if (isPillboxLoc(from) && hexOfLoc(target) !== hexOfLoc(from)) return 'A DC cannot be Thrown from inside a pillbox into an adjacent hex (ASLRB B30.31)';
   if (!adjacentFor(env, from, target, 'dc') && !thrownDown(env, from, target)) {
     return 'A DC is Thrown into an ADJACENT Location, or down to the ground level of an adjacent hex or of its own non-Interior Building hex (ASLRB A23.6)';
   }
-  if (!firerLos(env, from, { target }).clear) return 'A DC is Thrown only into a Location in its LOS (ASLRB A23.6)';
+  if (!firerLos(env, from, { target, ...(aim ? { face: aim.face, sw: [aim.dc] } : {}) }).clear) return 'A DC is Thrown only into a Location in its LOS (ASLRB A23.6)';
   return null;
 }
+
+/**
+ * The units a DC Thrown from `from` at corner `face` of `target`'s hex attacks (B11.42, A23.6): those on the cliff face
+ * there the thrower sees at their corner, none of them a full level above him.
+ */
+export const dcFaceTargets = (env: QueryEnv, from: LocId, target: LocId, face: number, side: SideId): Piece[] =>
+  faceTargets(env, target, face, side).filter((p) => climbLevel(p) - heightOf(env, from) < 1 && climberSeenFrom(env, from, p));
 
 /** Why a Thrown DC declaration may not be made, or null: its whole legality (ASLRB A23.1, A23.5, A23.6, A23.61, A23.63). */
 export function dcThrowIllegal(env: QueryEnv, decl: FireDeclaration, mode: FireMode, side: SideId): string | null {
@@ -247,7 +263,13 @@ export function dcThrowIllegal(env: QueryEnv, decl: FireDeclaration, mode: FireM
     if (vehicle(env, v)?.unarmored) return 'Only an AFV is predesignated as a DC\'s target (ASLRB A23.5): Throw the DC at the Location';
     bypass = decl.target === from && env.query('dc.bypassSameLocation', { vehicle: v.id, loc: from }, false);
   }
-  return dcThrowTargetIllegal(env, from, decl.target, bypass);
+  if (decl.face !== undefined && decl.vsVehicle !== undefined) return 'A DC Thrown at a corner of a cliff face is at the units Climbing there: it predesignates no vehicle (ASLRB B11.42, A23.5)';
+  const where = dcThrowTargetIllegal(env, from, decl.target, bypass, decl.face !== undefined ? { face: decl.face, dc: dcId } : undefined);
+  if (where || decl.face === undefined) return where;
+  // The units at the corner the DC can reach (A23.6: not up to a full-level higher elevation; in its LOS).
+  const there = faceTargets(env, decl.target, decl.face, side);
+  if (there.length && there.every((p) => climbLevel(p) - heightOf(env, from) >= 1)) return 'A DC cannot be Thrown up to a higher elevation: every unit at that corner of the cliff face is a level or more above the thrower (ASLRB A23.6, B11.43)';
+  return null;
 }
 
 /**
@@ -328,7 +350,7 @@ export function markDcUser(ctx: Ctx, thrower: PieceId, dc: PieceId, mode: FireMo
 function emitAttack(ctx: Ctx, attack: FireAttackCtx, mode: FireMode, fp: number, column: number | null, dice: [number, number], drmRes: QueryResult<number>, label: string, area?: { targets: PieceId[]; fp: number; column: number | null }) {
   const t = attack.dcThrown!;
   ctx.emit('sk1.fire.attack', {
-    attack: { mode, target: attack.target, parts: [t.dc], dcThrown: { thrower: t.thrower, loc: t.loc } },
+    attack: { mode, target: attack.target, parts: [t.dc], dcThrown: { thrower: t.thrower, loc: t.loc }, ...(attack.face !== undefined ? { face: attack.face } : {}) },
     from: [locOf(ctx.state, pieceOf(ctx, t.thrower)) ?? attack.target],
     fp,
     column,
@@ -342,10 +364,12 @@ function emitAttack(ctx: Ctx, attack: FireAttackCtx, mode: FireMode, fp: number,
 }
 
 /** The units of a Location a Thrown DC's attack is on (Q&A [Probst] to A23.1 & A23.6; A8.1). */
-function targetsOf(env: QueryEnv, loc: LocId, side: SideId, where: 'target' | 'thrower', moving?: PieceId[]): PieceId[] {
+function targetsOf(env: QueryEnv, loc: LocId, side: SideId, where: 'target' | 'thrower', moving?: PieceId[], aim?: { face: number; from: LocId }): PieceId[] {
   if (where === 'thrower') return unitsAt(env, loc).map((p) => p.id).sort();
   if (moving) return moving.filter((id) => env.state.pieces[id] && env.state.pieces[id]!.tags['wreck'] !== true).sort();
-  return fireTargetsAt(env, loc, side, true).map((p) => p.id).sort();
+  // Thrown at a corner of a cliff face it is on the units Climbing there alone; Thrown at the hex, on none of them (B11.42).
+  if (aim) return dcFaceTargets(env, aim.from, loc, aim.face, side).map((p) => p.id).sort();
+  return fireTargetsAt(env, loc, side, true).filter((p) => !isClimbing(p)).map((p) => p.id).sort();
 }
 
 interface LocAttack {
@@ -413,10 +437,12 @@ function iftAttack(ctx: Ctx, attack: FireAttackCtx, mode: FireMode, x: number, m
 
 /** The attack ctx of one of the Thrown DC's attacks: the DC alone, no Hindrance (A23.1), on `loc`'s units. */
 function thrownAttack(ctx: Ctx, decl: FireDeclaration, mode: FireMode, side: SideId, loc: LocId, where: 'target' | 'thrower', afph: boolean, opts: Parameters<ResolveFireFn>[3]): FireAttackCtx {
-  const base = buildAttack(ctx, { units: [], sw: decl.sw, target: loc }, mode, side, where === 'target' ? opts?.moving : undefined, where === 'target' ? opts?.movingInfo : undefined);
+  const face = where === 'target' ? decl.face : undefined;
+  const base = buildAttack(ctx, { units: [], sw: decl.sw, target: loc, ...(face !== undefined ? { face } : {}) }, mode, side, where === 'target' ? opts?.moving : undefined, where === 'target' ? opts?.movingInfo : undefined);
   const { targetHindrance: _th, directors: _d, ...rest } = base;
-  const other = where === 'target' ? locOf(ctx.state, pieceOf(ctx, decl.dcThrow!)) : decl.target;
-  return { ...rest, hindrance: 0, targets: targetsOf(ctx, loc, side, where, where === 'target' ? opts?.moving : undefined), dcThrown: { dc: decl.sw[0]!, thrower: decl.dcThrow!, loc: where, afph, ...(other ? { other } : {}) } };
+  const thrownFrom = locOf(ctx.state, pieceOf(ctx, decl.dcThrow!));
+  const other = where === 'target' ? thrownFrom : decl.target;
+  return { ...rest, hindrance: 0, targets: targetsOf(ctx, loc, side, where, where === 'target' ? opts?.moving : undefined, face !== undefined && thrownFrom ? { face, from: thrownFrom } : undefined), dcThrown: { dc: decl.sw[0]!, thrower: decl.dcThrow!, loc: where, afph, ...(other ? { other } : {}) } };
 }
 
 /**
@@ -534,6 +560,7 @@ export function resolveThrownDc(ctx: Ctx, decl: FireDeclaration, mode: FireMode,
     mode,
     x,
     ...(decl.vsVehicle !== undefined ? { vehicle: decl.vsVehicle } : {}),
+    ...(decl.face !== undefined ? { face: decl.face } : {}),
     afph,
     throwerAttack: !spared,
     ...(spared ? { throwerSpared: 'Thrown from two or more levels above the target (ASLRB A23.6)' } : {}),

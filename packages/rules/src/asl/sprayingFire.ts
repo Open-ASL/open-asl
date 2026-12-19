@@ -31,6 +31,9 @@ import { vehicleMgOf } from '../sk3/vehicleMg';
  *   obey their range limits at both Locations (A8.3, A8.31 bind "any target"; `firstFireIllegal`).
  * - Final Fire (the DFPh, A8.4): a unit marked First Fire sprays only if both hexes are adjacent to it (A9.52).
  * - No Snap Shot sprays: a Snap Shot is traced to one hexside (A8.15), a spray to "two target points" (A9.52).
+ * - The units Climbing at a corner of a hex (B11.42) are a target point of that hex's Location: either target of a spray, or
+ *   both, may be such a corner (`FireDeclaration.face` the first's, `sprayFace` the second's; `asl/climbing.ts`), the two
+ *   Locations paired as ever, so never a hex and its own corner nor the two corners of one hex.
  * - Mandatory Fire Group (A7.55; Q&A [K33] to A7.55 & A9.52): a spray is an attack on each of its Locations, whichever fires
  *   first; the fire log keys both.
  * - Vehicles (A9.51): no effect on an AFV, its CE crew attacked as by Small Arms (the IFT's vehicle rules).
@@ -150,15 +153,17 @@ export function sprayIllegal(env: QueryEnv, decl: FireDeclaration, mode: FireMod
   }
   // Every rule for an attack on the second Location, as for the first (range, own-hex, markers, the Mandatory Fire Group). A
   // Fire Lane is the first Location's: its grain runs through the Location holding a target unit (Q&A [K33] to A9.5).
-  const { spray: _s, at: _at, snap: _snap, fireLane: _lane, ...rest } = decl;
-  return env.query('fire.illegal', { decl: { ...rest, target: spray }, mode, side, ...(moving ? { moving } : {}) }, null);
+  // Its own corner of a cliff face, if the spray is at the units Climbing there (`sprayFace`, B11.42), not the first's.
+  const { spray: _s, at: _at, snap: _snap, fireLane: _lane, face: _face, sprayFace, ...rest } = decl;
+  return env.query('fire.illegal', { decl: { ...rest, target: spray, ...(sprayFace !== undefined ? { face: sprayFace } : {}) }, mode, side, ...(moving ? { moving } : {}) }, null);
 }
 
 /**
  * Spraying Fire declarations made from an ordinary declaration, for the lists of legal actions (unchecked): its firers that
  * may spray, at its target and each other Location that may pair with it and holds an enemy unit the side may fire at; in
  * the MPh at each Location next to the moving stack's, where the spray leaves Residual FP (A9.52, A8.24). A bounded set:
- * at most one per neighbouring Location.
+ * at most one per neighbouring Location, and one more for each corner of its hex with enemy units on a cliff face, a target
+ * point of its own (`FireDeclaration.sprayFace`, B11.42; never in the MPh, where that Location's units are not attacked).
  */
 export function sprayOptions(env: QueryEnv, decl: FireDeclaration, side: SideId, moving?: PieceId[]): FireDeclaration[] {
   if (decl.spray !== undefined || decl.snap || decl.vsVehicle || decl.at) return [];
@@ -167,7 +172,10 @@ export function sprayOptions(env: QueryEnv, decl: FireDeclaration, side: SideId,
   if (units.length + sws.length === 0) return [];
   const partners = sprayPartners(env, decl.target);
   const enemyAt = moving ? null : new Set(fireTargets(env, side));
-  return partners.filter((l) => !enemyAt || enemyAt.has(l)).map((spray) => ({ ...decl, units, sw: sws, spray }));
+  return partners.flatMap((spray) => [
+    ...(!enemyAt || enemyAt.has(spray) ? [{ ...decl, units, sw: sws, spray }] : []),
+    ...(moving ? [] : env.query('fire.faces', { target: spray, side }, [])).map((sprayFace) => ({ ...decl, units, sw: sws, spray, sprayFace })),
+  ]);
 }
 
 /** The Locations a spray at `target` may pair with (A9.5, B30.34): those of its hex and the hexes sharing a hexside with it. */

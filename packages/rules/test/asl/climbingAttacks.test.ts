@@ -9,7 +9,7 @@ import { act, makeEngine, type PieceSpec } from '../fixtures';
 
 /*
  * The other attacks on units on a cliff face (ASLRB B11.42, with A9.5, A23.6, A9.22, A9.222 and the To Hit process):
- * ordnance, Spraying Fire, a Thrown DC and a Fire Lane. The cliff of the B11.434 example, 15S5-T5, laid out on a bare board
+ * ordnance, Spraying Fire, a Thrown DC (with A23.6's own throw across the cliff hexside) and a Fire Lane. The cliff of the B11.434 example, 15S5-T5, laid out on a bare board
  * with the same hex names: T5 at level 0 (Woods where a test says so), S5 at level 3. The Russian 4-4-7 `r` is on the face
  * at the first corner of the hexside, the one T5 shares with S6; `r2` stands in T5. The Germans fire from S6 (the third
  * hex at that corner), from R6 beyond it, or from S5 at the top.
@@ -207,6 +207,67 @@ describe('B11.42, A23.6: a DC Thrown at units on the cliff face', () => {
   it('A23.61: not from the hex of the face itself, the thrower\'s own Location', () => {
     const { engine, state } = game(thrower('yT5', 0));
     expect(check(engine, state, thrown(corner))).toMatch(/may not be Thrown into the Location of the unit possessing it \(ASLRB A23\.61\)/);
+  });
+
+  it('A23.6 EXC: the two levels are counted to the unit on the face; one level below the top, the Thrower\'s Location is attacked too', () => {
+    const { engine, state } = game(thrower('yS5', 2));
+    const r = act(engine, state, thrown(corner));
+    expect(ev(r, 'asl.dc.throw')[0]).toMatchObject({ face: corner, throwerAttack: true });
+    expect(ev(r, 'sk1.fire.attack').map((a) => a['drm'])).toEqual([2, 3]);
+    expect(attacked(r)).toEqual(['r', 'g']);
+    expect(playTo(engine, r.state, (x) => x.phase === 'MPh').phase).toBe('MPh');
+  });
+
+  it('Defensive First Fire at a stack Climbing: never up to it a full level above the thrower; from the top, the levels counted to the stack', () => {
+    // The Russian 4-4-7, on the face at level 1, Climbs to level 2 (the Falling DR 6).
+    const climbed = (hex: string) => {
+      const { engine, state } = game([onFace('r'), { id: 'far', def: 'ru.447', side: 'ru', hex: 'yGG10' }, { id: 'g', def: 'ge.467', side: 'ge', hex }, { id: 'dc', def: 'ge.DC', side: 'ge', heldBy: 'g' }], { phase: 'MPh', first: 'ru' });
+      let s = act(engine, state, { type: 'move.start', units: ['r'] }).state;
+      s = act(engine, s, { type: 'move.climb', across: 'yS5', corner, dir: 'up' }).state;
+      expect(s.pieces['r']!.tags).toMatchObject({ [CLIMB]: 2 });
+      return { engine, s };
+    };
+    const dff = { type: 'defFire', decl: { units: [], sw: ['dc'], target: 'yT5', dcThrow: 'g' } };
+    const low = climbed(third);
+    expect(check(low.engine, low.s, dff)).toMatch(/the stack on the cliff face is a level or more above the thrower \(ASLRB A23\.6, B11\.43\)/);
+    expect(low.engine.legalActions(low.s, 'ge').filter((a) => a.type === 'defFire' && (a as unknown as { decl: { dcThrow?: string } }).decl.dcThrow)).toEqual([]);
+    const top = climbed('yS5');
+    const r = act(top.engine, top.s, dff);
+    expect(ev(r, 'asl.dc.throw')[0]).toMatchObject({ throwerAttack: true });
+    expect(attacked(r)).toEqual(['r', 'g']);
+    expect(playTo(top.engine, r.state, (x) => x.phase === 'APh').phase).toBe('APh');
+  });
+});
+
+describe('A23.6: a DC Thrown across a cliff hexside', () => {
+  const pieces = (from: string, to: string): PieceSpec[] => [{ id: 'g', def: 'ge.467', side: 'ge', hex: from }, { id: 'dc', def: 'ge.DC', side: 'ge', heldBy: 'g' }, { id: 'r2', def: 'ru.447', side: 'ru', hex: to }, { id: 'far', def: 'ru.447', side: 'ru', hex: 'yGG10' }];
+  const thrown = (target: string) => ({ type: 'fire', decl: { units: [], sw: ['dc'], target, dcThrow: 'g' } });
+  const attacked = (r: Ev) => ev(r, 'sk1.fire.result').map((x) => x['unit']);
+  const ONE_LEVEL: Record<string, HexTerrainSpec> = { yS5: { terrain: 'open', elevation: 1 }, yT5: OPEN };
+
+  it('down from the top into the ground-level Location at the foot, with its TEM; three levels above, the Thrower\'s Location is spared', () => {
+    const { engine, state } = game(pieces('yS5', 'yT5'));
+    const r = act(engine, state, thrown('yT5'));
+    expect(ev(r, 'asl.dc.throw')[0]).toMatchObject({ target: 'yT5', from: 'yS5', throwerAttack: false });
+    expect(ids(ev(r, 'sk1.fire.attack')[0])).toEqual(['sk1.drm.tem', 'asl.dcThrown.target']);
+    expect(attacked(r)).toEqual(['r2']);
+    expect(playTo(engine, r.state, (x) => x.phase === 'MPh').phase).toBe('MPh');
+  });
+
+  it('down a cliff of one level both Locations are attacked', () => {
+    const { engine, state } = game(pieces('yS5', 'yT5'), { terrain: ONE_LEVEL });
+    const r = act(engine, state, thrown('yT5'));
+    expect(ev(r, 'asl.dc.throw')[0]).toMatchObject({ throwerAttack: true });
+    expect(ev(r, 'sk1.fire.attack').map((a) => a['drm'])).toEqual([2, 3]);
+    expect(attacked(r)).toEqual(['r2', 'g']);
+  });
+
+  it('never up it, whatever its height', () => {
+    for (const terrain of [WOODS_T5, ONE_LEVEL]) {
+      const { engine, state } = game(pieces('yT5', 'yS5'), { terrain });
+      expect(check(engine, state, thrown('yS5'))).toMatch(/cannot be Thrown up to a higher elevation \(ASLRB A23\.6\)/);
+      expect(engine.legalActions(state, 'ge').filter((a) => a.type === 'fire' && (a as unknown as { decl: { dcThrow?: string } }).decl.dcThrow)).toEqual([]);
+    }
   });
 });
 

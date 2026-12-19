@@ -46,6 +46,9 @@ describe('Attacks at a corner of a cliff face in the app (ASLRB B11.42)', () => 
     expect(entries[0]).toMatchObject({ label: 'Throw DC at the D4 corner of the cliff: 4-4-7 (level 1)', disabled: false });
     expect(entries[0]!.live.map((x) => x.decl)).toEqual([{ units: [], sw: [dc.id], target: '3C4', dcThrow: (dc.loc as { by: string }).by, face: corner }]);
     expect(entries[0]!.hint).toMatch(/units Climbing at this corner.*ASLRB B11\.42, A23\.6/);
+    // A23.6 EXC: D4 is not two levels above the unit on the face, so the thrower's own Location is attacked too.
+    expect(entries[0]!.live[0]).toMatchObject({ spared: false });
+    expect(entries[0]!.hint).toMatch(/his own Location D4 is attacked too/);
   });
 
   it("the log marks a Gun's shot at a corner, and the game goes on", () => {

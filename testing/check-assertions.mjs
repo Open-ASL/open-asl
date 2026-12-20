@@ -1,5 +1,6 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 // requireAssertions catches tests that run no assertions. These mistakes still call a matcher.
@@ -69,4 +70,8 @@ export function checkAssertions() {
       if (/\.test\.tsx?$/.test(file)) inspect(join(dir, file));
     }
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  checkAssertions();
 }

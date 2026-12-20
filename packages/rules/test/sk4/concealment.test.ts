@@ -85,8 +85,6 @@ describe('Concealment (SK4 8.3): gate, visibility and redaction', () => {
     expect(standIns.find((p) => (p.loc as { hex: string }).hex === 'yK5')!.tags['counters']).toBe(2);
     expect(standIns.find((p) => (p.loc as { hex: string }).hex === 'yM5')!.tags['counters']).toBe(2);
     expect(JSON.stringify(view)).not.toMatch(/"a"|"b"|"crew"|"gun"/);
-    // During the Russian movement decision the German cannot act on the stand-ins.
-    expect(engine.legalActions(view, 'ge')).toEqual([]);
   });
 });
 

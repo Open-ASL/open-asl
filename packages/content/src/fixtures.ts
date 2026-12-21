@@ -3984,7 +3984,8 @@ DEV_FIXTURES.push(
  * The board 3 test bed (T25) setup: the Americans in the village behind its walls and hedges (the 9-1's stack at the
  * stairwell of the Multi-Story Building M2-N1-N2; the two 7-4-7s with a DC in Q4, inside its ring of hedges, and in O5),
  * the Germans on the western hill, up to its level 2 crest. The 7-4-7s are numbered as the OB lists them: 1 the MMG's,
- * 2 the HMG's, 3 the LMG's, 4 and 5 the DCs', 6 to 8 without a SW.
+ * 2 the HMG's, 3 the LMG's, 4 and 5 the DCs', 6 to 8 without a SW. The groups with a hex of their own (the cliff picket,
+ * the German cliff party: 4-6-7s 4 and 5 in C4, the 2-4-7 in D3) are placed by the scenario.
  */
 function board3Setup(f: FixtureBuilder, moved: { am?: Record<string, string>; ge?: Record<string, string> } = {}) {
   const id = (side: SideId, k: string) => f.unit(side, k.split('#')[0]!, Number(k.split('#')[1] ?? 1));
@@ -4065,9 +4066,9 @@ DEV_FIXTURES.push(
     scenarioId: 'asl-testbed-board3',
     title: 'Board 3: fire at the cliff face (B11.42)',
     description:
-      'American Turn 1 Prep Fire Phase. The German 4-4-7 from the foot of the cliff has Climbed in C4 at the corner it shares with D4 (a level up on a Falling DR of 9 or less; on a 10 or 11 it is still on level 0), and another 4-4-7 stands in the woods of C4 below it. The American picket sees that corner: the 75mm Gun in B6, the 7-4-7 with the MMG in C6 down the Hex Grain of column C, and the 7-4-7 with a DC in D4. Fire at the hex is at the unit standing in it; fire at the corner, at the unit on the face.',
+      'American Turn 1 Prep Fire Phase. The German 4-4-7 from the foot of the cliff has Climbed in C4 at the corner it shares with D4 (a level up on a Falling DR of 9 or less; on a 10 or 11 it is still on level 0), and the two 4-6-7s of the cliff party stand in the woods of C4 below it. The American picket sees that corner: the 75mm Gun in B6, the 7-4-7 with the MMG in C6 down the Hex Grain of column C, and the 7-4-7 with a DC in D4. Fire at the hex is at the unit standing in it; fire at the corner, at the unit on the face.',
     build(f) {
-      board3Setup(f, { ge: { 'ge.447#1': '3C4', 'ge.447#2': '3C4' } });
+      board3Setup(f, { ge: { 'ge.447#1': '3C4' } });
       f.until('MPh', { turn: 1, attacker: 'ge' });
       // The corner of the C4-D3 hexside on D4's side: the second of the two.
       const corner = climbCorners(f.engine.env(f.state), '3C4', '3D3')![1];

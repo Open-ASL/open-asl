@@ -47,6 +47,13 @@ describe('T25 Full ASL Test Bed: Board 3', () => {
     // And the picket below the cliff: the 7-4-7 with a MMG in C6 and the one with the third DC in D4, the crew with its Gun in B6.
     expect([9, 10].map((n) => (f.state.pieces[f.unit('am', 'am.747', n)]!.loc as { hex: string }).hex)).toEqual(['3C6', '3D4']);
     expect(f.state.pieces[f.unit('am', 'am.228c')]!.loc).toMatchObject({ hex: '3B6' });
+    // The German party at the cliff (two 4-6-7s at its foot in C4, a 2-4-7 at its top in D3) and the picket's second Gun in A5,
+    // which sees the foot and the top.
+    expect([4, 5].map((n) => (f.state.pieces[f.unit('ge', 'ge.467', n)]!.loc as { hex: string }).hex)).toEqual(['3C4', '3C4']);
+    expect(f.state.pieces[f.unit('ge', 'ge.247h')]!.loc).toMatchObject({ hex: '3D3' });
+    const crew2 = f.unit('am', 'am.228c', 2);
+    expect(f.state.pieces[crew2]!.loc).toMatchObject({ hex: '3A5' });
+    expect(Object.values(f.state.pieces).some((p) => p.defId === 'am.AR75' && p.loc.kind === 'held' && p.loc.by === crew2)).toBe(true);
     expect(Object.values(f.state.pieces).filter((p) => p.defId === 'am.DC').map((p) => (p.loc.kind === 'held' ? p.loc.by : '')).sort()).toEqual([f.unit('am', 'am.747', 4), f.unit('am', 'am.747', 5), f.unit('am', 'am.747', 10)].sort());
     expect(hexName(env(), '3M2')).toBe('M2');
     expect(hexName(env(), '3M2:2')).toBe('M2 level 2');
@@ -128,7 +135,7 @@ describe('T25 Full ASL Test Bed: Board 3', () => {
       expect(Object.values(after.pieces).filter((p) => p.defId.startsWith('asl.cz') && typeof p.tags['climb'] === 'number')).toEqual([]);
     }
   });
-  it('board3-cliff-fire: in the American Turn 1 PFPh a German 4-4-7 is on the face of C4, another stands below it, and the picket may fire at the corner: the Gun, the MMG (alone or spraying) and the DC', () => {
+  it('board3-cliff-fire: in the American Turn 1 PFPh a German 4-4-7 is on the face of C4, the two 4-6-7s of the cliff party stand below it, and the picket may fire at the corner: the Gun, the MMG (alone or spraying) and the DC', () => {
     const { engine, s, f, at } = built('board3-cliff-fire');
     expect(s).toMatchObject({ phase: 'PFPh', turn: 1, attacker: 'am' });
     const env = engine.env(s);
@@ -137,8 +144,10 @@ describe('T25 Full ASL Test Bed: Board 3', () => {
     expect(climber.loc).toMatchObject({ kind: 'hex', hex: '3C4' });
     expect(isClimbing(climber)).toBe(true);
     const corner = climbFace(climber)!.corner;
-    expect(at('ge', 'ge.447', 2)).toMatchObject({ hex: '3C4' });
-    expect(isClimbing(s.pieces[f.unit('ge', 'ge.447', 2)])).toBe(false);
+    for (const n of [4, 5]) {
+      expect(at('ge', 'ge.467', n)).toMatchObject({ hex: '3C4' });
+      expect(isClimbing(s.pieces[f.unit('ge', 'ge.467', n)])).toBe(false);
+    }
     // The picket: a crew with the 75mm Gun in B6, a 7-4-7 with a MMG in C6, a 7-4-7 with a DC in D4, each seeing the corner.
     const held = (def: string) => Object.values(s.pieces).find((p) => p.defId === def && p.loc.kind === 'held' && ['3B6', '3C6', '3D4'].includes((s.pieces[(p.loc as { by: string }).by]!.loc as { hex: string }).hex))!;
     const gun = held('am.AR75');

@@ -1210,7 +1210,8 @@ export const TESTBED_BOARD3_VC_BUILDINGS = multiHexBuildingsWhere('3', { rows: [
  * no HIP), so a game starts at once. Americans hold the village on/between hexrows K and V: a 9-1 and a 7-0 with eight
  * 7-4-7 squads, three of them with the MMG, the HMG and the LMG and two with a DC each (to be thrown across a hedge). The
  * Germans are the test bed's, and come off the western hill from hexrows A to H, so the attack crosses the walls and
- * hedges. Walls, hedges and shellholes play by B9 and B2; the cliff (B11) is not built yet.
+ * hedges. Walls, hedges and shellholes play by B9 and B2, the cliff by B11. Groups with a hex of their own stand at the
+ * cliff from the start: an American picket below it and a German party at its foot and its top (see the forces).
  */
 export const ASL_TESTBED_BOARD3_SCENARIO: ScenarioDef = {
   ...ASL_TESTBED_SCENARIO,
@@ -1246,11 +1247,17 @@ export const ASL_TESTBED_BOARD3_SCENARIO: ScenarioDef = {
     { side: 'am', group: 'Cliff picket', units: [{ def: 'am.228c', count: 1, withSw: ['am.AR75'] }], setup: { kind: 'hexes', hexes: ['3B6'] } },
     { side: 'am', group: 'Cliff picket', units: [{ def: 'am.747', count: 1, withSw: ['am.MMG'] }], setup: { kind: 'hexes', hexes: ['3C6'] } },
     { side: 'am', group: 'Cliff picket', units: [{ def: 'am.747', count: 1, withSw: ['am.DC'] }], setup: { kind: 'hexes', hexes: ['3D4'] } },
+    // A German party at the cliff itself, so a game starts with units to Climb and to be fired on: two 4-6-7s at its foot in
+    // C4 and a 2-4-7 at its top in D3. A second Gun of the picket is in A5, two hexes from C4 on the side away from the
+    // cliff: it sees C4, D3 and the corner C4 shares with C3, and not the corner C4 shares with D4.
+    { side: 'ge', group: 'Cliff party', units: [{ def: 'ge.467', count: 2 }], setup: { kind: 'hexes', hexes: ['3C4'] } },
+    { side: 'ge', group: 'Cliff party', units: [{ def: 'ge.247h', count: 1 }], setup: { kind: 'hexes', hexes: ['3D3'] } },
+    { side: 'am', group: 'Cliff picket', units: [{ def: 'am.228c', count: 1, withSw: ['am.AR75'] }], setup: { kind: 'hexes', hexes: ['3A5'] } },
   ],
   victoryText: 'Test bed victory: the Germans win at game end if they Control at least two of the three multi-hex stone buildings on/between hexrows K and V (M2-N1-N2, R3-S3, R5-R6).',
   victory: [{ kind: 'controlBuildings', side: 'ge', buildings: TESTBED_BOARD3_VC_BUILDINGS, atLeast: 2 }],
   ssr: [],
-  notes: [...ASL_TESTBED_SCENARIO.notes!, 'Board 3: its walls and hedges play by ASLRB B9 (Wall Advantage, the wall and hedge TEM, one MF more to cross) and its shellholes by B2 (entered at one MF or at two). The cliff C4-D3 plays by B11: no unit crosses it but Infantry Climbing, a level a turn.', 'An American picket stands below the cliff to try fire at units on its face (B11.42): a crew with a 75mm Gun in B6, a 7-4-7 with a MMG in C6 and a 7-4-7 with a DC in D4.'],
+  notes: [...ASL_TESTBED_SCENARIO.notes!, 'Board 3: its walls and hedges play by ASLRB B9 (Wall Advantage, the wall and hedge TEM, one MF more to cross) and its shellholes by B2 (entered at one MF or at two). The cliff C4-D3 plays by B11: no unit crosses it but Infantry Climbing, a level a turn.', 'An American picket stands below the cliff to try fire at units on its face (B11.42): a crew with a 75mm Gun in B6, a 7-4-7 with a MMG in C6 and a 7-4-7 with a DC in D4, and a second crew with a 75mm Gun in A5.', 'A German party starts at the cliff: two 4-6-7s at its foot in C4 and a 2-4-7 at its top in D3.'],
 };
 
 export const ASL_SCENARIOS: ScenarioDef[] = [ASL_TESTBED_SCENARIO, ASL_TESTBED_FIRE_SCENARIO, ASL_TESTBED_MINES_SCENARIO, ASL_TESTBED_PILLBOX_SCENARIO, ASL_TESTBED_VEHICLES_SCENARIO, ASL_TESTBED_DEPLOY_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_STACKING_SCENARIO, ASL_TESTBED_BRITISH_SCENARIO, ASL_TESTBED_MORALE_SCENARIO, ASL_TESTBED_CC_SCENARIO, ASL_TESTBED_PRISONERS_SCENARIO, ASL_TESTBED_HOB_SCENARIO, ASL_TESTBED_INTEGRITY_SCENARIO, ASL_TESTBED_CONCEALMENT_SCENARIO, ASL_TESTBED_SEARCH_SCENARIO, ASL_TESTBED_CONCEALMENT_VEHICLES_SCENARIO, ASL_TESTBED_FLAME_SCENARIO, ASL_TESTBED_DEMOLITION_SCENARIO, ASL_TESTBED_SMOKE_SCENARIO, ASL_TESTBED_RUSSIANS_SCENARIO, ASL_TESTBED_COMMONWEALTH_SCENARIO, ASL_TESTBED_LATE_WAR_SCENARIO, ASL_TESTBED_VICTORY_SCENARIO, ASL_TESTBED_BOARD3_SCENARIO];

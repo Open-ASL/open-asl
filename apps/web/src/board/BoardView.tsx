@@ -222,8 +222,6 @@ export interface HexControl {
    */
   corner?: number;
   tag?: string;
-  /** A corner handle the hex badges keep off, it and its tag (the two corners a Climb is chosen between: there is nothing else to click). */
-  clear?: boolean;
   /**
    * The side of the handle its `tag` stands on, level with it, whatever the handle's angle (by default the tag goes on out
    * along the angle). A handle on its counter keeps its tag beside it so, out of the hexes about it.

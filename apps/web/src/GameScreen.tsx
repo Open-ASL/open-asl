@@ -3470,7 +3470,6 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         glyph: dir === 'up' ? '▲' : '▼',
         tone: 'turret',
         tag: t('screen.climb.tag'),
-        clear: true,
         hint: t(dir === 'up' ? 'screen.climb.cornerHintUp' : 'screen.climb.cornerHintDown', { cliff: `${short(lower)}–${short(upper)}`, drm: fallingDrm(env, lower).notes.map((n) => `, ${n}`).join('') }),
         onClick: () => {
           setMode('normal');

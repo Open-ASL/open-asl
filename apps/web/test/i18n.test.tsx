@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { LANGUAGES, t, tx, type Catalog, type Message } from '../src/i18n';
+import {
+  LANGUAGES,
+  followProfileLanguage,
+  language,
+  languageOf,
+  t,
+  tx,
+  type Catalog,
+  type Message,
+} from '../src/i18n';
 import { areas, en } from '../src/i18n/en';
 import { fr } from '../src/i18n/fr';
 import { frIntegral } from '../src/i18n/fr-integral';
@@ -105,5 +114,52 @@ describe('tx', () => {
 
   it('gives the plain text of a message with no placeholders', () => {
     expect(renderToStaticMarkup(<p>{tx('settings.title')}</p>)).toBe('<p>Settings</p>');
+  });
+});
+
+describe('the language of the profile', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** This browser's storage, and a reload that only counts; `broken` storage keeps nothing. */
+  function browser(broken = false) {
+    const kept = new Map<string, string>();
+    const reload = vi.fn();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (broken) throw new Error('QuotaExceededError');
+        kept.set(key, value);
+      },
+    });
+    vi.stubGlobal('location', { reload });
+    return { kept, reload };
+  }
+
+  it('knows only the languages it offers', () => {
+    expect(languageOf('fr-integral')).toBe('fr-integral');
+    expect(languageOf('de')).toBeUndefined();
+    expect(languageOf(undefined)).toBeUndefined();
+    expect(languageOf(42)).toBeUndefined();
+  });
+
+  it("keeps the profile's language in this browser and reloads the page in it", () => {
+    expect(language).toBe('en');
+    const { kept, reload } = browser();
+    followProfileLanguage('fr');
+    expect(kept.get('asl.language')).toBe('fr');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the page alone when the profile has the page's language, none, or one it does not offer", () => {
+    const { kept, reload } = browser();
+    for (const value of ['en', undefined, 'de']) followProfileLanguage(value);
+    expect(kept.size).toBe(0);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('does not reload when this browser cannot keep the language, which would reload it again and again', () => {
+    const { reload } = browser(true);
+    followProfileLanguage('fr');
+    expect(reload).not.toHaveBeenCalled();
   });
 });

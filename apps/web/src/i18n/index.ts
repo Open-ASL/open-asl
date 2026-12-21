@@ -94,16 +94,36 @@ export const LANGUAGES: Readonly<Record<Language, LanguageInfo>> = {
   },
 };
 
+/**
+ * This browser's copy of the player's language. The player's profile holds the choice, so that it follows them from one
+ * device to another; the copy lets the page open in it before the profile arrives, the sign-in screen included.
+ */
 const STORED = 'asl.language';
+
+/** One of the languages, or undefined for anything else (a value from a profile, or from storage). */
+export function languageOf(value: unknown): Language | undefined {
+  return typeof value === 'string' && Object.hasOwn(LANGUAGES, value)
+    ? (value as Language)
+    : undefined;
+}
 
 function storedLanguage(): Language {
   try {
-    const stored = localStorage.getItem(STORED);
-    if (stored && Object.hasOwn(LANGUAGES, stored)) return stored as Language;
+    return languageOf(localStorage.getItem(STORED)) ?? 'en';
   } catch {
     // No storage (a private window, a test): English.
+    return 'en';
   }
-  return 'en';
+}
+
+/** Keeps `next` as this browser's copy; false when it cannot be kept. */
+function keep(next: Language): boolean {
+  try {
+    localStorage.setItem(STORED, next);
+    return localStorage.getItem(STORED) === next;
+  } catch {
+    return false;
+  }
 }
 
 async function load(language: Language): Promise<Catalog> {
@@ -124,15 +144,22 @@ export const locale: string = LANGUAGES[language].locale;
 /** The locale for dates: the browser's own while the interface is in English, as before languages could be picked. */
 export const dateLocale: string | undefined = language === 'en' ? undefined : locale;
 
-/** Stores the player's language and reloads the page in it. */
+/** Reloads the page in `next`, once this browser keeps it. The caller stores it in the player's profile first. */
 export function setLanguage(next: Language) {
   if (next === language) return;
-  try {
-    localStorage.setItem(STORED, next);
-  } catch {
-    return; // Nowhere to keep the choice: the reload would come back in the same language.
-  }
-  location.reload();
+  // Nowhere to keep the choice: the reload would come back in the same language.
+  if (keep(next)) location.reload();
+}
+
+/**
+ * Follows the language in the player's profile (`UserDoc.interfaceLanguage`): when it is not the page's, this browser
+ * keeps it and the page reloads in it. A profile with no language leaves the page as it is.
+ */
+export function followProfileLanguage(value: unknown) {
+  const wanted = languageOf(value);
+  if (!wanted || wanted === language) return;
+  // As above; and without a copy the reload would come back here, and reload again.
+  if (keep(wanted)) location.reload();
 }
 
 const catalog: Catalog = await load(language);

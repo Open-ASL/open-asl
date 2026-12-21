@@ -47,10 +47,13 @@ describe('T25 Full ASL Test Bed: Board 3', () => {
     // And the picket below the cliff: the 7-4-7 with a MMG in C6 and the one with the third DC in D4, the crew with its Gun in B6.
     expect([9, 10].map((n) => (f.state.pieces[f.unit('am', 'am.747', n)]!.loc as { hex: string }).hex)).toEqual(['3C6', '3D4']);
     expect(f.state.pieces[f.unit('am', 'am.228c')]!.loc).toMatchObject({ hex: '3B6' });
-    // The German party at the cliff (two 4-6-7s at its foot in C4, a 2-4-7 at its top in D3) and the picket's second Gun in A5,
+    // The German party at the cliff (two 4-6-7s at its foot in C4, a 2-4-7 at its top in D3, a DC with one of the squads and with the half-squad) and the picket's second Gun in A5,
     // which sees the foot and the top.
     expect([4, 5].map((n) => (f.state.pieces[f.unit('ge', 'ge.467', n)]!.loc as { hex: string }).hex)).toEqual(['3C4', '3C4']);
     expect(f.state.pieces[f.unit('ge', 'ge.247h')]!.loc).toMatchObject({ hex: '3D3' });
+    // One 4-6-7 at the foot and the 2-4-7 at the top hold a DC each; the third German DC is the 8-3-8's.
+    const geDc = Object.values(f.state.pieces).filter((p) => p.defId === 'ge.DC').map((p) => (p.loc.kind === 'held' ? p.loc.by : ''));
+    expect(geDc.sort()).toEqual([f.unit('ge', 'ge.838'), f.unit('ge', 'ge.467', 4), f.unit('ge', 'ge.247h')].sort());
     const crew2 = f.unit('am', 'am.228c', 2);
     expect(f.state.pieces[crew2]!.loc).toMatchObject({ hex: '3A5' });
     expect(Object.values(f.state.pieces).some((p) => p.defId === 'am.AR75' && p.loc.kind === 'held' && p.loc.by === crew2)).toBe(true);

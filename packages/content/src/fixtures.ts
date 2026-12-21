@@ -3985,7 +3985,7 @@ DEV_FIXTURES.push(
  * stairwell of the Multi-Story Building M2-N1-N2; the two 7-4-7s with a DC in Q4, inside its ring of hedges, and in O5),
  * the Germans on the western hill, up to its level 2 crest. The 7-4-7s are numbered as the OB lists them: 1 the MMG's,
  * 2 the HMG's, 3 the LMG's, 4 and 5 the DCs', 6 to 8 without a SW. The groups with a hex of their own (the cliff picket,
- * the German cliff party: 4-6-7s 4 and 5 in C4, the 2-4-7 in D3) are placed by the scenario.
+ * the German cliff party: 4-6-7s 4 and 5 in C4, the 2-4-7 in D3, a DC with 4-6-7 4 and with the 2-4-7) are placed by the scenario.
  */
 function board3Setup(f: FixtureBuilder, moved: { am?: Record<string, string>; ge?: Record<string, string> } = {}) {
   const id = (side: SideId, k: string) => f.unit(side, k.split('#')[0]!, Number(k.split('#')[1] ?? 1));

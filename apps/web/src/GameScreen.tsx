@@ -1,3 +1,4 @@
+import { setupSelection } from './game/setupSelection';
 import { previewTheirWeapons, privateGunCounters, visibleSetupPlacements } from './game/setupPreview';
 import { reserveWeaponAssignments } from './game/setupReserve';
 import { orderUnits } from './game/orderUnits';
@@ -1118,6 +1119,19 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [pendingCa, setPendingCa] = useState<Record<PieceId, number>>({});
   const [openGuns, setOpenGuns] = useState<Set<PieceId>>(new Set());
   const [caFor, setCaFor] = useState<PieceId | null>(null);
+  // A vehicle stays selected for the wheel after placement clears the tray pickup.
+  useEffect(() => {
+    if (!placing || (!picked && !caFor && !selected.size)) return;
+    function cancel(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      setPicked(null);
+      setCaFor(null);
+      setSelected(new Set());
+      setError(null);
+    }
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, [placing, picked, caFor, selected.size]);
   /** The ring open on `caFor` points a turreted vehicle's turret, not its hull (setup, SK4 3.2.4: TCA and VCA may differ). */
   const [caTurret, setCaTurret] = useState(false);
   // A ring put away (Later, a choice made) leaves turret mode with it, so the next ring opened points the hull.
@@ -1385,7 +1399,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     setError(plain(err));
     if (!err) {
       setSwAssign(next);
-      setPicked(null);
+      setSelectedHex(hexOfLoc(pending[holder]));
+      pickSetupCounter(null);
       // A Gun needs a Covered Arc: handles on its hex's six hexspines offer one.
       if (isGunPiece(swId)) setCaFor(swId);
     }
@@ -1624,6 +1639,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** S70's Connection Location (SSR 2): a hidden hex, never drawn; its owner works it from the side panel. */
   const caves = cavesParams(env);
   const connection = caves?.connection ?? null;
+  const stackSelection = placing
+    ? setupSelection(placing.owner, trayPending, picked, pickSetupCounter, swAssign)
+    : { selected, selectable: (p: Piece) => p.side === owner, onToggle: togglePiece };
+
   const place = (id: PieceId, hex: HexId) => {
     if (!placing) return;
     if (isSw(id)) {
@@ -1635,14 +1654,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     setError(plain(err));
     if (!err) {
       setPending(next);
-      setPicked(null);
+      setSelectedHex(hexOfLoc(hex));
+      pickSetupCounter(null);
       // A vehicle faces into the map from an offboard hex (north otherwise) until the player turns it:
       // handles on its hex's six hexspines offer the Vehicle Covered Arc as soon as it is down.
       if (isVehiclePiece(id)) {
         setPendingCa({ ...pendingCa, [id]: defaultVca(env, hex) });
         setCaFor(id);
         // It is the vehicle the wheel and the facing handles work on (one at a time in a pile).
-        setSelectedHex(hex);
         setSelected(new Set([id]));
       }
     }
@@ -3855,7 +3874,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const holder = swHolderAt(picked, h);
           if (holder && !weaponDropIllegal(env, placing.owner, todo, pending, swAssign, picked, holder)) highlights.set(h, GREEN);
         }
-        return { selectedHex, highlights, selectedPieces: selected, los: null, badges: anchorBadges };
+        return { selectedHex, highlights, selectedPieces: new Set([...selected, picked]), los: null, badges: anchorBadges };
       }
       const candidates = picked ? todo.filter((p) => p.id === picked) : todo.filter((p) => !pending[p.id]);
       // Green = where that counter may legally go now (area, per-hex limits, stacking); with none picked up, where
@@ -3881,7 +3900,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           if (at && p) anchorBadges.push({ hex: hexOfLoc(at), text: t('screen.commissar.onConfirm', { change: p.defId === 'ru.L80' ? '8-0 → 9-0' : '8-1 → 10-0' }) });
         }
       // The selection (a vehicle picked from a pile) is framed, and so is the counter picked up to move.
-      return { selectedHex, highlights, selectedPieces: new Set([...selected, ...(picked ? [picked] : [])]), los: null, badges: anchorBadges };
+      return { selectedHex, highlights, selectedPieces: new Set([...selected, ...stackSelection.selected]), los: null, badges: anchorBadges };
     }
     // A vehicle that has just gone into Motion (SK3) is marked while it may turn. Hull and turret turn by
     // the hexspine ring (from the action wheel) or Q/E and A/D, as for a moving vehicle.
@@ -4429,19 +4448,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
       if (picked) {
         // Clicking the picked counter's own hex picks the next counter there, then none.
-        if (trayPending[picked] === hex) {
+        if (hexOfLoc(trayPending[picked] ?? '') === hex) {
+          setSelectedHex(hex);
           const order = pickOrderAt(hex);
-          setPicked(order[order.indexOf(picked) + 1] ?? null);
+          pickSetupCounter(order[order.indexOf(picked) + 1] ?? null);
         } else place(picked, hex);
         return;
       }
       // Pick up a placed counter (it stays put until dropped elsewhere).
-      const top = placedAt(hex);
-      if (top) {
-        setPicked(top);
-        return;
-      }
       setSelectedHex(hex);
+      pickSetupCounter(placedAt(hex));
       return;
     }
     // Full ASL: a Human Wave being drawn up (ASLRB A25.23, A25.231): a HW Direction counter picks its grain, an enemy hex is
@@ -5417,7 +5433,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const levels = statics.map.hex(hex) ? locationsOf(shownEnv, hex).filter((l) => !isPillboxLoc(l) || fortificationsHereOf(hex).some((c) => c.kind === 'pillbox')) : [];
       if (levels.length > 1) {
         const placedHere = todo.filter((p) => hexOfLoc(pending[p.id] ?? '') === hex && !isVehiclePiece(p.id));
-        const chosenHere = placedHere.filter((p) => selected.has(p.id));
+        const chosenHere = placedHere.filter((p) => p.id === picked);
         const movers = chosenHere.length ? chosenHere : placedHere;
         for (const loc of levels) {
           const who = movers.filter((p) => pending[p.id] !== loc);
@@ -5513,7 +5529,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const cover = fortificationsHereOf(hex).find((c) => c.kind === 'foxhole' || c.kind === 'trench' || c.kind === 'ditch') ?? fortificationsHereOf(hex).find((c) => c.kind === 'wire');
         const unitsHere = todo.filter((p) => pending[p.id] === hex && !isSw(p.id) && !vehicleTodo.some((v) => v.id === p.id));
         if (cover && unitsHere.length) {
-          const chosen = unitsHere.filter((p) => selected.has(p.id));
+          const chosen = unitsHere.filter((p) => p.id === picked);
           const who = chosen.length ? chosen : unitsHere;
           const all = who.every((p) => pendingBeneath.has(p.id));
           const next = new Set(pendingBeneath);
@@ -7269,6 +7285,19 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     return group(label, ok.map((o) => action(to(o.u), () => run({ type: 'rally.transfer', sw: sw.id, to: o.u.id }, true))));
   }
 
+  function pickSetupCounter(id: PieceId | null) {
+    // The previous vehicle's wheel selection must not follow the next pickup or drop.
+    if (selected.size) setSelected(new Set());
+    const loc = id && trayPending[id];
+    if (loc) setSelectedHex(hexOfLoc(loc));
+    setCaFor(null);
+    setFortRingFor(null);
+    setPickedFort(null);
+    setBeltTool(null);
+    setSetDcHand(null);
+    setSetDcDetFor(null);
+    setPicked(id);
+  }
   /** The wheel for one chit in the stack card. */
   function chitItems(p: Piece): WheelItem[] {
     const items: WheelItem[] = [];
@@ -7279,7 +7308,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const unitsHere = hex ? stackIn(shownEnv, hex).map((e) => e.piece) : [];
     const mine = p.side === owner;
     const d = defOf(env, p);
-    if (mine) items.push(action(selected.has(p.id) ? t('screen.chit.deselect') : t('screen.chit.select'), () => togglePiece(p.id), { icon: selected.has(p.id) ? '☐' : '☑' }));
+    if (stackSelection.selectable(p)) {
+      const checked = stackSelection.selected.has(p.id);
+      items.push(action(checked ? t('screen.chit.deselect') : t('screen.chit.select'), () => stackSelection.onToggle(p.id), { icon: checked ? '☐' : '☑' }));
+    }
     // The second SMC to fire a lined-up SMC's Gun with him, of several who may (ASLRB A21.13): lit on the map once picked.
     if (mine && gunShot && (gunShot.helpers?.length ?? 0) > 1 && gunShot.helpers!.includes(p.id)) {
       const gunName = pieceLabel(env, state.pieces[gunShot.gun]!).replace(/^\S+ /, '');
@@ -7449,7 +7481,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     return [...(deploys.length > 1 ? [group(t('screen.deploy.group'), deploys, { icon: '⇉' })] : deploys), ...(recombines.length > 1 ? [group(t('screen.deploy.recombineGroup'), recombines, { icon: '⇇' })] : recombines)];
   }
 
-  const togglePiece = (id: PieceId) =>
+  function togglePiece(id: PieceId) {
     setSelected((s) => {
       const n = new Set(s);
       if (n.has(id)) n.delete(id);
@@ -7460,6 +7492,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
       return n;
     });
+  }
 
   const leadersHere = (hex: HexId | null) =>
     hex ? personnelAt(env, hex, owner).filter((p) => defOf(env, p).kind === 'leader') : [];
@@ -7681,7 +7714,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             setWheel({ hex, at });
           }}
           onDropPiece={(hex, id) => (ss?.drag ? ss.drag.drop(hex, id) : placing && trayTodo.some((p) => p.id === id) && place(id, hex))}
-          draggablePiece={(hex, e) => (ss?.drag ? ss.drag.piece(hex, e) : placing ? (picked && trayPending[picked] === hex ? picked : placedAt(hex)) : null)}
+          draggablePiece={(hex, e) => (ss?.drag ? ss.drag.piece(hex, e) : placing ? (picked && hexOfLoc(trayPending[picked] ?? '') === hex ? picked : placedAt(hex)) : null)}
           onReturnPiece={(id) => pending[id] && unplace(id, false)}
           fx={fx.boardFx}
           animate={fxLevel !== 'off'}
@@ -7816,9 +7849,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             interactive={
               stackCardHold
                 ? {
-                  selected,
-                  selectable: (p) => p.side === owner,
-                  onToggle: togglePiece,
+                  ...stackSelection,
                   onChitContextMenu: (p, at) => {
                     hover.current.pinned = true;
                     setChitWheel({ piece: p.id, at });
@@ -8858,12 +8889,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     groups={trayGroups}
                     pending={trayPending}
                     picked={picked}
-                    onPick={(id) => {
-                      setPicked(id);
-                      // A counter taken in hand puts the last one's facing ring away: the ring reaches over the
-                      // neighbouring hexes' centres, where a click would turn that vehicle instead of placing this one.
-                      if (id) setCaFor(null);
-                    }}
+                    selected={stackSelection.selected}
+                    onPick={pickSetupCounter}
                     note={(id) => (swAssign[id] ? t('screen.setupTray.with', { unit: pieceLabel(env, state.pieces[swAssign[id]!]).replace(/^\S+ /, '') }) : null)}
                     onUnplace={(id) => unplace(id, false)}
                   />
@@ -9805,10 +9832,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           env={shownEnv}
           lastSeen={lastSeen}
           hex={selectedHex ?? hoverHex}
-          selected={selected}
-          onToggle={togglePiece}
+          {...stackSelection}
           actingSide={owner}
-          swWithHolder={!isFireDecision}
+          swWithHolder={!placing && !isFireDecision}
           fortified={fortifiedLocs}
         />
 

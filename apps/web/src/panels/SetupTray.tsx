@@ -31,6 +31,7 @@ interface Props {
   /** Where each placed counter sits (a weapon: the hex of the unit it was given to). */
   pending: Record<PieceId, HexId>;
   picked: PieceId | null;
+  selected?: ReadonlySet<PieceId>;
   onPick(id: PieceId | null): void;
   onUnplace(id: PieceId): void;
   /** Extra words for a placed counter's tooltip, e.g. which unit carries a placed weapon. */
@@ -49,7 +50,7 @@ const acceptDrag = (e: DragEvent) => {
  * Placed counters stay listed with their hex so they can be taken back. Support weapons are
  * counters like any other: dropped in a hex, they are carried by a unit of their group there.
  */
-export function SetupTray({ env, title, hint, todo, groups, pending, picked, onPick, onUnplace, note, readOnly }: Props) {
+export function SetupTray({ env, title, hint, todo, groups, pending, picked, selected, onPick, onUnplace, note, readOnly }: Props) {
   const left = todo.filter((p) => !pending[p.id]);
   const placed = todo.filter((p) => pending[p.id]);
   const counter = (p: Piece) => {
@@ -69,7 +70,7 @@ export function SetupTray({ env, title, hint, todo, groups, pending, picked, onP
     return (
       <button
         key={p.id}
-        className={`tray-counter ${picked === p.id ? 'picked' : ''} ${pending[p.id] ? 'placed' : ''}`}
+        className={`tray-counter ${(selected?.has(p.id) ?? (picked === p.id)) ? 'picked' : ''} ${pending[p.id] ? 'placed' : ''}`}
         title={tip}
         draggable={!readOnly}
         onDragStart={(e) => {

@@ -49,11 +49,13 @@ import { windAt } from './wind';
  *   through the cliff; one on that line (the third hex at either corner) sees along it.
  * - B11.42, Indirect Fire: above the base level of its hex a Climbing unit is attacked by a mortar's hit only when the
  *   line of fire enters the hex by the hexside opposite the cliff (`ordnance.hitSpares`).
- *   Defensive First Fire is at the moving stack and picks no corner: at a stack moving on the face it is traced to the
- *   stack's own corner, also where the firing Location does not see the hex at its centre dot (`fire.los`,
- *   `LosTrace.faceOnly`). An ordnance hit on the hex reaches a unit on the face only if seen at its corner.
+ *   Defensive First Fire is at the moving stack: at a stack moving on the face it is traced to the stack's own corner,
+ *   which the declaration may name (`face`, no other corner) or leave to the hex, the centre dot of the hex in sight or
+ *   not (`fire.los`, `LosTrace.faceOnly`). With no LOS to that corner the fire is wasted and leaves no Residual FP
+ *   (A6.11). An ordnance hit on the hex reaches a unit on the face only if seen at its corner.
  * - B11.431: its own fire is traced from its corner at its level, by the same thread (`climberLos`); a stack with units
- *   on the face and off it needs both LOS.
+ *   on the face and off it needs both LOS. That level is its height as a firer: a target no higher has no Height Advantage
+ *   over it (`asl.climb.firer-level`).
  * - B11.43: each level of the face stacks apart from the hex and from the other levels (`stack.apart`,
  *   `asl/overstacking.ts`).
  * - Concealment (A12.14): a concealed unit keeps its "?" on the face, but Climbing is movement that is not Assault
@@ -65,7 +67,7 @@ import { windAt } from './wind';
  *   Direct Fire, its LOS to the corner; its To Hit DR has no TEM of the hex, Height Advantage, wall or entrenchment, and
  *   takes the -2 of Hazardous Movement, which the IFT DR of its hit then does not take again; a hit is on the units at the
  *   corner the weapon sees, and a Direct Fire shot at the hex reaches no unit on a face. The same To Hit DRM hold for
- *   Defensive First Fire at a stack Climbing, traced to its corner where the hex centre is out of sight. A mortar's fire is
+ *   Defensive First Fire at a stack Climbing, traced to its corner (none to it: a shot with no LOS). A mortar's fire is
  *   placed in the hex (the Indirect Fire sentence above), never at a corner. Spraying Fire: either target point, or both,
  *   may be a corner (`FireDeclaration.face`, `sprayFace`; `asl/sprayingFire.ts`). A Thrown DC: at the units at a corner
  *   the thrower sees that are not a full level above him (`asl/dcThrown.ts`). A Fire Lane attacks a unit on the face only
@@ -282,6 +284,21 @@ const CLIMB_NO_TEM = ['sk2.drm.height-advantage', 'asl.roadblock.tem'];
 
 const anyClimbing = (env: QueryEnv, ms: MoveState) => ms.units.some((u) => isClimbing(env.state.pieces[u]));
 
+/**
+ * The units of the moving stack in `target`'s hex when all of them are on the cliff face: the stack Defensive First Fire
+ * there is at, at its corner (B11.42). `moving` is the stack the fire was declared at, else the one now moving.
+ */
+const movingClimbers = (env: QueryEnv, target: LocId, moving?: PieceId[]): Piece[] => {
+  const hex = hexOfLoc(target);
+  const there = (moving ?? moveState(env)?.units ?? []).map((u) => env.state.pieces[u]).filter((p): p is Piece => !!p && p.loc.kind === 'hex' && p.loc.hex === hex);
+  return there.length && there.every((p) => isClimbing(p)) ? there.sort(byId) : [];
+};
+/** The LOS of Defensive First Fire from `from` to the moving stack `on` the face: a clear one with the least Hindrance, else the first blocked. */
+function movingFaceLos(env: QueryEnv, from: LocId, on: Piece[]): LosTrace {
+  const traces = on.map((p) => climberLos(env, from, p));
+  return traces.filter((t) => t.clear).sort((a, b) => a.hindrance - b.hindrance)[0] ?? traces[0]!;
+}
+
 export const aslClimbingModule: RuleModule = {
   id: 'asl.climbing',
   ref: 'ASLRB B11.4-B11.434',
@@ -454,7 +471,11 @@ export const aslClimbingModule: RuleModule = {
       ref: 'ASLRB B11.42',
       apply(v, { decl, side, moving }, env) {
         if (v || decl.face === undefined) return v;
-        if (moving || env.state.phase === 'MPh') return 'Defensive First Fire is at the moving stack: on a cliff face it is traced to the corner it Climbs at (ASLRB B11.42)';
+        if (moving || env.state.phase === 'MPh') {
+          // Defensive First Fire is at the moving stack: the corner it Climbs at may be named, no other.
+          if (!movingClimbers(env, decl.target, moving).some((p) => climbFace(p)?.corner === decl.face) || decl.dcThrow !== undefined) return 'Defensive First Fire is at the moving stack: on a cliff face it is traced to the corner it Climbs at (ASLRB B11.42)';
+          return decl.at || decl.snap || decl.vsVehicle !== undefined || decl.mol !== undefined ? 'Fire at a corner of a cliff face is an attack of its own on the units Climbing there (ASLRB B11.42)' : null;
+        }
         if (decl.at || decl.snap || decl.vsVehicle !== undefined || decl.fireLane?.length || decl.mol !== undefined) return 'Fire at a corner of a cliff face is an attack of its own on the units Climbing there (ASLRB B11.42)';
         if (!faceTargets(env, decl.target, decl.face, side).length) return `No enemy unit is Climbing at that corner of ${hexOfLoc(decl.target)} (ASLRB B11.42)`;
         return null;
@@ -514,6 +535,13 @@ export const aslClimbingModule: RuleModule = {
         const firer = decl.units?.[0] ?? decl.sw?.[0];
         const side = firer === undefined ? undefined : firingSideOf(env, firer);
         if (side === undefined) return v;
+        // Defensive First Fire at a stack moving on the face needs the LOS to its corner, declared at it or at the hex:
+        // with none the fire is wasted, the hex itself in sight or not (A6.11).
+        const on = env.state.phase === 'MPh' && !decl.at && !decl.snap ? movingClimbers(env, decl.target).filter((p) => p.side !== side) : [];
+        if (on.length && (decl.face === undefined || on.some((p) => climbFace(p)?.corner === decl.face))) {
+          const seen = movingFaceLos(env, from, on);
+          return !seen.clear ? seen : v.clear && decl.face === undefined ? v : { ...seen, faceOnly: true as const };
+        }
         if (decl.face !== undefined) return faceLos(env, from, decl.target, decl.face, side, v);
         if (v.clear || decl.at || decl.snap || env.state.phase !== 'MPh') return v;
         const hex = hexOfLoc(decl.target);
@@ -591,6 +619,16 @@ export const aslClimbingModule: RuleModule = {
         return spared.length ? [...v, ...spared] : v;
       },
     });
+    // B11.431: a unit on the face fires from its level there, not from the foot of the cliff: a target no higher than
+    // that level has no Height Advantage over it.
+    r.suppress<'fire.unitDrm'>({
+      id: 'asl.climb.firer-level',
+      query: 'fire.unitDrm',
+      target: 'sk2.drm.height-advantage',
+      ref: 'ASLRB B11.431',
+      label: 'No Height Advantage: the firer is on the cliff face at that level',
+      when: ({ attack }, env) => attack.parts.some((part) => { const p = env.state.pieces[part.firer]; return !!p && isClimbing(p) && climbLevel(p) >= heightOf(env, attack.target); }),
+    });
     // B11.42: Hazardous Movement on the face, in every phase.
     r.contribute({
       id: 'asl.climb.hazardous',
@@ -609,7 +647,8 @@ export const aslClimbingModule: RuleModule = {
       ref: 'ASLRB B11.42',
       apply(v, { shot, side, moving }, env) {
         if (v || shot.face === undefined) return v;
-        if (moving || env.state.phase === 'MPh') return 'Defensive First Fire is at the moving stack: on a cliff face it is traced to the corner it Climbs at (ASLRB B11.42)';
+        // Defensive First Fire is at the moving stack: the corner it Climbs at may be named, no other.
+        if ((moving || env.state.phase === 'MPh') && !movingClimbers(env, shot.target, moving).some((p) => climbFace(p)?.corner === shot.face)) return 'Defensive First Fire is at the moving stack: on a cliff face it is traced to the corner it Climbs at (ASLRB B11.42)';
         if (shot.targetType === 'VTT') return 'A shot at a corner of a cliff face is at the units Climbing there: not the Vehicle Target Type (ASLRB B11.42)';
         const w = env.state.pieces[shot.weapon];
         if (w && shotWeaponOf(env, w)?.type === 'MTR') return "A mortar's Indirect Fire is placed in the hex, not at a corner of its cliff face (ASLRB B11.42)";
@@ -625,9 +664,16 @@ export const aslClimbingModule: RuleModule = {
       query: 'ordnance.los',
       ref: 'ASLRB B11.42',
       apply(v, { from, shot, side, moving }, env) {
-        if (shot.face !== undefined) return faceLos(env, from, shot.target, shot.face, side, v);
         const w = env.state.pieces[shot.weapon];
-        if (v.clear || !moving || (w && shotWeaponOf(env, w)?.type === 'MTR')) return v;
+        const mortar = !!w && shotWeaponOf(env, w)?.type === 'MTR';
+        // Defensive First Fire by Direct Fire at a stack moving on the face needs the LOS to its corner, as Small Arms fire does.
+        const on = moving && !mortar ? movingClimbers(env, shot.target, moving) : [];
+        if (on.length && (shot.face === undefined || on.some((p) => climbFace(p)?.corner === shot.face))) {
+          const seen = movingFaceLos(env, from, on);
+          return !seen.clear ? seen : v.clear && shot.face === undefined ? v : { ...seen, faceOnly: true as const };
+        }
+        if (shot.face !== undefined) return faceLos(env, from, shot.target, shot.face, side, v);
+        if (v.clear || !moving || mortar) return v;
         const seen = moving
           .map((u) => env.state.pieces[u])
           .filter((p): p is Piece => isClimbing(p))
@@ -657,7 +703,8 @@ export const aslClimbingModule: RuleModule = {
       query: 'ordnance.thDrm',
       ref: 'ASLRB B11.42',
       label: '-2 target using Hazardous Movement (Climbing)',
-      when: (sc) => sc.shot.face !== undefined,
+      // Not a second time on Defensive First Fire at the stack as it Climbs, which takes case 21 already.
+      when: (sc) => sc.shot.face !== undefined && !sc.moving?.length,
       apply: (v) => v - 2,
     });
     r.suppress<'fire.drm'>({

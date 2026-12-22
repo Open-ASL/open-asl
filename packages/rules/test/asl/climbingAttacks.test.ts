@@ -29,12 +29,13 @@ const where = (() => {
   const k = sideToward(map, 'yT5', 'yS5')!;
   const [corner, other] = climbCorners(env, 'yT5', 'yS5')!;
   const third = acrossSide(map, 'yT5', mod6(k - 1))!;
-  return { corner, other, third, out: acrossSide(map, third, mod6(k - 1))! };
+  const opposite = acrossSide(map, 'yT5', mod6(k + 3))!;
+  return { corner, other, third, out: acrossSide(map, third, mod6(k - 1))!, blind: acrossSide(map, opposite, mod6(k + 3))! };
 })();
-const { corner, other, third, out } = where;
+const { corner, other, third, out, blind } = where;
 const onFace = (id: string, level = 1): PieceSpec => ({ id, def: 'ru.447', side: 'ru', hex: 'yT5', tags: { [CLIMB]: level, climbAt: `yS5|${corner}`, cx: true } });
 const russians = (level = 1): PieceSpec[] => [onFace('r', level), { id: 'r2', def: 'ru.447', side: 'ru', hex: 'yT5' }, { id: 'far', def: 'ru.447', side: 'ru', hex: 'yGG10' }];
-const pak = (hex: string): PieceSpec[] => [{ id: 'c', def: 'ge.228c', side: 'ge', hex }, { id: 'pak', def: 'ge.AT75L', side: 'ge', heldBy: 'c', tags: { ca: 0 } }];
+const pak = (hex: string, ca = 0): PieceSpec[] => [{ id: 'c', def: 'ge.228c', side: 'ge', hex }, { id: 'pak', def: 'ge.AT75L', side: 'ge', heldBy: 'c', tags: { ca } }];
 const check = (engine: Engine, s: GameState, a: Record<string, unknown>) => {
   const d = engine.currentDecision(s)!;
   return engine.validate(s, { side: d.owner, decisionId: d.id, ...a } as never);
@@ -116,20 +117,41 @@ describe('B11.42: ordnance at units on the cliff face', () => {
     expect(check(engine, state, { type: 'fire.ordnance', shot: { weapon: 'mtr', target: 'yT5', targetType: 'ATT', face: corner } })).toMatch(/A mortar's Indirect Fire is placed in the hex.*ASLRB B11\.42/);
   });
 
-  it('Defensive First Fire at a stack Climbing in Woods: no TEM on the To Hit DR, the -2 of Hazardous Movement once, no corner to pick', () => {
+  it('Defensive First Fire at a stack Climbing in Woods: no TEM on the To Hit DR, the -2 of Hazardous Movement once, at the hex or at its corner', () => {
     // The Falling DR 6 takes the squad to level 1; then the To Hit DR.
     const { engine, state } = game([{ id: 'r', def: 'ru.447', side: 'ru', hex: 'yT5' }, ...pak(out)], { phase: 'MPh', first: 'ru' });
     let s = act(engine, state, { type: 'move.start', units: ['r'] }).state;
     s = act(engine, s, { type: 'move.climb', across: 'yS5', corner }).state;
     expect(s.pieces['r']!.tags).toMatchObject({ [CLIMB]: 1 });
     expect(shotsAt(engine, s, 'defFire.ordnance').every((x) => x.face === undefined)).toBe(true);
-    expect(check(engine, s, { type: 'defFire.ordnance', shot: { weapon: 'pak', target: 'yT5', targetType: 'ITT', face: corner } })).toMatch(/Defensive First Fire is at the moving stack/);
-    const r = act(engine, s, { type: 'defFire.ordnance', shot: { weapon: 'pak', target: 'yT5', targetType: 'ITT' } });
-    const shot = ev(r, 'sk2.ordnance.shot')[0]!;
-    expect(shot).toMatchObject({ drm: -2, targets: ['r'] });
-    expect(ids(shot)).toEqual(['sk2.th.hazardous']);
-    expect(ids(ev(r, 'sk1.fire.attack')[0])).not.toContain('sk2.drm.ch-reversed-tem');
-    expect(ids(ev(r, 'sk1.fire.result')[0])).not.toContain('asl.climb.hazardous');
+    // The corner may be named, the moving stack's own and no other; the shot is the same.
+    expect(check(engine, s, { type: 'defFire.ordnance', shot: { weapon: 'pak', target: 'yT5', targetType: 'ITT', face: other } })).toMatch(/Defensive First Fire is at the moving stack/);
+    for (const face of [undefined, corner]) {
+      const r = act(engine, s, { type: 'defFire.ordnance', shot: { weapon: 'pak', target: 'yT5', targetType: 'ITT', ...(face !== undefined ? { face } : {}) } });
+      const shot = ev(r, 'sk2.ordnance.shot')[0]!;
+      expect(shot).toMatchObject({ drm: -2, targets: ['r'] });
+      expect(ids(shot)).toEqual(['sk2.th.hazardous']);
+      expect(ids(ev(r, 'sk1.fire.attack')[0])).not.toContain('sk2.drm.ch-reversed-tem');
+      expect(ids(ev(r, 'sk1.fire.result')[0])).not.toContain('asl.climb.hazardous');
+    }
+  });
+
+  it('A6.11: Defensive First Fire by a Gun that sees the Woods hex but not the corner the stack Climbs at is a shot with no LOS', () => {
+    // The Gun two hexes straight out from the foot of the cliff, T5 in its Covered Arc: the corner is behind the Woods of T5.
+    const { engine, state } = game([{ id: 'r', def: 'ru.447', side: 'ru', hex: 'yT5' }, ...pak(blind, 4)], { phase: 'MPh', first: 'ru' });
+    let s = act(engine, state, { type: 'move.start', units: ['r'] }).state;
+    s = act(engine, s, { type: 'move.climb', across: 'yS5', corner }).state;
+    expect(s.pieces['r']!.tags).toMatchObject({ [CLIMB]: 1 });
+    for (const face of [undefined, corner]) {
+      const shot = { weapon: 'pak', target: 'yT5', targetType: 'ITT', ...(face !== undefined ? { face } : {}) };
+      expect(check(engine, s, { type: 'defFire.ordnance', shot })).toBeNull();
+      const r = act(engine, s, { type: 'defFire.ordnance', shot });
+      expect(ev(r, 'sk2.ordnance.noLos')[0]).toMatchObject({ weapon: 'pak', target: 'yT5', blockedBy: 'Woods in T5' });
+      expect(ev(r, 'sk2.ordnance.shot')).toEqual([]);
+      expect(ev(r, 'sk1.fire.result')).toEqual([]);
+      expect(r.state.hexMarkers['yT5']?.['residualFp']).toBeUndefined();
+      expect(playTo(engine, r.state, (x) => x.phase === 'APh').phase).toBe('APh');
+    }
   });
 });
 

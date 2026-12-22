@@ -283,8 +283,9 @@ describe('B11.42: fire at a unit on the cliff face', () => {
     expect(playTo(engine, first.state, (x) => x.phase === 'MPh').phase).toBe('MPh');
   });
 
-  it('B11.42: Defensive First Fire at a stack Climbing in Woods picks no corner: it is traced to the stack\'s own, and the Woods TEM is given back', () => {
+  it('B11.42: Defensive First Fire at a stack Climbing in Woods is at the corner it Climbs at, named or not, and takes no Woods TEM', () => {
     const probe = setup({ r1: 'third' });
+    const other = climbCorners(probe.engine.env(probe.state), 'yT5', 'yS5')![1];
     // Falling DR 6, then the fire's dice.
     const { engine, state } = makeEngine({ board: 'y', terrain: { ...CLIFF, yT5: { terrain: 'woods' } }, hexsides: [['yS5', 'yT5', 'cliff']], scenario: GE_RU, modules: ASL, startPhase: 'MPh', dice: Array<number>(24).fill(3),
       pieces: [
@@ -294,10 +295,51 @@ describe('B11.42: fire at a unit on the cliff face', () => {
     let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
     s = act(engine, s, { type: 'move.climb', across: 'yS5', corner: probe.corner }).state;
     expect(s.pieces['g']!.tags).toMatchObject({ [CLIMB]: 1 });
-    expect(check(engine, s, { type: 'defFire', decl: { units: ['r1'], sw: [], target: 'yT5', face: probe.corner } })).toMatch(/Defensive First Fire is at the moving stack/);
+    // The corner may be named, the moving stack's own and no other.
+    expect(check(engine, s, { type: 'defFire', decl: { units: ['r1'], sw: [], target: 'yT5', face: other } })).toMatch(/Defensive First Fire is at the moving stack/);
+    expect(check(engine, s, { type: 'defFire', decl: { units: ['r1'], sw: [], target: 'yT5', face: probe.corner } })).toBeNull();
+    const atCorner = act(engine, s, { type: 'defFire', decl: { units: ['r1'], sw: [], target: 'yT5', face: probe.corner } });
+    expect(ev(atCorner, 'sk1.fire.attack')[0]).toMatchObject({ attack: { target: 'yT5', face: probe.corner }, drm: 0 });
+    expect((ev(atCorner, 'sk1.fire.result').find((x) => x['unit'] === 'g') as { explain: { id: string }[] }).explain.map((x) => x.id)).toEqual(['asl.climb.hazardous']);
+    // Declared at the hex it is the same attack: the Woods TEM is given back to the unit on the face.
     const r = act(engine, s, { type: 'defFire', decl: { units: ['r1'], sw: [], target: 'yT5' } });
-    const result = ev(r, 'sk1.fire.result').find((x) => x['unit'] === 'g') as { explain: { id: string }[] } | undefined;
+    const result = ev(r, 'sk1.fire.result').find((x) => x['unit'] === 'g') as { finalDr: number; explain: { id: string }[] } | undefined;
     expect(result?.explain.map((x) => x.id).sort()).toEqual(['asl.climb.hazardous', 'asl.climb.no-tem']);
+    expect(result?.finalDr).toBe((ev(atCorner, 'sk1.fire.result').find((x) => x['unit'] === 'g') as { finalDr: number }).finalDr);
+    // Either way the fire leaves its Residual FP in the hex, and the turn plays on.
+    expect(atCorner.state.hexMarkers['yT5']?.['residualFp']).toBeGreaterThan(0);
+    expect(r.state.hexMarkers['yT5']?.['residualFp']).toBe(atCorner.state.hexMarkers['yT5']?.['residualFp']);
+    expect(playTo(engine, atCorner.state, germanPhase('APh')).phase).toBe('APh');
+  });
+
+  it('B11.42, A6.11: Defensive First Fire from a Location that sees the Woods hex but not the corner the stack Climbs at is wasted: no LOS, no Residual FP', () => {
+    const probe = setup({ r1: 'opposite' });
+    // The squad Climbs behind the Woods of T5 from the hex straight out from the foot of the cliff. Falling DR 6, then the fire's dice.
+    const { engine, state } = makeEngine({ board: 'y', terrain: { ...CLIFF, yT5: { terrain: 'woods' } }, hexsides: [['yS5', 'yT5', 'cliff']], scenario: GE_RU, modules: ASL, startPhase: 'MPh', dice: Array<number>(24).fill(3),
+      pieces: [
+        { id: 'g', def: 'ge.467', side: 'ge', hex: 'yT5' },
+        { id: 'r1', def: 'ru.447', side: 'ru', hex: probe.hexes.opposite },
+      ] });
+    let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    s = act(engine, s, { type: 'move.climb', across: 'yS5', corner: probe.corner }).state;
+    const env = engine.env(s);
+    expect(env.query('los.trace', { from: probe.hexes.opposite, to: 'yT5' }, { clear: true, hindrance: 0, parts: [] }).clear).toBe(true);
+    expect(climberSeenFrom(env, probe.hexes.opposite, s.pieces['g']!)).toBe(false);
+    // The fire may be declared, at the corner or at the hex; its LOS is the one to the corner.
+    for (const decl of [{ units: ['r1'], sw: [], target: 'yT5', face: probe.corner }, { units: ['r1'], sw: [], target: 'yT5' }]) {
+      expect(check(engine, s, { type: 'defFire', decl })).toBeNull();
+      expect(firerLos(env, probe.hexes.opposite, decl)).toMatchObject({ clear: false, blockedBy: 'Woods in T5' });
+      const r = act(engine, s, { type: 'defFire', decl });
+      expect(ev(r, 'sk1.fire.noLos')).toHaveLength(1);
+      expect(ev(r, 'sk1.fire.noLos')[0]).toMatchObject({ from: [probe.hexes.opposite], blockedBy: ['Woods in T5'] });
+      expect(ev(r, 'sk1.fire.attack')).toEqual([]);
+      expect(ev(r, 'sk1.fire.result')).toEqual([]);
+      // The firer has fired for all purposes; nothing is left in the hex.
+      expect(r.state.pieces['r1']!.tags['fire']).toBeDefined();
+      expect(r.state.hexMarkers['yT5']?.['residualFp']).toBeUndefined();
+      expect(r.state.pieces['g']!.tags).toMatchObject({ [CLIMB]: 1, cx: true });
+      expect(playTo(engine, r.state, germanPhase('APh')).phase).toBe('APh');
+    }
   });
 
   it('B11.42 EX: above the base level a mortar\'s hit attacks it only when the line of fire enters by the hexside opposite the cliff', () => {
@@ -333,6 +375,24 @@ describe('B11.431, B11.42, B11.43: a corner of its own, and a level of its own',
     return { map, k, c0, c1, third0, third1, out, beyond0: acrossSide(map, third0, mod6(k - 1))!, farOut: acrossSide(map, out, mod6(k + 3))!, beyondTop: acrossSide(map, third0, k)! };
   };
   const climber = (id: string, corner: number, level = 1, def = 'ge.467'): PieceSpec => ({ id, def, side: 'ge', hex: 'yT5', tags: { [CLIMB]: level, climbAt: `yS5|${corner}`, cx: true } });
+
+  it('B11.431: it fires from its level on the face: a target on a hill of that level has no Height Advantage, one above it has', () => {
+    const g = geometry();
+    // The third hex at the corner is a level-1 hill; the 4-6-7 fires at the Russian on it from level 1 of the face, then from level 0.
+    const shot = (level: number) => {
+      const { engine, state } = bed([climber('g', g.c0, level), { id: 'r', def: 'ru.447', side: 'ru', hex: g.third0 }], { phase: 'AFPh', first: 'ge', terrain: { [g.third0]: { terrain: 'open', elevation: 1 } }, dice: Array<number>(12).fill(3) });
+      const r = act(engine, state, { type: 'fire', decl: { units: ['g'], sw: [], target: g.third0 } });
+      expect(ev(r, 'sk1.fire.attack')).toHaveLength(1);
+      // The phase goes on.
+      expect(act(engine, r.state, { type: 'endPhase' }).state.phase).not.toBe('AFPh');
+      return ev(r, 'sk1.fire.result').find((x) => x['unit'] === 'r') as { finalDr: number; explain?: { id: string }[] };
+    };
+    const level = shot(1);
+    expect((level.explain ?? []).map((x) => x.id)).not.toContain('sk2.drm.height-advantage');
+    const below = shot(0);
+    expect((below.explain ?? []).map((x) => x.id)).toContain('sk2.drm.height-advantage');
+    expect(below.finalDr).toBe(level.finalDr + 1);
+  });
 
   it('B11.431: its fire is traced from its corner: it sees along the cliff what a unit in the hex cannot, and nothing beyond the cliff hexside', () => {
     const g = geometry();

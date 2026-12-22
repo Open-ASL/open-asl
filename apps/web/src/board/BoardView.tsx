@@ -3671,8 +3671,11 @@ export function BoardView({
       // A unit's status markers (and those of the weapons it fired) go on top of the weapons it
       // possesses, i.e. on the last counter of the unit's group, so they are not hidden under them.
       const markersFor = new Map<string, string[]>();
+      // A Climbing unit's badge goes there too: its SW would hide it on the unit (ASLRB B11.43).
+      const climbBadgeOn = new Map<string, number>();
       for (const p of personnel) {
         const held = stack.filter((x) => x.loc.kind === 'held' && x.loc.by === p.id);
+        if (typeof p.tags['climb'] === 'number') climbBadgeOn.set(held[held.length - 1]?.id ?? p.id, p.tags['climb']);
         // A vehicle's MGs fire with it: their markers go on the vehicle.
         const mgs = Object.values(s.pieces).filter((x) => x.loc.kind === 'held' && x.loc.by === p.id && isFixedMg(defOf(env, x)));
         const df = o.declaredFire;
@@ -3948,7 +3951,7 @@ export function BoardView({
           const letter = gunIdents(s, env).get(p.id);
           if (letter) box.addChild(identBadge(letter, 9, 9, 8));
         }
-        const badges = d.kind === 'gun' ? unitBadges(p, isCaptured(env as never, p)) : [...(!bare && qmarkCovered(markersOf(p)) ? ['?'] : []), ...(o.onRoad?.has(p.id) ? ['ROAD'] : []), ...(o.assaultMoving?.has(p.id) ? ['AM'] : []), ...(o.inBypass?.has(p.id) ? ['BYP'] : []), ...(o.snap?.units.has(p.id) ? ['SNAP'] : []), ...(o.smokeTried?.has(p.id) ? ['SMK'] : []), ...(typeof p.tags['wa'] === 'string' ? ['WA'] : []), ...(typeof p.tags['climb'] === 'number' ? [`Climb ${p.tags['climb']}`] : isQmark(p) && qmarkClimb(s.pieces, p) ? [`Climb ${qmarkClimb(s.pieces, p)!.level}`] : []), ...(clearingUnits(s).has(p.id) ? ['TASK'] : [])];
+        const badges = d.kind === 'gun' ? unitBadges(p, isCaptured(env as never, p)) : [...(!bare && qmarkCovered(markersOf(p)) ? ['?'] : []), ...(o.onRoad?.has(p.id) ? ['ROAD'] : []), ...(o.assaultMoving?.has(p.id) ? ['AM'] : []), ...(o.inBypass?.has(p.id) ? ['BYP'] : []), ...(o.snap?.units.has(p.id) ? ['SNAP'] : []), ...(o.smokeTried?.has(p.id) ? ['SMK'] : []), ...(typeof p.tags['wa'] === 'string' ? ['WA'] : []), ...(climbBadgeOn.has(p.id) ? [`Climb ${climbBadgeOn.get(p.id)}`] : isQmark(p) && qmarkClimb(s.pieces, p) ? [`Climb ${qmarkClimb(s.pieces, p)!.level}`] : []), ...(clearingUnits(s).has(p.id) ? ['TASK'] : [])];
         // The top counter of a stack this seat may not inspect: a closed eye and the stack's height (full ASL A12.16).
         const notInspected = uninspected.get(p.id);
         if (notInspected) box.addChild(uninspectedChip(notInspected.height));

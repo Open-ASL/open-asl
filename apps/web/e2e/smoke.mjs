@@ -362,6 +362,29 @@ if (walker) {
   console.log(`move: ${walker} ${path.join(' → ')}, out of MF, move ended by itself ✓`);
 }
 
+// The turn summary leaves the board playable on a phone, with the full tools one tap away.
+await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+const visible = (selector) => evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`);
+await waitFor("document.querySelector('.hud-toggle')?.offsetWidth", 'mobile turn toggle');
+for (const selector of ['.scenario-code', '.pip.now .pip-emblem', '.ph.now', '.weather-chip .sky']) {
+  expect(await visible(selector), `compact HUD missing ${selector}`);
+}
+expect(!(await visible('.hud-tools')), 'mobile HUD should start compact');
+await waitFor(`(() => {
+  const code = document.querySelector('.hud .scenario-code');
+  const weather = document.querySelector('.hud .weather-chip').getBoundingClientRect();
+  const bar = document.querySelector('.hud-bar').getBoundingClientRect();
+  return code.scrollWidth <= code.clientWidth && weather.right <= bar.right && weather.top < code.getBoundingClientRect().bottom;
+})()`, 'scenario code and weather to fit on one row');
+await shot('compact');
+await evaluate("document.querySelector('.hud-toggle').click()");
+await waitFor("document.querySelector('.hud-tools').offsetHeight", 'expanded turn details');
+await shot('expanded');
+await evaluate("document.querySelector('.hud-toggle').click()");
+await waitFor("!document.querySelector('.hud-tools').offsetHeight", 'collapsed turn details');
+await send('Emulation.clearDeviceMetricsOverride');
+expect(await visible('.hud-tools') && !(await visible('.hud-toggle')), 'desktop HUD should stay expanded');
+
 // ---------------------------------------------------------------- verdict
 const final = await stats();
 console.log(`board: built ${final.builds}× (${builds0} while opening), ${final.fxPlayed} effects played`);

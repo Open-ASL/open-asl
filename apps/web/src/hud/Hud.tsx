@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SideId } from '@asl/engine';
 import type { ScenarioDef, Weather } from '@asl/rules';
 import { NATION } from '../game/describe';
@@ -251,8 +251,27 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
   const attackerNat = scenario.sides.find((s) => s.side === attacker)?.nationality ?? attacker;
   const idx = phases.indexOf(phase);
   const setup = phase === 'setup';
+  const [expanded, setExpanded] = useState(false);
   // The bar wraps onto more rows in a narrow window: what sits under it (the "your call" strip) reads its height.
   const ref = useRef<HTMLDivElement>(null);
+  const codeRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const label = codeRef.current;
+    if (!label || typeof ResizeObserver === 'undefined') return;
+    // Measure the code at its normal size against the space left by the other HUD controls.
+    const observer = new ResizeObserver(() => {
+      label.style.removeProperty('--code-size');
+      const width = label.scrollWidth;
+      const available = label.clientWidth;
+      if (width > available) {
+        const size = parseFloat(getComputedStyle(label).fontSize);
+        label.style.setProperty('--code-size', `${size * available / (width + 1)}px`);
+      }
+    });
+    observer.observe(label);
+    if (ref.current) observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [code, expanded]);
   useEffect(() => {
     const el = ref.current;
     const pane = el?.parentElement;
@@ -262,10 +281,13 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
     return () => ro.disconnect();
   }, []);
   return (
-    <div className="hud" ref={ref}>
+    <div className={expanded ? 'hud' : 'hud compact'} ref={ref}>
       <div className="hud-bar">
+        <button type="button" className="keys-btn hud-toggle" aria-expanded={expanded} aria-label={expanded ? 'Hide turn details' : 'Show turn details'} onClick={() => setExpanded(!expanded)}>
+          {expanded ? '▲' : '▼'}
+        </button>
         <button className="title-block" onClick={onBriefing} title="Mission briefing (B)">
-          <span className="scenario-code">{code}</span>
+          <span className="scenario-code" ref={codeRef}>{code}</span>
           <span className="scenario-name">{rest.join(' ')}</span>
           <span className="briefing-tag">Briefing ▸</span>
         </button>
@@ -290,6 +312,11 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
             ))}
           </div>
         </div>
+        {!setup && acting && (
+          <span className={`turn-role side-${acting}`} title={`${sideName(acting)} ${acting === attacker ? 'attacking' : 'defending'}`}>
+            {acting === attacker ? 'Attacking' : 'Defending'}
+          </span>
+        )}
         <div className="sides">
           {scenario.sides.map((s) => (
             <span key={s.side} className={`side-chip side-${s.side} ${acting === s.side ? 'acting' : ''}`}>

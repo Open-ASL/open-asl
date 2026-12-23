@@ -300,6 +300,29 @@ input[type='checkbox'] { accent-color: var(--brass); width: 16px; height: 16px; 
   padding: 8px 12px 14px;
 }
 .hud > * { pointer-events: auto; }
+.hud-toggle, .turn-role { display: none; }
+@media (max-width: 900px) {
+  .hud { grid-template-columns: minmax(0, 1fr); padding: 4px 8px 10px; }
+  .hud:not(.compact) { max-height: 100%; overflow-y: auto; pointer-events: auto; }
+  .hud-toggle { display: block; align-self: center; }
+  .hud.compact .turn-role { display: flex; align-items: center; padding-left: 6px; font: 700 13px var(--font-head); color: var(--side); }
+  .hud .end-btn { justify-self: end; }
+  .hud .pips, .hud .phase-strip { flex-wrap: wrap; }
+  .hud.compact .hud-toggle { margin-left: 0; }
+  .hud.compact .hud-bar { flex-wrap: nowrap; }
+  .hud.compact .hud-bar > :not(.title-block) { flex-shrink: 0; }
+  .hud.compact .scenario-code { white-space: nowrap; min-width: 0; font-size: var(--code-size, 17px); }
+  .hud.compact .phase-strip { margin-left: 0; padding: 0 6px; }
+  .hud.compact .weather-chip { order: 1; padding-left: 0; gap: 2px; }
+  .hud.compact .scenario-name, .hud.compact .briefing-tag,
+  .hud.compact .turn-track:not(:has(.now)), .hud.compact .turn-track .lbl,
+  .hud.compact .pip:not(.now), .hud.compact .ph:not(.now),
+  .hud.compact .sides, .hud.compact .ratings,
+  .hud.compact .weather-chip .lbl, .hud.compact .weather-chip .ground,
+  .hud.compact .end-btn, .hud.compact .hud-tools { display: none; }
+  .hud.compact button.title-block { min-width: 0; grid-template-columns: minmax(0, 1fr); padding-right: 6px; }
+  .hud.compact .turn-track { padding: 0 6px; }
+}
 /* The scenario, turn, sides, ratings, weather and phases wrap inside the bar; the end-phase button
    keeps its own column so it always sits top right, however narrow the window, and the map/FX tools
    take the row below, right-aligned under the button. */

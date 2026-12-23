@@ -12,6 +12,7 @@ import { toDate } from '../ui/time';
 import { DiceChart, FireChart, LuckChart, RaceChart, StrengthChart } from './charts';
 import { SITE_HOST } from '../siteConfig';
 import { loginPath, replayPath } from './links';
+import { computerName } from '../computerName';
 import { dateLocale, t, tx, type MessageKey } from '../i18n';
 
 /*
@@ -90,7 +91,7 @@ function MissingReport({ matchId, signedIn }: { matchId: string; signedIn: boole
     <section className="aar-card aar-hero aar-missing">
       <span className="eyebrow">{t('aar.aarPage.title')}</span>
       <h1>{t('aar.aarPage.missingTitle')}</h1>
-      <p>{t('aar.aarPage.missingBody', { computer: t('ui.computer') })}</p>
+      <p>{t('aar.aarPage.missingBody', { computer: computerName() })}</p>
       <Link to="/" className="btn">Open ASL</Link>
     </section>
   );
@@ -107,7 +108,7 @@ function Report({ report }: { report: AarDoc }) {
   const played = toDate(report.playedAt);
   const hrs = report.durationMin === null ? null : Math.floor(report.durationMin / 60);
   const mins = report.durationMin === null ? null : report.durationMin % 60;
-  const kind = report.competition === 'ranked' ? t('aar.aarPage.kindRanked') : report.mode === 'hotseat' ? t('aar.aarPage.kindHotseat') : report.mode === 'computer' ? t('aar.aarPage.kindComputer', { computer: t('ui.computer') }) : t('aar.aarPage.friendly');
+  const kind = report.competition === 'ranked' ? t('aar.aarPage.kindRanked') : report.mode === 'hotseat' ? t('aar.aarPage.kindHotseat') : report.mode === 'computer' ? t('aar.aarPage.kindComputer', { computer: computerName() }) : t('aar.aarPage.friendly');
   const highlights = [...report.highlights]
     .sort((a, b) => b.weight - a.weight)
     .slice(0, SHOWN_HIGHLIGHTS)
@@ -282,7 +283,7 @@ function Who({ side, competition }: { side: AarSide; competition: string }) {
   const p = side.player;
   const delta = p.eloDelta !== undefined
     ? <span className={`delta ${p.eloDelta > 0 ? 'up' : p.eloDelta < 0 ? 'down' : ''}`}>{p.eloDelta > 0 ? '+' : p.eloDelta < 0 ? '−' : '±'}{Math.abs(p.eloDelta)} Elo</span>
-    : competition === 'ranked' ? null : <span className="delta">{p.computer ? t('ui.computer') : t('aar.aarPage.friendly')}</span>;
+    : competition === 'ranked' ? null : <span className="delta">{p.computer ? computerName() : t('aar.aarPage.friendly')}</span>;
   const name = p.computer || !p.uid ? <span className="nick">{p.nickname}</span> : <Link className="nick" to={`/profile/${p.nickname.toLowerCase()}`}>{p.nickname}</Link>;
   return (
     <div className={`who side-${side.side}`}>

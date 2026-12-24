@@ -1,6 +1,6 @@
 import { previewTheirWeapons, privateGunCounters, visibleSetupPlacements } from './game/setupPreview';
 import { reserveWeaponAssignments } from './game/setupReserve';
-import { setupSelection } from './game/setupSelection';
+import { planSetupMove, setupGunPairs, setupWeaponIllegal, setupRecipients, toggleSetupPiece } from './game/setupSelection';
 import { orderUnits } from './game/orderUnits';
 import { declaredFireMarker } from './game/fireMarkers';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -16,6 +16,7 @@ import {
   buildAttacks,
   fpNotes,
   cavesParams,
+  caveStepIllegal,
   caveLoc,
   isCaveLoc,
   hexOfLoc,
@@ -99,7 +100,6 @@ import {
   planRout,
   defaultPlacement,
   defaultSwAssignment,
-  weaponDropIllegal,
   FORTIFY_DECISION,
   fortifiableBuildings,
   fortifiableLocations,
@@ -1106,7 +1106,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const trayGroups = useMemo((): TrayGroup[] | null => groupTray([...todo, ...swTodo]), [todo, swTodo, scenario]);
   const [pending, setPending] = useState<Record<PieceId, HexId>>({});
-  const [picked, setPicked] = useState<PieceId | null>(null);
+  // Board clicks cycle a single counter. Checkboxes explicitly compose a group.
+  const [boardPick, setBoardPick] = useState<PieceId | null>(null);
+  const [checked, setChecked] = useState<Set<PieceId> | null>(null);
+  function setPicked(id: PieceId | null) {
+    setBoardPick(id);
+    setChecked(null);
+  }
+  const picked = boardPick ?? checked?.values().next().value ?? null;
   // Which unit carries each placed weapon (SW id → unit), confirmed with the placements.
   const [swAssign, setSwAssign] = useState<Record<PieceId, PieceId>>({});
   // A DC Set by the special rule (ASLRB A23.7) is no SW of the setup any more: its assignment goes.
@@ -1368,34 +1375,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** Everything in the tray and where it sits: units in their hexes, weapons with their carriers. */
   const trayTodo = [...todo, ...swTodo];
   const trayPending: Record<PieceId, HexId> = { ...pending, ...swHexes };
-  /**
-   * The unit in a hex that takes a weapon dropped there: one of the weapon's group, carrying the
-   * fewest weapons so far, a squad before a leader, and one that may take it (offboard, a leader
-   * cannot take an HMG: SK1 4.0). The Weapon assignments controls let the player choose a particular carrier.
-   */
-  const swHolderAt = (swId: PieceId, hex: HexId, assign: Record<PieceId, PieceId> = swAssign): PieceId | null => {
-    const sw = state.pieces[swId];
-    if (!sw || !placing) return null;
-    const force = forceOf(sw);
-    const load = (id: PieceId) => Object.values(assign).filter((h) => h === id).length;
-    const here = todo.filter((p) => hexOfLoc(pending[p.id] ?? '') === hex && p.tags['force'] === force);
-    here.sort((a, b) => load(a.id) - load(b.id) || Number(defOf(env, a).kind === 'leader') - Number(defOf(env, b).kind === 'leader'));
-    return (here.find((p) => !weaponDropIllegal(env, placing.owner, todo, pending, assign, swId, p.id)) ?? here[0])?.id ?? null;
-  };
-  const placeSw = (swId: PieceId, hex: HexId) => {
-    if (!placing) return;
-    const holder = swHolderAt(swId, hex);
-    if (!holder) {
-      setError(t('screen.setup.weaponNeedsUnit'));
-      return;
-    }
-    assignSw(swId, holder);
-  };
   const assignSw = (swId: PieceId, holder: PieceId) => {
     if (!placing || !pending[holder]) return;
     const next = { ...swAssign, [swId]: holder };
     // The card's constraints bind the weapon where it now stands (a Gun beside a building), as they bind a unit placed.
-    const err = weaponDropIllegal(env, placing.owner, todo, pending, swAssign, swId, holder);
+    const err = setupWeaponIllegal(env, placing.owner, todo, pending, swAssign, swId, holder);
     setError(plain(err));
     if (!err) {
       setSwAssign(next);
@@ -1639,31 +1623,43 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** S70's Connection Location (SSR 2): a hidden hex, never drawn; its owner works it from the side panel. */
   const caves = cavesParams(env);
   const connection = caves?.connection ?? null;
+  const gunPairs = useMemo(() => setupGunPairs(env, swTodo, pending, swAssign), [env, swTodo, pending, swAssign]);
+  const pickup = useMemo(() => checked ?? (boardPick ? toggleSetupPiece(new Set(), boardPick, swAssign, gunPairs) : new Set<PieceId>()),
+    [checked, boardPick, swAssign, gunPairs]);
+  function toggleSetup(id: PieceId) {
+    const next = toggleSetupPiece(pickup, id, swAssign, gunPairs);
+    pickSetupCounter(null);
+    if (next.has(id) && trayPending[id]) setSelectedHex(hexOfLoc(trayPending[id]));
+    setChecked(next.size ? next : null);
+  }
   const stackSelection = placing
-    ? setupSelection(placing.owner, trayPending, picked, pickSetupCounter, swAssign)
+    ? { selected: pickup, selectable: (p: Piece) => p.side === placing.owner && !!trayPending[p.id], onToggle: toggleSetup }
     : { selected, selectable: (p: Piece) => p.side === owner, onToggle: togglePiece };
 
+  function planMove(ids: ReadonlySet<PieceId>, hex: HexId) {
+    return planSetupMove({ env, side: placing!.owner, units: todo, weapons: swTodo, placed: pending, assigned: swAssign }, ids, hex);
+  }
+  function moveError(plan: ReturnType<typeof planMove>) {
+    return plan.missing ? t('screen.setup.missingCarrier', { weapon: pieceLabel(env, state.pieces[plan.missing]!), hex: hexLabel(hexOfLoc(plan.at)) }) : plain(plan.error ?? null);
+  }
   const place = (id: PieceId, hex: HexId) => {
     if (!placing) return;
-    if (isSw(id)) {
-      placeSw(id, hex);
-      return;
-    }
-    const next = { ...pending, [id]: hex };
-    const err = placementIllegal(shownEnv, placing.owner, todo, next, true);
-    setError(plain(err));
-    if (!err) {
-      setPending(next);
-      setSelectedHex(hexOfLoc(hex));
-      pickSetupCounter(null);
-      // A vehicle faces into the map from an offboard hex (north otherwise) until the player turns it:
-      // handles on its hex's six hexspines offer the Vehicle Covered Arc as soon as it is down.
-      if (isVehiclePiece(id)) {
-        setPendingCa({ ...pendingCa, [id]: defaultVca(env, hex) });
-        setCaFor(id);
-        // It is the vehicle the wheel and the facing handles work on (one at a time in a pile).
-        setSelected(new Set([id]));
-      }
+    const ids = pickup.has(id) ? pickup : toggleSetupPiece(new Set(), id, swAssign, gunPairs);
+    const plan = planMove(ids, hex);
+    setError(moveError(plan));
+    if (!plan.placements) return;
+    setPending(plan.placements);
+    setSelectedHex(hexOfLoc(hex));
+    setSwAssign(plan.assignments);
+    pickSetupCounter(null);
+    const vehicles = [...ids].filter(isVehiclePiece);
+    if (vehicles.length) {
+      setPendingCa({ ...pendingCa, ...Object.fromEntries(vehicles.map((v) => [v, defaultVca(env, hex)])) });
+      setSelected(new Set([vehicles[0]!]));
+      setCaFor(vehicles[0]!);
+    } else {
+      const gun = [...ids].find((sw) => isGunPiece(sw) && !swAssign[sw]);
+      if (gun) setCaFor(gun);
     }
   };
   const unplace = (id: PieceId, pick = true) => {
@@ -1672,9 +1668,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       return;
     }
     const { [id]: _, ...rest } = pending;
+    const assigned = { ...swAssign };
+    for (const [sw, holder] of Object.entries(assigned)) {
+      if (holder !== id) continue;
+      if (placing && pickup.has(id) && !pickup.has(sw)) {
+        const recipient = setupRecipients(env, placing.owner, todo, pending, assigned, sw)[0];
+        if (!recipient) {
+          setError(t('screen.setup.noOtherCarrier'));
+          return;
+        }
+        assigned[sw] = recipient.id;
+      } else delete assigned[sw];
+    }
     setPending(rest);
-    // Its weapons go back to the tray with it.
-    setSwAssign(Object.fromEntries(Object.entries(swAssign).filter(([, h]) => h !== id)));
+    setSwAssign(assigned);
     setPicked(pick ? id : null);
     setError(null);
     if (isVehiclePiece(id)) {
@@ -3868,24 +3875,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         }
         return { selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, badges: anchorBadges };
       }
-      if (picked && isSw(picked)) {
-        // Green = hexes holding a placed unit of the weapon's group that may take it there (a Gun not beside a building).
-        for (const h of new Set(Object.values(pending))) {
-          const holder = swHolderAt(picked, h);
-          if (holder && !weaponDropIllegal(env, placing.owner, todo, pending, swAssign, picked, holder)) highlights.set(h, GREEN);
-        }
-        return { selectedHex, highlights, selectedPieces: new Set([...selected, picked]), los: null, badges: anchorBadges };
+      const candidates = todo.filter((p) => picked ? pickup.has(p.id) : !pending[p.id]);
+      // Check a complete selection once per destination, including the carriers left behind.
+      if (picked) {
+        const destinations = candidates.length ? placementHexes(env, candidates[0]!) : new Set(Object.values(pending).map((loc) => hexOfLoc(loc)));
+        for (const h of destinations) if (planMove(pickup, h).placements) highlights.set(h, GREEN);
+      } else {
+        const green = new Set<HexId>();
+        for (const p of candidates)
+          for (const h of placementHexes(env, p))
+            if (!green.has(h) && !placementIllegal(shownEnv, placing.owner, todo, { ...pending, [p.id]: h }, true, swWhere)) {
+              green.add(h);
+              highlights.set(h, GREEN);
+            }
       }
-      const candidates = picked ? todo.filter((p) => p.id === picked) : todo.filter((p) => !pending[p.id]);
-      // Green = where that counter may legally go now (area, per-hex limits, stacking); with none picked up, where
-      // some counter may, so a hex already green is not checked again for the next one (S26 has ~760 setup hexes).
-      const green = new Set<HexId>();
-      for (const p of candidates)
-        for (const h of placementHexes(env, p))
-          if (!green.has(h) && !placementIllegal(shownEnv, placing.owner, todo, { ...pending, [p.id]: h }, true)) {
-            green.add(h);
-            highlights.set(h, GREEN);
-          }
       // Blue = the map hexes a group with a restricted entry ("on or west of J10") may come onto the board by,
       // so its offboard spot is chosen with the way in in view (an offboard hex can touch a hex it may not enter).
       if (placing.kind === 'offboardSetup')
@@ -4306,7 +4309,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     for (const m of searchMarks) if (m.chip) badges.push({ hex: m.hex, text: m.chip });
     const outlinesAll = [...searchMarks.map((m) => ({ hex: m.hex, color: 0x4fd6d0 })), ...hwOutlines];
     return { controls, badges, ...(outlinesAll.length ? { outlines: outlinesAll } : {}), ...(hwGrainsShown.length ? { hwGrains: hwGrainsShown } : {}), ...(arrows.length ? { arrows } : {}), selectedHex, highlights, selectedPieces: selected, los, ...(declaredFire ? { declaredFire } : {}), ...(spent.size ? { spent } : {}), ...(ghost.size ? { ghost } : {}), ...(onRoad ? { onRoad } : {}), ...(smokeTried?.size ? { smokeTried } : {}), ...(amUnits?.size ? { assaultMoving: amUnits } : {}), ...(bypass ? { bypass, inBypass: inBypass! } : {}), ...(snap ? { snap } : {}), ...(fireLanes.length ? { fireLanes } : {}) };
-  }, [sniperUi, sniperChoice, previewMs, declared, directors, leaveOut, mopWith, molPick, dcPick, setDcDraft, setDcHand, setDcDetFor, setDcRule, setDcLocked, searchMarks, resolving, czWin, czAsk, czLeft, czTimeUp, czOnline?.held, czHeld, snapAim, sprayWith, lanePlacing, laneHovered, laneChosen, lanePlaces, rotation, snapShown, ms, legal, selected, lowCrawl, target, selectedHex, isFireDecision, state, env, placing, picked, pending, todo, phase, routs, routing, routShown, routChoosing, routPreviewShown, ccPick, ccMarks, surrender, chargePick, theirTrayPending, fortifying, fortifiable, fortPicks, ssrMarks, caFor, caTurret, pendingCa, pendingTca, pendingDummies58, pendingBig, pendingBigCa, swHexes, ring, owner, decision, session, turnable, mode, anchors, obaShown, banzaiDraft, banzaiUnit, hwDraft, hwUnit, pendingCommissars, bypassControls, smokePlan, smokeNext, smokeKind, dashTo, shownEnv, detHoverHex]);
+  }, [sniperUi, sniperChoice, previewMs, declared, directors, leaveOut, mopWith, molPick, dcPick, setDcDraft, setDcHand, setDcDetFor, setDcRule, setDcLocked, searchMarks, resolving, czWin, czAsk, czLeft, czTimeUp, czOnline?.held, czHeld, snapAim, sprayWith, lanePlacing, laneHovered, laneChosen, lanePlaces, rotation, snapShown, ms, legal, selected, lowCrawl, target, selectedHex, isFireDecision, state, env, placing, picked, pickup, swWhere, pending, todo, phase, routs, routing, routShown, routChoosing, routPreviewShown, ccPick, ccMarks, surrender, chargePick, theirTrayPending, fortifying, fortifiable, fortPicks, ssrMarks, caFor, caTurret, pendingCa, pendingTca, pendingDummies58, pendingBig, pendingBigCa, swHexes, ring, owner, decision, session, turnable, mode, anchors, obaShown, banzaiDraft, banzaiUnit, hwDraft, hwUnit, pendingCommissars, bypassControls, smokePlan, smokeNext, smokeKind, dashTo, shownEnv, detHoverHex]);
 
   // ------------------------------------------------------------------ board clicks
   const onHexClick = (hex: HexId, e: { shift: boolean; ctrl: boolean; at: MapPoint; screen?: { x: number; y: number } }) => {
@@ -4448,7 +4451,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
       if (picked) {
         // Clicking the picked counter's own hex picks the next counter there, then none.
-        if (hexOfLoc(trayPending[picked] ?? '') === hex) {
+        if (boardPick && hexOfLoc(trayPending[picked] ?? '') === hex) {
           setSelectedHex(hex);
           const order = pickOrderAt(hex);
           pickSetupCounter(order[order.indexOf(picked) + 1] ?? null);
@@ -5281,7 +5284,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
    * the units there (the selected ones, else all), step a stack that is there into a cave, advance or rout into one.
    */
   function connectionActions(): { label: string; run: () => void; hint?: string; disabled?: boolean }[] {
-    if (!connection || !owner || decision?.kind !== 'phase') return [];
+    if (!connection || !owner) return [];
+    if (placing) {
+      // Count personnel independently of the order in which they and their weapons were ticked.
+      const group = todo.filter((p) => pickup.has(p.id));
+      const first = group[0];
+      if (!first || placing.owner !== caves?.side) return [];
+      const label = group.length === 1
+        ? t('screen.connection.setUpHere', { unit: pieceLabel(env, first) })
+        : t('screen.connection.setUpGroup', { n: group.length });
+      const entrants = [...pickup].filter((id) => !isSw(id) || isGunPiece(id));
+      const why = plain(caveStepIllegal(env, entrants, null, connection)) ?? moveError(planMove(pickup, connection));
+      return [{ label, run: () => place(first.id, connection), ...(why ? { disabled: true, hint: why } : {}) }];
+    }
+    if (decision?.kind !== 'phase') return [];
     const inside = Object.values(state.pieces).filter((p) => p.side === owner && p.loc.kind === 'hex' && p.loc.hex === connection && !isWeaponDef(defOf(env, p))).map((p) => p.id);
     const ticked = inside.filter((id) => selected.has(id));
     const units = ticked.length ? ticked : inside;
@@ -5433,7 +5449,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const levels = statics.map.hex(hex) ? locationsOf(shownEnv, hex).filter((l) => !isPillboxLoc(l) || fortificationsHereOf(hex).some((c) => c.kind === 'pillbox')) : [];
       if (levels.length > 1) {
         const placedHere = todo.filter((p) => hexOfLoc(pending[p.id] ?? '') === hex && !isVehiclePiece(p.id));
-        const chosenHere = placedHere.filter((p) => p.id === picked);
+        const chosenHere = placedHere.filter((p) => pickup.has(p.id));
         const movers = chosenHere.length ? chosenHere : placedHere;
         for (const loc of levels) {
           const who = movers.filter((p) => pending[p.id] !== loc);
@@ -5441,14 +5457,24 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const next = { ...pending, ...Object.fromEntries(who.map((p) => [p.id, loc])) };
           const pb = isPillboxLoc(loc);
           const pbCap = pb ? (fortificationsHereOf(hex).find((c) => c.kind === 'pillbox')?.pillbox?.capacity ?? 1) : 0;
-          const err = plain(placementIllegal(shownEnv, placing.owner, todo, next, true) ?? (pb || levels.some(isPillboxLoc) ? fortSetupIllegal(shownEnv, placing.owner, { type: 'setup.place', side: placing.owner, decisionId: placing.id, placements: next, beneath: [...pendingBeneath].filter((id) => next[id] && !isPillboxLoc(next[id]!)) }) : null));
+          const levelPick = new Set(chosenHere.map((p) => p.id));
+          for (const [sw, holder] of Object.entries(swAssign)) if (levelPick.has(holder) && pickup.has(sw)) levelPick.add(sw);
+          const plan = chosenHere.length ? planMove(levelPick, loc) : null;
+          const assigned = plan?.assignments ?? swAssign;
+          const err = (plan && moveError(plan)) ?? plain(placementIllegal(shownEnv, placing.owner, todo, next, true, { ...swWhere, ...assigned }) ?? (pb || levels.some(isPillboxLoc) ? fortSetupIllegal(shownEnv, placing.owner, { type: 'setup.place', side: placing.owner, decisionId: placing.id, placements: next, beneath: [...pendingBeneath].filter((id) => next[id] && !isPillboxLoc(next[id]!)) }) : null));
           const lv = levelOfLoc(loc);
           const cave = isCaveLoc(loc);
           items.push(
-            action(cave ? t('screen.setupLevel.cave') : pb ? t('screen.setupLevel.pillbox', { count: pbCap }) : lv ? t('screen.setupLevel.level', { level: lv }) : levels.some(isCaveLoc) ? t('screen.setupLevel.hill') : levels.some(isPillboxLoc) ? t('screen.setupLevel.outsidePillbox') : t('screen.setupLevel.ground'), () => { setPending(next); setError(null); }, {
+            action(cave ? t('screen.setupLevel.cave') : pb ? t('screen.setupLevel.pillbox', { count: pbCap }) : lv ? t('screen.setupLevel.level', { level: lv }) : levels.some(isCaveLoc) ? t('screen.setupLevel.hill') : levels.some(isPillboxLoc) ? t('screen.setupLevel.outsidePillbox') : t('screen.setupLevel.ground'), () => {
+              setPending(next);
+              setSwAssign(assigned);
+              // The wheel acts locally, but the next board click must not move picks from any hex.
+              setPicked(null);
+              setError(null);
+            }, {
               icon: cave ? '◒' : pb ? '▣' : lv ? '▲' : '▼',
               disabled: !!err,
-              hint: err ?? t('screen.setupLevel.hint', { who: who.length === 1 ? pieceLabel(env, who[0]) : t('screen.setupLevel.theseUnits', { n: who.length }), where: cave ? t('screen.setupLevel.inCave') : pb ? t('screen.setupLevel.inPillbox') : lv ? t('screen.setupLevel.onLevel', { level: lv }) : t('screen.setupLevel.onGround') }),
+              hint: err ?? t(pickup.size ? 'screen.setupLevel.pickedHint' : 'screen.setupLevel.hint', { who: who.length === 1 ? pieceLabel(env, who[0]) : t('screen.setupLevel.theseUnits', { n: who.length }), where: cave ? t('screen.setupLevel.inCave') : pb ? t('screen.setupLevel.inPillbox') : lv ? t('screen.setupLevel.onLevel', { level: lv }) : t('screen.setupLevel.onGround') }),
             }),
           );
         }
@@ -5526,10 +5552,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             items.push(action(t('screen.fortSetup.takeBack', { name }), () => unplaceFort(i), { icon: '↩', hint: t('screen.fortSetup.takeBackHint') }));
           }
         }
-        const cover = fortificationsHereOf(hex).find((c) => c.kind === 'foxhole' || c.kind === 'trench' || c.kind === 'ditch') ?? fortificationsHereOf(hex).find((c) => c.kind === 'wire');
+        const forts = fortificationsHereOf(hex);
+        const cover = forts.find((c) => c.kind === 'foxhole' || c.kind === 'trench' || c.kind === 'ditch') ?? forts.find((c) => c.kind === 'wire');
+        const applyCover = (next: Set<PieceId>) => {
+          setPendingBeneath(next);
+          // As with a level change, finish the entire pickup, including counters in other hexes.
+          setPicked(null);
+          setError(null);
+        };
         const unitsHere = todo.filter((p) => pending[p.id] === hex && !isSw(p.id) && !vehicleTodo.some((v) => v.id === p.id));
         if (cover && unitsHere.length) {
-          const chosen = unitsHere.filter((p) => p.id === picked);
+          const chosen = unitsHere.filter((p) => pickup.has(p.id));
           const who = chosen.length ? chosen : unitsHere;
           const all = who.every((p) => pendingBeneath.has(p.id));
           const next = new Set(pendingBeneath);
@@ -5546,28 +5579,27 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               ? (all ? t('screen.setupBeneath.whereOnTopFoxhole') : t('screen.setupBeneath.whereInFoxhole', { count: room }))
               : (all ? t('screen.setupBeneath.whereOnTopTrench') : t('screen.setupBeneath.whereBeneath', { name: fortKindName(cover) }));
           items.push(
-            action(label, () => { setPendingBeneath(next); setError(null); }, {
+            action(label, () => applyCover(next), {
               icon: all ? '▴' : '▾',
               active: all,
               disabled: !!err,
-              hint: err ?? t('screen.setupLevel.hint', { who: who.length === 1 ? pieceLabel(env, who[0]) : t('screen.setupLevel.theseUnits', { n: who.length }), where }),
+              hint: err ?? t(pickup.size ? 'screen.setupLevel.pickedHint' : 'screen.setupLevel.hint', { who: who.length === 1 ? pieceLabel(env, who[0]) : t('screen.setupLevel.theseUnits', { n: who.length }), where }),
             }),
           );
         }
         // Full ASL: a vehicle may start beneath a trench or A-T Ditch (ASLRB B27.51), Hull Down and never moving (B27.52);
         // never beneath a foxhole (B27.1) or Wire (B26.43): the entry stays, greyed with the reason.
         const vehiclesHereNow = todo.filter((p) => pending[p.id] === hex && vehicleTodo.some((v) => v.id === p.id));
-        const fortHere = fortificationsHereOf(hex).find((c) => c.kind === 'foxhole' || c.kind === 'trench' || c.kind === 'ditch') ?? fortificationsHereOf(hex).find((c) => c.kind === 'wire');
-        if (fortHere)
+        if (cover)
           for (const v of vehiclesHereNow) {
             const on = pendingBeneath.has(v.id);
             const next = new Set(pendingBeneath);
             if (on) next.delete(v.id);
             else next.add(v.id);
             const err = on ? null : plain(fortSetupIllegal(shownEnv, placing.owner, { type: 'setup.place', side: placing.owner, decisionId: placing.id, placements: pending, beneath: [...next].filter((id) => pending[id] && !isPillboxLoc(pending[id]!)) }));
-            const name = fortKindName(fortHere);
+            const name = fortKindName(cover);
             items.push(
-              action(t(on ? 'screen.setupBeneath.vehicleOnTop' : 'screen.setupBeneath.vehicleBeneath', { vehicle: pieceLabel(env, v).replace(/^\S+ /, ''), name }), () => { setPendingBeneath(next); setError(null); }, {
+              action(t(on ? 'screen.setupBeneath.vehicleOnTop' : 'screen.setupBeneath.vehicleBeneath', { vehicle: pieceLabel(env, v).replace(/^\S+ /, ''), name }), () => applyCover(next), {
                 icon: on ? '▴' : '▾',
                 active: on,
                 disabled: !!err,
@@ -7290,6 +7322,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (selected.size) setSelected(new Set());
     const loc = id && trayPending[id];
     if (loc) setSelectedHex(hexOfLoc(loc));
+    setError(null);
     setCaFor(null);
     setFortRingFor(null);
     setPickedFort(null);
@@ -7311,6 +7344,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (stackSelection.selectable(p)) {
       const checked = stackSelection.selected.has(p.id);
       items.push(action(checked ? t('screen.chit.deselect') : t('screen.chit.select'), () => stackSelection.onToggle(p.id), { icon: checked ? '☐' : '☑' }));
+    }
+    if (placing && mine && swAssign[p.id]) {
+      const recipients = setupRecipients(env, owner, todo, pending, swAssign, p.id);
+      const label = t('screen.chit.passTo');
+      if (!recipients.length) items.push(action(label, () => {}, { icon: '⇄', disabled: true, hint: t('screen.setup.noOtherCarrier') }));
+      else items.push(group(label, recipients.map((u) => {
+        const peers = todo.filter((v) => v.defId === u.defId && v.tags['force'] === u.tags['force']);
+        const name = pieceLabel(env, u);
+        const unit = peers.length > 1 ? t('panels.setupWeaponAssignments.nth', { name, n: peers.indexOf(u) + 1 }) : name;
+        return action(unit, () => assignSw(p.id, u.id));
+      }), { icon: '⇄' }));
+      return items;
     }
     // The second SMC to fire a lined-up SMC's Gun with him, of several who may (ASLRB A21.13): lit on the map once picked.
     if (mine && gunShot && (gunShot.helpers?.length ?? 0) > 1 && gunShot.helpers!.includes(p.id)) {
@@ -7714,7 +7759,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             setWheel({ hex, at });
           }}
           onDropPiece={(hex, id) => (ss?.drag ? ss.drag.drop(hex, id) : placing && trayTodo.some((p) => p.id === id) && place(id, hex))}
-          draggablePiece={(hex, e) => (ss?.drag ? ss.drag.piece(hex, e) : placing ? (picked && hexOfLoc(trayPending[picked] ?? '') === hex ? picked : placedAt(hex)) : null)}
+          draggablePiece={(hex, e) => (ss?.drag ? ss.drag.piece(hex, e) : placing ? ([...pickup].find((id) => hexOfLoc(trayPending[id] ?? '') === hex) ?? placedAt(hex)) : null)}
           onReturnPiece={(id) => pending[id] && unplace(id, false)}
           fx={fx.boardFx}
           animate={fxLevel !== 'off'}
@@ -8891,6 +8936,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     picked={picked}
                     selected={stackSelection.selected}
                     onPick={pickSetupCounter}
+                    onToggle={toggleSetup}
                     note={(id) => (swAssign[id] ? t('screen.setupTray.with', { unit: pieceLabel(env, state.pieces[swAssign[id]!]).replace(/^\S+ /, '') }) : null)}
                     onUnplace={(id) => unplace(id, false)}
                   />
@@ -9822,10 +9868,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             units={Object.values(shown.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === connection && !isWeaponDef(defOf(env, p))).map((p) => ({ id: p.id, label: pieceLabel(shownEnv, p) }))}
             selected={selectedHex === connection}
             onSelect={() => { setSelectedHex(connection); setSelected(new Set()); }}
-            actions={[
-              ...(placing && picked && !isSw(picked) ? [{ label: t('screen.connection.setUpHere', { unit: pieceLabel(env, state.pieces[picked]) }), run: () => place(picked, connection) }] : []),
-              ...connectionActions(),
-            ]}
+            actions={connectionActions()}
           />
         )}
         <StackInspector

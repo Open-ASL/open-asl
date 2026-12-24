@@ -6,6 +6,7 @@ import { moveInternals, pruneAfterAttack } from '../sk1/movement';
 import { moveLoc, moveState } from '../sk1/moveState';
 import { T, hasDm, isBroken, isPinned, setTags, wounds } from '../sk1/status';
 import { applyVehicleEffect, stunOutcome } from '../sk3/vehicleStatus';
+import { T3 } from '../sk3/status';
 import { dropConcealment } from '../sk4/concealment';
 import { isConcealed } from '../sk4/status';
 import { MIN_SAN, SNIPER_DONE, SNIPER_ELIMINATED_EVENT, SNIPER_PINNED_EVENT, currentSan, sniperPinned, type SniperDoneFn, type SniperEliminatedEvent, type SniperPinnedEvent } from './sniper';
@@ -26,8 +27,12 @@ import { SNIPER_RESOLVE, sniperSees, type SniperHit, type SniperResolveFn, type 
  *   attack"; a hero's wound as A15.2 says), a MMC broken (a berserk MMC, or one already broken, is Reduced instead: A7.301,
  *   A15.42), a pin (no effect on a unit immune to it), the Stun (a second Stun is a STUN, D5.34) and the STUN with Recall
  *   of a CE crew (Q&A [K33] to A14.3, D3.4 & D5.34: the AFV is Stunned). A Dummy stack chosen is already eliminated
- *   (A14.23). The Inherent crews of unarmored vehicles and Partially Armored AFV, and unarmored vehicles themselves (A14.33),
- *   are not in the counter set: none is ever a target.
+ *   (A14.23). A14.3, A14.33 vs an unarmored vehicle: "dr 1: ... breaks Inherent crew of unarmored-vehicle ...; immobilizes
+ *   unarmored vehicle", "dr 2: ... pins ... Inherent crew of unarmored-vehicle"; "A Sniper attack vs an unarmored vehicle
+ *   itself can only immobilize it, and only if the Sniper dr were a '1'. There is no further effect vs an
+ *   already-immobilized unarmored vehicle if it is immobilized again." The Inherent crew is no unit of its own in this engine
+ *   (D5.311's crew counter is not built): its break and its pin are the effects a failed MC and a pin have on it under any
+ *   other attack (`crewTakesResult`, as the Collateral Attacks of D.8 give them). No Partially Armored AFV is in the set.
  * - "always inflicts DM on all broken enemy units in the attack Location" (A10.62: "An effective Sniper attack causes DM
  *   to all broken enemy units in the same Location as the unit attacked — not just the attacked unit"), whatever the dr
  *   did to its target (Q&A [Tactiques #6] to A14.3: a dr 2 vs an already broken MMC makes it DM).
@@ -55,7 +60,7 @@ import { SNIPER_RESOLVE, sniperSees, type SniperHit, type SniperResolveFn, type 
  */
 
 /** A14.3: what a Sniper attack did to its target, as it is told. `unseen`: a concealed (or unseen) target kept hidden. */
-export type SniperEffect = 'eliminated' | 'wounded' | 'broken' | 'reduced' | 'pinned' | 'stun' | 'STUN' | 'none' | 'dummy' | 'dummies' | 'unseen';
+export type SniperEffect = 'eliminated' | 'wounded' | 'broken' | 'reduced' | 'pinned' | 'stun' | 'STUN' | 'immobilized' | 'crewBroken' | 'crewPinned' | 'none' | 'dummy' | 'dummies' | 'unseen';
 /** A14.3: the result of a Sniper attack on one target. */
 export const SNIPER_RESULT_EVENT = 'asl.sniper.result';
 export interface SniperResultEvent {
@@ -83,9 +88,23 @@ function onUnit(ctx: Ctx, hit: SniperHit, id: PieceId): { effect: SniperEffect; 
   if (isConcealed(ctx.state.pieces[id]!) && ctx.state.pieces[id]!.loc.kind === 'hex') dropConcealment(ctx, [id], 'sniper', [hit.loc]);
   const p = ctx.state.pieces[id]!;
   const d = defOf(ctx, p);
-  const seen = sniperSees(ctx, p, hit.side);
-  const effect = applyTo(ctx, hit, p, d);
+  const seen = sniperSees(ctx, p.loc.kind === 'aboard' ? (ctx.state.pieces[p.loc.by] ?? p) : p, hit.side);
+  const effect = hit.kind === 'vehicle' ? onUnarmored(ctx, hit, id) : hit.kind === 'crew' && (d as { unarmored?: boolean }).unarmored ? onUnarmoredCrew(ctx, hit, id) : applyTo(ctx, hit, p, d);
   return { effect, seen };
+}
+
+/** A14.33: the unarmored vehicle itself: a 1 immobilizes it, nothing else does; no more effect once it is immobilized. */
+function onUnarmored(ctx: Ctx, hit: SniperHit, id: PieceId): SniperEffect {
+  const p = ctx.state.pieces[id]!;
+  if (hit.dr !== 1 || p.tags[T3.immob] === true) return 'none';
+  applyVehicleEffect(ctx, id, 'immobilized', SNIPER_REASON);
+  return 'immobilized';
+}
+
+/** A14.3: the Inherent crew of an unarmored vehicle: a 1 breaks it, a 2 pins it (the effects of a failed MC and a pin on it). */
+function onUnarmoredCrew(ctx: Ctx, hit: SniperHit, id: PieceId): SniperEffect {
+  applyVehicleEffect(ctx, id, hit.dr === 1 ? 'stun' : 'bu', SNIPER_REASON);
+  return hit.dr === 1 ? 'crewBroken' : 'crewPinned';
 }
 
 /** The dr's effect on the unit, through the effect paths every other attack uses. */
@@ -152,8 +171,10 @@ export function resolveSniperHit(ctx: Ctx, hit: SniperHit) {
     const after = ctx.state.pieces[id];
     // A concealed or unseen target is named, and its result told, only when the Sniper side can see it. One eliminated is
     // removed from play and named (A12.14: it loses its "?", as to any attack that eliminates it).
-    if (after && after.loc.kind === 'hex') {
-      if (sniperSees(ctx, after, hit.side)) shown = id;
+    if (after && (after.loc.kind === 'hex' || after.loc.kind === 'aboard')) {
+      // A Passenger is seen as its vehicle is (A14.22).
+      const view = after.loc.kind === 'aboard' ? (ctx.state.pieces[after.loc.by] ?? after) : after;
+      if (sniperSees(ctx, view, hit.side)) shown = id;
       else {
         own = { unit: id, def, effect };
         effect = 'unseen';

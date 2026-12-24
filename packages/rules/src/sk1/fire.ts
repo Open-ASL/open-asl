@@ -1,4 +1,4 @@
-import type { Ctx, HexId, Piece, PieceId, QueryEnv, QueryResult, RuleModule, SideId } from '@asl/engine';
+import type { Ctx, DiceRoll, HexId, Piece, PieceId, QueryEnv, QueryResult, RuleModule, SideId } from '@asl/engine';
 import { isMmcDef, byId, defOf, hexOf, isGunDef, isVehicleDef, otherSide, personnelAt, statics, swHeldBy, unitsAt, vehiclesAt } from '../common/pieces';
 import type { IftResult, Mount, SwDef } from '../common/statics';
 import { adjacentLocs, hexOfLoc, locExists, locOf, type LocId } from '../common/location';
@@ -74,7 +74,7 @@ export interface FireAttackCtx {
    * SK4 6.5; `from`: the hex the stack entered the target hex from, for the Crest Line exception;
    * `pinned`: every target was pinned by earlier Defensive First Fire here, so no FFNAM/FFMO, SK1 3.3.1).
    */
-  moving?: { assault: boolean; viaRoadIntoWoodsRoad: boolean; viaRoadIntoOrchardRoad?: boolean; hazardous?: boolean; from?: HexId | null; vehicle?: boolean; pinned?: boolean; /** Full ASL: a move between connecting trenches (ASLRB B27.54), never subject to FFNAM or FFMO. */ noFfnamFfmo?: boolean };
+  moving?: { assault: boolean; viaRoadIntoWoodsRoad: boolean; viaRoadIntoOrchardRoad?: boolean; hazardous?: boolean; from?: HexId | null; vehicle?: boolean; pinned?: boolean; /** Full ASL: a move between connecting trenches (ASLRB B27.54), never subject to FFNAM or FFMO. */ noFfnamFfmo?: boolean; /** Full ASL: a shellhole hex entered at the Open Ground rate, treated as Open Ground for Defensive First Fire (ASLRB B2.4, B1.13). */ openGround?: boolean };
   /**
    * Worst LOS hindrance among firers, the target hex's own Smoke included: all of it negates FFMO (SK1 3.3.1; ASLRB
    * A24.2: "FFMO does not apply to any target shrouded by SMOKE").
@@ -105,6 +105,10 @@ export interface FireAttackCtx {
     airBurst?: boolean;
     /** Indirect Fire: a mortar or OBA (ASLRB C.1), which attacks every level of a building hex (B23.32). */
     indirect?: boolean;
+    /** Full ASL: an Offboard Artillery FFE's attack (ASLRB C1.5): a foxhole's TEM is +4 against it (B27.3). */
+    oba?: boolean;
+    /** Full ASL: a FFE's attack on a unit entering its Blast Area in the MPh, which FFMO/FFNAM apply to (ASLRB C1.51). */
+    ffeEntry?: boolean;
   };
   /** A Gun that changed its Covered Arc for this shot (SK4 3.2.4 case 8). */
   caChange?: { weapon: PieceId; spines: number; mount: Mount };
@@ -174,6 +178,12 @@ export interface FireAttackCtx {
    * attack: no CX, leadership or Hindrance DRM). Never set in the Starter Kit, which Sets no DC.
    */
   dcSet?: { dc: PieceId; detonator: PieceId };
+}
+
+/** The units a declaration's DR is made for: its firing units and the holders of its SW. */
+export function declFirers(env: QueryEnv, decl: FireDeclaration): PieceId[] {
+  const holders = decl.sw.map((s) => env.state.pieces[s]?.loc).flatMap((l) => (l?.kind === 'held' ? [l.by] : []));
+  return [...new Set([...decl.units, ...holders])].sort();
 }
 
 export interface FireDeclaration {
@@ -303,9 +313,25 @@ declare module '@asl/engine' {
      */
     'fire.residualBonus': { ctx: { target: LocId; attack?: FireAttackCtx; ordnance?: { ammo: string; airBurst: boolean } }; value: number };
     /** FP of one part of an attack after all modifiers (fractions kept). */
+    /**
+     * Whether a weapon possessed by a unit an attack's KIA eliminates makes the survival dr (SK1 3.2.1; ASLRB A9.74). Full ASL
+     * exempts a Gun hit by ordnance, a bomb, a DC or OBA, whose destruction is the Gun Destruction Table's (C11.4–C11.6).
+     */
+    'fire.randomSwDestruction': { ctx: { attack: FireAttackCtx; sw: PieceId }; value: boolean };
     'fire.partFp': { ctx: { attack: FireAttackCtx; part: FirePart }; value: number };
     /** How the log names a part's Long Range halving: Area Fire in the Starter Kit; full ASL names a FT's its own (ASLRB A22.1). */
     'fire.longRangeLabel': { ctx: { part: FirePart }; value: string };
+    /**
+     * Whether a SW or IFE weapon may fire at Long Range (up to twice its Normal Range, halved): the Starter Kit gives none to
+     * IFE or an ATR (SK4 6.8, 4.4.4); full ASL gives it to IFE (ASLRB C2.29: "halved FP from 17 to 32 hexes").
+     */
+    'fire.swLongRange': { ctx: { sw: PieceId }; value: boolean };
+    /**
+     * In Final Fire, whether a HS's, crew's or SMC's weapons `sw` fire under its First Fire marker from the MPh, and whether
+     * that marker counts as its own FP spent against them: the Starter Kit's true (SK4 3.3.3: "A unit marked with First Fire
+     * has its and its Weapon's FP halved"; SK1 4.0). Full ASL: false for SW, each keeping its own marker (ASLRB A8.1, A8.4).
+     */
+    'fire.finalSwUnderHolder': { ctx: { holder: PieceId; sw: PieceId[] }; value: boolean };
     /** The targets of this attack it may affect only as Area Fire (concealed units, SK4 8.3.2), resolved apart with `vsConcealed`. */
     'fire.areaTargets': { ctx: { attack: FireAttackCtx }; value: PieceId[] };
     /**
@@ -331,8 +357,11 @@ declare module '@asl/engine' {
      * ASLRB C.1, B23.32). The Starter Kit's hexes have one Location: the target alone.
      */
     'fire.indirectLocations': { ctx: { target: LocId }; value: LocId[] };
-    /** The Locations an Area Target Type hit on `target`, fired from `from`, attacks (the target's alone by default). */
-    'fire.areaLocations': { ctx: { target: LocId; from: LocId }; value: LocId[] };
+    /**
+     * The Locations an Area Target Type hit on `target`, fired from `from`, attacks (the target's alone by default); `indirect`
+     * for a mortar's hit, whose Locations `fire.indirectLocations` has already given.
+     */
+    'fire.areaLocations': { ctx: { target: LocId; from: LocId; indirect?: boolean }; value: LocId[] };
     /** DRM applying to the whole attack. */
     'fire.drm': { ctx: { attack: FireAttackCtx }; value: number };
     /** Additional DRM vs one specific target unit (e.g. FT possession). */
@@ -620,7 +649,8 @@ export type ResolveFireFn = (
   ctx: Ctx,
   decl: FireDeclaration,
   mode: FireMode,
-  opts?: { moving?: PieceId[]; movingInfo?: FireAttackCtx['moving'] },
+  /** `roll`: the attack's Original DR, made beforehand (full ASL Gun Duels compare Final DR before resolving, ASLRB C2.2401). */
+  opts?: { moving?: PieceId[]; movingInfo?: FireAttackCtx['moving']; roll?: DiceRoll },
 ) => FireOutcome;
 
 const FIRE_LOG = 'sk1.fireLog';
@@ -900,7 +930,7 @@ export const ffmoApplies = (env: QueryEnv, attack: FireAttackCtx) =>
   !attack.moving.pinned &&
   !attack.moving.noFfnamFfmo &&
   attack.hindrance === 0 &&
-  (env.query('hex.openGround', { hex: attack.target }, false) || onRoadInTheOpen(env, attack.moving, attackFirerLocs(env, attack), attack.target, !!attack.losBlind));
+  (!!attack.moving.openGround || env.query('hex.openGround', { hex: attack.target }, false) || onRoadInTheOpen(env, attack.moving, attackFirerLocs(env, attack), attack.target, !!attack.losBlind));
 export function buildAttack(
   env: QueryEnv,
   decl: FireDeclaration,
@@ -1516,8 +1546,8 @@ export const fireModule: RuleModule = {
  * - PFPh, MPh (Defensive First Fire, SFF, FPF), AFPh: any marker on him was earned by directing in this phase, or (a Prep
  *   Fire marker in the AFPh) in the PFPh, after which only units that did not fire in the PFPh may fire (SK1 3.5, ASLRB A3.5).
  * - DFPh: a First Fire marker comes from the MPh, a different phase, so this rule does not bar his SW; it fires under his
- *   marker instead (Final Fire at an adjacent hex only, SK4 3.3.3, `finalFireMarker`), and directing Final Fire marks him
- *   Final Fire, which bars it there.
+ *   marker instead (Final Fire at an adjacent hex only, SK4 3.3.3, `finalFireMarker`; full ASL: under its own, ASLRB A8.1,
+ *   A8.4), and directing Final Fire marks him Final Fire, which bars it there.
  */
 export function leaderSwBar(env: QueryEnv, holder: Piece, mode: FireMode): string | null {
   if (!smc(env, holder) || mode === 'final') return null;
@@ -1702,7 +1732,10 @@ function basicIllegal(env: QueryEnv, decl: FireDeclaration, mode: FireMode, side
     // The same forfeit the other way round: a unit that already used its own FP (its fire marker; a SW firing
     // alone leaves none on its holder) may no longer pay for the SW with it, but for SFF, FPF or Final Fire vs an
     // adjacent hex as above. A squad may still fire one SW in a separate attack (SK1 3.2).
-    if (firedMarker(h) && !decl.units.includes(holder) && (m?.kind === 'hs' || m?.kind === 'crew' || (m?.kind === 'squad' && list.length + destroyed >= 2))) {
+    // In Final Fire a First Fire marker from the MPh is its own FP spent in the Starter Kit (`fire.finalSwUnderHolder`);
+    // full ASL judges only the DFPh's own fire (ASLRB A8.1, A8.4: an unfired SW is "still eligible to fire").
+    const ownSpent = firedMarker(h) && (mode !== 'final' || env.query('fire.finalSwUnderHolder', { holder, sw: list }, true) || firedOwnFpThisPhase(env, holder));
+    if (ownSpent && !decl.units.includes(holder) && (m?.kind === 'hs' || m?.kind === 'crew' || (m?.kind === 'squad' && list.length + destroyed >= 2))) {
       if (!exempt) {
         return m.kind === 'squad' ? 'A squad that fired its own FP may not then fire two SW' : `A ${m.kind === 'hs' ? 'half-squad' : 'crew'} that fired its own FP may not then fire a weapon`;
       }
@@ -1863,7 +1896,8 @@ function basicIllegal(env: QueryEnv, decl: FireDeclaration, mode: FireMode, side
       if (why) return why;
     }
     // IFE and an ATR have no long range fire (SK4 6.8, 4.4.4).
-    if (dist > weaponRange(env, id) * (weapon(env, s)?.kind === 'gun' || vehicleIfe(env, s) || isAtr(env, id) ? 1 : 2)) return `${id} is out of range`;
+    const longRange = env.query('fire.swLongRange', { sw: id }, !(weapon(env, s)?.kind === 'gun' || vehicleIfe(env, s) || isAtr(env, id)));
+    if (dist > weaponRange(env, id) * (longRange ? 2 : 1)) return `${id} is out of range`;
   }
   // After the range and own-Location checks, whose reasons are the more telling for those shots.
   const ownOnly = friendlyOnlyTarget(env, decl.target, side);
@@ -1976,7 +2010,7 @@ function resolveFire(
   ctx: Ctx,
   decl: FireDeclaration,
   mode: FireMode,
-  opts: { moving?: PieceId[]; movingInfo?: FireAttackCtx['moving'] } = {},
+  opts: { moving?: PieceId[]; movingInfo?: FireAttackCtx['moving']; roll?: DiceRoll } = {},
 ): FireOutcome {
   const built = buildAttacks(ctx, decl, mode, ctx.state.pieces[decl.units[0] ?? decl.sw[0] ?? decl.mol!]!.side, opts.moving, opts.movingInfo);
   // Breakdown, ROF, cowering and the markers are the declaration's, once: every part of it, with or without LOS.
@@ -2033,9 +2067,9 @@ function resolveFire(
   if (sightedAttacks.length === 0) {
     // Nothing can be attacked, but the DR is made: breakdown, ROF and cowering (for the markers).
     const cowerShift = ctx.query('fire.cowerShift', { attack: whole }, 0);
-    const roll = ctx.roll(`Fire attack on ${decl.target}${decl.spray !== undefined ? ` and ${decl.spray}` : ''} (no LOS)`);
+    const roll = opts.roll ?? ctx.roll(`Fire attack on ${decl.target}${decl.spray !== undefined ? ` and ${decl.spray}` : ''} (no LOS)`);
     // Made though it can attack nothing (ASLRB A14.1 EXC, A6.11): an IFT DR like any other.
-    noteOriginalDr(ctx, roll, 'IFT', whole.side);
+    noteOriginalDr(ctx, roll, 'IFT', whole.side, undefined, declFirers(ctx, decl));
     const [white, colored] = roll.dice as [number, number];
     const cowered = white === colored && cowerShift > 0;
     blindEvents.forEach((e, i) => noLosEvent(e, i === 0 ? { dr: [white, colored], cowered } : {}));
@@ -2082,7 +2116,7 @@ function resolveFire(
   // Full ASL: "Any such DR that can yield no game result other than a SAN is not made" (ASLRB A14.1), judged on what the
   // firer's side may know (`dr.needed`). The attack is still made: its firers have fired, it leaves its Residual FP, and the
   // DR-free effects (DM above) stand. Never in the Starter Kit, which has no Sniper.
-  if (!drNeeded(ctx, { kind: 'IFT', by: whole.side, target: decl.target, fire: { mode, attacks: sightedAttacks.map((attack) => ({ attack })), whole } })) {
+  if (!opts.roll && !drNeeded(ctx, { kind: 'IFT', by: whole.side, target: decl.target, fire: { mode, attacks: sightedAttacks.map((attack) => ({ attack })), whole } })) {
     const shown = per.map(({ attack, fp, fullDrm, desperate }) => {
       const drmRes = withoutSecrets(fullDrm);
       const column = iftColumn(ctx, fp);
@@ -2106,8 +2140,8 @@ function resolveFire(
   }
 
   // One Original DR for every Location (ASLRB A9.5: "both attacks use the same Original IFT resolution DR").
-  const roll = ctx.roll(`${mode === 'fpf' ? 'FPF attack' : 'Fire attack'} on ${decl.target}${decl.spray !== undefined ? ` and ${decl.spray}` : ''}`);
-  noteOriginalDr(ctx, roll, 'IFT', whole.side);
+  const roll = opts.roll ?? ctx.roll(`${mode === 'fpf' ? 'FPF attack' : 'Fire attack'} on ${decl.target}${decl.spray !== undefined ? ` and ${decl.spray}` : ''}`);
+  noteOriginalDr(ctx, roll, 'IFT', whole.side, undefined, declFirers(ctx, decl));
   const [white, colored] = roll.dice as [number, number];
   const cowered = white === colored && cowerShift > 0;
   // FP the DR itself voids (full ASL: a MOL thrower's on a coloured 6, ASLRB A22.6111): the attack goes on without it, on the
@@ -2671,6 +2705,7 @@ function applyOneResult(ctx: Ctx, attack: FireAttackCtx, column: number, res: If
         // Each SW possessed by a KIA'd unit: dr on the same IFT column. KIA destroys it; K malfunctions it, "or
         // eliminated if already malfunctioned or it has an X#" (ASLRB A9.74): a FT, DC or LATW cannot malfunction.
         for (const s of swHeldBy(ctx.state, k).sort(byId)) {
+          if (!ctx.query('fire.randomSwDestruction', { attack, sw: s.id }, true)) continue;
           const dr = ctx.roll(`SW ${s.id} survival`, 1).total;
           const r = tables.ift(column, dr);
           if (r.kind === 'KIA') ctx.emit('piece.eliminated', { id: s.id, reason: 'destroyed by KIA' });

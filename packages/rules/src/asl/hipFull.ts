@@ -6,7 +6,7 @@ import type { SetupAction } from '../sk1/scenario';
 import { enemyUnits, hasLos, hiddenFrom } from '../sk1/known';
 import { gun, mmc, smc, sw } from '../sk1/status';
 import { HIP_ACT, type HipActFn } from '../sk2/hip';
-import { REVEAL_GUN } from '../sk2/guns';
+import { REVEAL_GUN, gunCrewRefusal } from '../sk2/guns';
 import { T2, isHidden } from '../sk2/status';
 import { CONCEAL_RTPH_DECISION, concealmentActive } from '../sk4/concealment';
 import { goodOrderWatchers, isCz, revealBeneathCz } from './concealment';
@@ -114,6 +114,10 @@ function crewSw(env: QueryEnv, gunId: PieceId, assigned?: Record<PieceId, PieceI
 export function gunHipIllegal(env: QueryEnv, gunId: PieceId, loc: LocId, assigned?: Record<PieceId, PieceId>): string | null {
   const g = env.state.pieces[gunId];
   if (!g) return null;
+  // Only an Emplaced Gun hides, and only a crew sets one up Emplaced (C11.2), with the setup's own assignment.
+  const crew = gunCrewRefusal(env, gunId, assigned?.[gunId]);
+  if (crew) return `${gunId}: only a Gun set up by its crew is Emplaced and may set up hidden (A12.34, C11.2)`;
+  if (gun(env, g)?.type === 'RCL') return `${gunId}: a RCL is never Emplaced, so it may not set up hidden (A12.34, C11.3)`;
   if (crewSw(env, gunId, assigned).length) return `${gunId}: a crew holding a support weapon may not set up hidden with its Gun (A12.34)`;
   if (!gunInConcealmentTerrain(env, loc) && enemyLosAtSetup(env, loc, g.side)) return `${gunId}: out of Concealment Terrain a Gun sets up hidden only out of the LOS of every enemy ground unit (A12.34)`;
   return null;
@@ -165,7 +169,7 @@ export const aslHipFullModule: RuleModule = {
       layer: 1,
       ref: 'ASLRB A12.34',
       // On top of the Emplacement the shared code asks for (no paved road); the no-HIP special rule still overrides it.
-      apply: (v, { gun: g, hex }, env) => v && gunHipIllegal(env, g, hex) === null,
+      apply: (v, { gun: g, hex, holder }, env) => v && gunHipIllegal(env, g, hex, holder ? { [g]: holder } : undefined) === null,
     });
     r.contribute({
       id: 'asl.hip.gunSetupIllegal',

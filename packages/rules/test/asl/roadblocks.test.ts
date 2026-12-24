@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState, RuleModule } from '@asl/engine';
+import { heRoadblocks } from '../../src/asl/roadblocks';
+import type { OrdnanceShot } from '../../src/sk2/ordnance';
 import { ammoColumn, aslCoreModules, concealmentModule, cornerHexes, fortCounters, hasWa, hexsideBlocks, hexsideCrossing, roadblockThDrm, shotContext, inCoveredArc, nearestSpine, piecesModule, shotOutlook, roadblockBlocksEnemyLos, roadblockExtensionAt, roadblockObstacles, sameCorner, sideToward, statics, turnModule, type FortPlacement, type HexTerrainSpec } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
@@ -344,7 +346,7 @@ describe('HE against the roadblock (B29.5) and the wall TEM on ordnance (B29.3, 
     const { engine, state } = game([...gunAt('uN8'), ru('r', 'uN5'), ...far], { phase: 'PFPh', dice: [6, 6, 6, 6, 6, 6] });
     const s = place(engine, state, 'ru', [roadblock(engine, state)]);
     const t = act(engine, s, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT' } });
-    expect(shotOf(t.events).explain.map((n) => n.label ?? '')).toContain('+2 wall TEM (roadblock, in place of the hex TEM)');
+    expect(shotOf(t.events).explain.map((n) => n.label ?? '')).toContain('Case Q: +2 wall TEM (roadblock, in place of the hex TEM)');
     // On the Area Target Type the TEM is an IFT DRM: the wall's there too.
     const att = game([...gunAt('uN8'), ru('r', 'uN5'), ...far], { phase: 'PFPh', dice: [1, 1, 6, 5] });
     const sa = place(att.engine, att.state, 'ru', [roadblock(att.engine, att.state)]);
@@ -367,8 +369,8 @@ describe('HE against the roadblock (B29.5) and the wall TEM on ordnance (B29.3, 
     const probe = run([6, 6, 6, 6]).t;
     const sh = shotOf(probe.events);
     const labels = sh.explain.map((n) => n.label ?? '');
-    expect(labels).toContain('-1 FFNAM');
-    expect(labels).not.toContain('-1 FFMO');
+    expect(labels).toContain('Case J3: -1 FFNAM');
+    expect(labels).not.toContain('Case J4: -1 FFMO');
     // The squad: TH − DRM (with +2 wall −1 FFNAM); the roadblock: one more DRM (+2 instead of +1).
     const squadOn = sh.th - sh.drm;
     const rbOn = squadOn - 1;
@@ -388,7 +390,8 @@ describe('HE against the roadblock (B29.5) and the wall TEM on ordnance (B29.3, 
   });
 
   it('a roadblock hex with no units is a legal target across the hexside, from either side of it; otherwise the reason is given', () => {
-    const { engine, state } = game([...gunAt('uN8'), ...far], { phase: 'PFPh', dice: [1, 1, 1, 1] });
+    // The Original 2 at Case K's +2 is short of a Critical Hit (C3.7): its subsequent dr 6 leaves a normal hit.
+    const { engine, state } = game([...gunAt('uN8'), ...far], { phase: 'PFPh', dice: [1, 1, 6, 1, 1] });
     const s = place(engine, state, 'ru', [roadblock(engine, state)]);
     const t = act(engine, s, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT' } });
     expect(heOf(t.events)).toMatchObject({ hit: true, kia: true });
@@ -397,15 +400,20 @@ describe('HE against the roadblock (B29.5) and the wall TEM on ordnance (B29.3, 
     const back = game([...gunAt('uN2'), ...far], { phase: 'PFPh', dice: [1, 1, 1, 1] });
     const sb = place(back.engine, back.state, 'ru', [roadblock(back.engine, back.state)]);
     expect(check(back.engine, sb, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT', ...(caFor(back.engine, sb, 'uN2', 'uN5') !== undefined ? { ca: caFor(back.engine, sb, 'uN2', 'uN5') } : {}) } })).toBeNull();
-    // From beside it the line never crosses the hexside; the other hex of the hexside is not the counter's.
+    // From beside it the line never crosses the hexside: the shot is a legal one at an empty Location (C3.41), but it does
+    // not attack the roadblock; nor does one at the other hex of the hexside, which is not the counter's.
     const side = game([...gunAt('uK5'), ...far], { phase: 'PFPh' });
     const ss = place(side.engine, side.state, 'ru', [roadblock(side.engine, side.state)]);
-    expect(check(side.engine, ss, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT', ...(caFor(side.engine, ss, 'uK5', 'uN5') !== undefined ? { ca: caFor(side.engine, ss, 'uK5', 'uN5') } : {}) } })).toMatch(/must cross its hexside N5–N6.*B29.5/);
-    expect(check(engine, s, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN6', targetType: 'ITT' } })).toMatch(/counter's hex, N5 \(ASLRB B29.5\)/);
-    // AP never removes it; a hidden roadblock of the enemy is no target.
-    expect(check(engine, s, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT', ammo: 'AP' } })).toMatch(/only an HE attack/);
+    const beside: OrdnanceShot = { weapon: 'g88', target: 'uN5', targetType: 'ITT', ...(caFor(side.engine, ss, 'uK5', 'uN5') !== undefined ? { ca: caFor(side.engine, ss, 'uK5', 'uN5') } : {}) };
+    expect(check(side.engine, ss, { type: 'fire.ordnance', shot: beside })).toBeNull();
+    expect(heRoadblocks(side.engine.env(ss), shotContext(side.engine.env(ss), beside, 'prep', 'ge'))).toEqual([]);
+    expect(heRoadblocks(engine.env(s), shotContext(engine.env(s), { weapon: 'g88', target: 'uN6', targetType: 'ITT' }, 'prep', 'ge'))).toEqual([]);
+    expect(check(engine, s, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN6', targetType: 'ITT' } })).toBeNull();
+    // AP never attacks it; nor does a shot at the hex of a hidden enemy roadblock: both are shots at an empty Location (C3.41).
+    expect(heRoadblocks(engine.env(s), shotContext(engine.env(s), { weapon: 'g88', target: 'uN5', targetType: 'ITT', ammo: 'AP' }, 'prep', 'ge'))).toEqual([]);
     const hid = place(engine, state, 'ru', [roadblock(engine, state, true)]);
-    expect(check(engine, hid, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT' } })).toBe('No target there');
+    expect(check(engine, hid, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT' } })).toBeNull();
+    expect(shotOutlook(engine.env(hid), { weapon: 'g88', target: 'uN5', targetType: 'ITT' }, 'prep', 'ge').also ?? []).toEqual([]);
     // The shot composer names the roadblock and its number.
     expect(shotOutlook(engine.env(s), { weapon: 'g88', target: 'uN5', targetType: 'ITT' }, 'prep', 'ge').also?.[0]).toMatch(/Also attacks the roadblock N5–N6: hit on an original TH DR ≤ \d+/);
   });
@@ -501,7 +509,9 @@ describe('HE against the roadblock (B29.5) and the wall TEM on ordnance (B29.3, 
     expect(shotOutlook(gunThere.engine.env(gunThere.s), shot as never, 'prep', 'ge').also ?? []).toEqual([]);
     const t = act(gunThere.engine, gunThere.s, { type: 'fire.ordnance', shot });
     expect(shotOf(t.events)).toMatchObject({ outcome: expect.stringMatching(/hit|ch/) });
-    expect(t.events.some((e) => e.type === 'sk1.fire.attack')).toBe(true);
+    // A Critical Hit (Original 2) destroys the Gun and its crew with no IFT DR (C3.71, C11.4).
+    expect(t.events.some((e) => e.type === 'sk1.fire.attack' || e.type === 'sk1.fire.noDr')).toBe(true);
+    expect(t.state.pieces['rg']!.loc.kind).toBe('eliminated');
     expect(heOf(t.events)).toBeUndefined();
     expect(hasRoadblock(gunThere.engine, t.state)).toBe(true);
   });
@@ -548,7 +558,7 @@ describe('HE against the roadblock (B29.5) and the wall TEM on ordnance (B29.3, 
   });
 
   it('across turns: the roadblock removed by HE in the German PFPh is gone for the rest of the game; the Russians cross the hexside at no extra MF and take no wall TEM', () => {
-    const { engine, state } = game([...gunAt('uN8'), ru('r', 'uN4'), ...far], { phase: 'PFPh', dice: [1, 1, 1, 1] });
+    const { engine, state } = game([...gunAt('uN8'), ru('r', 'uN4'), ...far], { phase: 'PFPh', dice: [1, 1, 6, 1, 1] });
     let s = place(engine, state, 'ru', [roadblock(engine, state)]);
     s = act(engine, s, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT' } }).state;
     expect(hasRoadblock(engine, s)).toBe(false);

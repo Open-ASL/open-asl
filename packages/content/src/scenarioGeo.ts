@@ -112,6 +112,8 @@ const ETO_PLACES: PlaceGeo[] = [
   { match: 'Training ground, Sicily', region: 'Mediterranean', area: 'Sicily', latitude: 37.45, longitude: 14.6 },
   /** The Full ASL Late War test bed, with Late War SS and Volksgrenadiers (board u, no real battle). */
   { match: 'Training ground, Ardennes', region: 'Western Europe', area: 'Ardennes', latitude: 50.2, longitude: 5.9 },
+  /** The Full ASL Ordnance test bed, Germans against Americans (board u, no real battle). */
+  { match: 'Training ground, Lorraine', region: 'Western Europe', area: 'Lorraine', latitude: 48.95, longitude: 6.4 },
   /** S64: Edson's Ridge, south of Henderson Field. */
   { match: 'Henderson Field, Guadalcanal', region: 'Pacific', area: 'Solomon Islands', latitude: -9.457, longitude: 160.049, theater: 'pto' },
   /** S65: the Raiders' lines west of Lunga Ridge (Edson's Ridge). */

@@ -45,7 +45,8 @@ import { czAt, czLook, isDummyStack, removeDummyStack } from './concealment';
  *   the card could still let the enemy hold a hidden vehicle (a public condition, A12.1 footnote 18), the To Kill DR made
  *   whether or not one is there. A hidden vehicle is revealed only if affected (the same Q&A: "Not unless ... the
  *   Collateral Attack against the PRC gives a PTC or better", and a kill), else nothing is told.
- * Not here: the burning wreck below the Final TK# (C7.6; B25.14 is outside this ruleset), vehicular FT, partially armored AFV.
+ * The burning wreck below the Final TK# and an Original 2's (C7.6, C7.344) are `asl/vehicleKills.ts`. Not here: vehicular FT,
+ * partially armored AFV.
  */
 
 /** The `vsVehicle` of a FT attack predesignating a possible hidden vehicle (Q&A to A22.34): no piece the firer could name. */

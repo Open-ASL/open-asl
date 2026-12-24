@@ -392,7 +392,7 @@ function casualtyShownTo(env: QueryEnv, unit: PieceId, viewer: SideId | null): b
   for (let k = 0; p && k < 8; k++) {
     if (p.side === viewer) return true;
     if (!isVisibleTo(env, p, viewer) || !env.query('piece.inspectableBy', { piece: p.id, viewer }, true)) return false;
-    if (p.loc.kind !== 'held' && p.loc.kind !== 'guarded') return true;
+    if (p.loc.kind !== 'held' && p.loc.kind !== 'guarded' && p.loc.kind !== 'aboard') return true;
     p = env.state.pieces[p.loc.by];
   }
   return true;
@@ -474,8 +474,23 @@ export type SetupAction = Action & {
   placements: Record<PieceId, LocId>;
   /** SW → possessing personnel. */
   sw?: Record<PieceId, PieceId>;
-  /** Guns being set up: their Covered Arc (hexspine 0–5) and whether they use Hidden Initial Placement (SK2). */
-  guns?: Record<PieceId, { ca: number; hip?: boolean }>;
+  /**
+   * Guns being set up: their Covered Arc (hexspine 0–5), whether they use Hidden Initial Placement (SK2), and (full ASL)
+   * whether one qualified for Emplacement sets up non-Emplaced (ASLRB C11.3).
+   */
+  guns?: Record<
+    PieceId,
+    {
+      ca: number;
+      hip?: boolean;
+      notEmplaced?: boolean;
+      /** Full ASL: the Gun starts hooked up to this vehicle of the same setup (ASLRB C10.1, C11.3). */
+      tow?: PieceId;
+      /** Full ASL: the Gun starts en portee on this vehicle (ASLRB C10.5), its CA the vehicle's VCA or, with `rear`, its rear. */
+      portee?: PieceId;
+      rear?: boolean;
+    }
+  >;
   /** Vehicles being set up: the Vehicle Covered Arc, a turret's own arc when it differs, and whether the crew starts Crew Exposed (SK3). */
   vehicles?: Record<PieceId, { vca: number; tca?: number; ce?: boolean; dugIn?: boolean }>;
   /** Personnel set up hidden with their weapons, where a special rule allows it (S23 SSR 1, `hidden-units`). */
@@ -957,8 +972,10 @@ export function defaultSwAssignment(env: QueryEnv, todo: Piece[], sw: Record<Pie
   for (const p of todo.filter((u) => mmc(env, u) || smc(env, u))) {
     for (const w of swHeldBy(env.state, p.id).sort(byId)) {
       if (assign[w.id]) continue;
+      // A Gun sets up possessed by a MMC only (the Guns module's setup check), so its spare carrier is a MMC.
+      const isGun = isGunDef(defOf(env, w));
       const spare = given.has(p.id)
-        ? todo.find((u) => u.id !== p.id && u.tags['force'] === p.tags['force'] && (mmc(env, u) || smc(env, u)) && load(u.id) === 0 && swHeldBy(env.state, u.id).every((x) => sw[x.id]))
+        ? todo.find((u) => u.id !== p.id && u.tags['force'] === p.tags['force'] && (isGun ? mmc(env, u) : mmc(env, u) || smc(env, u)) && load(u.id) === 0 && swHeldBy(env.state, u.id).every((x) => sw[x.id]))
         : undefined;
       // A SMC never portages more than two PP (SK1 4.0): a card weapon listed with a leader whose squads come later
       // (S20's 9-2 and MMG, its squads from a chart roll) goes to a squad of his group instead.
@@ -2393,6 +2410,10 @@ export function hasUnitsInPlay(env: QueryEnv, side: SideId): boolean {
  * "clear of the enemy" condition of the other side, now true for good. Control, the other side's exits and the
  * like may still change, so they are not settled. Given the position (`env`), the other side's exits already enough are
  * settled too: exited units never come back, and `out` exits no more (SK1 3.3). So is an "any" with a part met for good.
+ * `out`'s own "no enemy in" or "clear of the enemy" condition, unmet as things stand, is settled as well: with no
+ * `out` unit left to break or eliminate them, the other side's units holding it could give it up only by leaving of
+ * their own accord. Met as things stand, it is not: the other side may still move in. An "all" with a part unmet for
+ * good is settled, as it can never hold.
  */
 export function settledWithout(vc: VictoryCondition, out: SideId, env?: QueryEnv): boolean {
   switch (vc.kind) {
@@ -2407,11 +2428,12 @@ export function settledWithout(vc: VictoryCondition, out: SideId, env?: QueryEnv
       return vc.side === out || (!!env && achieved(env, vc));
     case 'noGoodOrderEnemyIn':
     case 'clearAreas':
-      return vc.side !== out;
+      return vc.side !== out || (!!env && !achieved(env, vc));
     case 'any':
       if (env && atEndOfPhase(vc) === undefined && vc.of.some((c) => settledWithout(c, out, env) && achieved(env, c))) return true;
       return vc.of.every((c) => settledWithout(c, out, env));
     case 'all':
+      if (env && vc.of.some((c) => settledWithout(c, out, env) && !achieved(env, c))) return true;
       return vc.of.every((c) => settledWithout(c, out, env));
     default:
       return false;

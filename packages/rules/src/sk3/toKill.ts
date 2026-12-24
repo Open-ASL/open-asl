@@ -1,6 +1,6 @@
 import type { Ctx, PieceId, QueryEnv, RuleModule } from '@asl/engine';
 import { hexOf, statics } from '../common/pieces';
-import type { AmmoKind, IftResult } from '../common/statics';
+import type { AmmoKind, GunDef, IftResult } from '../common/statics';
 import { iftColumn } from '../sk1/fire';
 import { pieceOf } from '../sk1/status';
 import type { LocId } from '../common/location';
@@ -18,7 +18,18 @@ declare module '@asl/engine' {
      * Hull Down target is always a turret hit, C3.9).
      */
     'vehicle.hitLocation': { ctx: { vehicle: PieceId; dice: [number, number]; ch: boolean; from?: LocId }; value: 'hull' | 'turret' };
+    /**
+     * The TK# of a weapon's ammunition at a range, before the rear-facing and Critical Hit changes and the Armor Factor: the
+     * Starter Kit table's cell (SK4 7.9, Case D folded in up to 24 hexes); full ASL the Basic TK# plus the Case D range charts
+     * (ASLRB C7.11, C7.24). Null when there is none.
+     */
+    'ordnance.tkNumber': { ctx: { def: GunDef; ammo: TkAmmo; range: number }; value: number | null };
   }
+}
+
+/** The TK# of `def`'s `ammo` at `range` (`ordnance.tkNumber`). */
+export function tkNumber(env: QueryEnv, def: GunDef, ammo: TkAmmo, range: number): number | null {
+  return env.query('ordnance.tkNumber', { def, ammo, range }, statics(env).tables.toKill(def, ammo, range));
 }
 
 /** The aspect a hit with these To Hit dice (white, colored) strikes on `target` (`vehicle.hitLocation`). */
@@ -59,12 +70,13 @@ export type TkAmmo = 'AP' | 'APCR' | 'APDS' | 'HEAT' | 'HE';
 export type TkWeaponAmmo = TkAmmo | 'FT' | 'DC' | 'MOL';
 
 /** Which aspect and facing a shot at `target` from `firerHex` (the firing Location `from`, when known) strikes, and the Armor Factor there. */
-export function aspectHit(env: QueryEnv, target: PieceId, firerHex: string, dice: [number, number], ch = false, from?: LocId): { location: 'hull' | 'turret'; facing: Facing; af: number } {
+export function aspectHit(env: QueryEnv, target: PieceId, firerHex: string, dice: [number, number], ch = false, from?: LocId, place?: Pick<HitInfo, 'location' | 'locDice'>): { location: 'hull' | 'turret'; facing: Facing; af: number } {
   const map = statics(env).map;
   const p = pieceOf(env, target);
   const d = vehicle(env, p)!;
   const colored = dice[1];
-  const location = hitLocationOf(env, target, dice, ch, from);
+  // A rule may name the aspect, or the dice that place it (full ASL, ASLRB C3.6–C3.8).
+  const location = place?.location ?? hitLocationOf(env, target, place?.locDice ?? dice, ch, from);
   const at = hexOf(env.state, p)!;
   const spine = location === 'turret' ? tcaOf(env, p) : vcaOf(p);
   const afs = location === 'turret' ? d.af.turret : d.af.hull;
@@ -76,7 +88,7 @@ export function aspectHit(env: QueryEnv, target: PieceId, firerHex: string, dice
 export function toKillNumbers(env: QueryEnv, sc: ShotCtx): { tk: number | null; hull: Record<Facing, number>; turret: Record<Facing, number> } | null {
   const d = vehicle(env, pieceOf(env, sc.targetVehicle!));
   if (!d) return null;
-  const tk = statics(env).tables.toKill(sc.def, sc.ammo as TkAmmo, sc.range);
+  const tk = tkNumber(env, sc.def, sc.ammo as TkAmmo, sc.range);
   return { tk, hull: d.af.hull, turret: d.af.turret };
 }
 
@@ -85,15 +97,16 @@ function resolveToKill(ctx: Ctx, sc: ShotCtx, h: HitInfo, results: Record<PieceI
   const p = pieceOf(ctx, target);
   const d = vehicle(ctx, p)!;
   const ammo = sc.ammo as TkAmmo;
-  const { location, facing, af } = aspectHit(ctx, target, sc.hex, h.dice, h.ch, sc.loc ?? sc.hex);
-  const tk = statics(ctx).tables.toKill(sc.def, ammo, sc.range);
+  const { location, facing, af } = aspectHit(ctx, target, sc.hex, h.dice, h.ch, sc.loc ?? sc.hex, h);
+  const tk = tkNumber(ctx, sc.def, ammo, sc.range);
   if (tk === null) {
     ctx.emit('sk3.toKill', { weapon: sc.weapon, target, ammo, location, facing, af, tk: null, modifiedTk: null, finalTk: null, dr: null, result: 'none', ch: h.ch });
     return [];
   }
   const modifiedTk = (tk + (facing === 'rear' ? 1 : 0)) * (h.ch ? 2 : 1);
   const finalTk = modifiedTk - af;
-  const roll = ctx.roll(`To Kill ${target} (${location} ${facing}, Final TK ${finalTk})`);
+  // A Multiple Hit's chosen To Kill DR was rolled already (full ASL, ASLRB C3.8).
+  const roll = h.effectsDice ? { label: 'To Kill', dice: [...h.effectsDice], total: h.effectsDice[0] + h.effectsDice[1] } : ctx.roll(`To Kill ${target} (${location} ${facing}, Final TK ${finalTk})`);
   const dr = roll.total;
   const mg = sc.def.type === 'MG';
   let result: TkResult;

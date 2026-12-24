@@ -60,7 +60,7 @@ export const blanksBeneath = (p: Piece, fullAsl: boolean): number =>
 /** The piece standing in the Location a piece is in: itself, or the unit holding or guarding it. */
 function rootOf(view: GameState, p: Piece): Piece {
   let cur = p;
-  for (let k = 0; k < 8 && (cur.loc.kind === 'held' || cur.loc.kind === 'guarded'); k++) {
+  for (let k = 0; k < 8 && (cur.loc.kind === 'held' || cur.loc.kind === 'guarded' || cur.loc.kind === 'aboard'); k++) {
     const by = view.pieces[cur.loc.by];
     if (!by) break;
     cur = by;

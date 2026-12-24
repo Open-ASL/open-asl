@@ -109,6 +109,23 @@ export function hdQuestion(env: QueryEnv, a: Action): HdQuestion | null {
   return { vehicle: vehicleId, firer, hd, tem, terrain: terrainOf(env, hex).name, needHd, needTem };
 }
 
+/**
+ * Put the Hull Down question of the shot `asked` declares to its target's owner, or false when there is none. Once answered,
+ * `resume` goes on through `OP.resume` with the choice in `ext['asl.hd.choice']`, `decisionId` the decision it resumes under.
+ */
+export function askHdChoice(ctx: Ctx, asked: Action, resume: Action, decisionId: string): boolean {
+  const q = hdQuestion(ctx, asked);
+  if (!q) return false;
+  ctx.emit('asl.hd.pending', { action: resume, decisionId });
+  ctx.pushDecision({
+    kind: HD_CHOICE_DECISION,
+    owner: pieceOf(ctx, q.vehicle).side,
+    deadlineClass: 'interrupt',
+    data: { vehicle: q.vehicle, firer: q.firer, kind: q.hd.kind, label: hullDownLabel(q.hd), tem: q.tem, terrain: q.terrain, needHd: q.needHd, needTem: q.needTem },
+  });
+  return true;
+}
+
 /** HD to the firer of a 5/8" "?" stack's Location, read from the board alone: a wall or roadblock hexside (B9.36). */
 function stackWallHd(env: QueryEnv, top: PieceId, firer: PieceId): HullDown | null {
   const f = env.state.pieces[firer];
@@ -152,16 +169,7 @@ export const aslHullDownChoiceModule: RuleModule = {
       if (next?.(ctx, a, d)) return true;
       // Resuming the shot the owner has answered for: it goes ahead.
       if (ctx.state.ext[HD_CHOICE_EXT]) return false;
-      const q = hdQuestion(ctx, a);
-      if (!q) return false;
-      ctx.emit('asl.hd.pending', { action: a, decisionId: d.id });
-      ctx.pushDecision({
-        kind: HD_CHOICE_DECISION,
-        owner: pieceOf(ctx, q.vehicle).side,
-        deadlineClass: 'interrupt',
-        data: { vehicle: q.vehicle, firer: q.firer, kind: q.hd.kind, label: hullDownLabel(q.hd), tem: q.tem, terrain: q.terrain, needHd: q.needHd, needTem: q.needTem },
-      });
-      return true;
+      return askHdChoice(ctx, a, a, d.id);
     });
 
     r.action<HdChooseAction>({

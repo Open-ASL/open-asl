@@ -4,9 +4,11 @@ import { personnelAt } from '../common/pieces';
 import { locOf } from '../common/location';
 import type { GunDef } from '../common/statics';
 import { firedOwnFpThisPhase, leaderSwBar, type FireMode } from '../sk1/fire';
-import { T, fireMarker, firedMarker, gun, isBroken, isGoodOrder, isPinned, setTags, smc } from '../sk1/status';
+import { T, fireMarker, firedMarker, gun, isBroken, isGoodOrder, isPinned, setTags, smc, sw } from '../sk1/status';
+import { ordnanceOf } from '../sk2/status';
 import { swHeldBy } from '../common/pieces';
 import { isHeroLike } from './heatOfBattle';
+import { molpLoneSmc } from './molotovProjector';
 
 /**
  * SMC and crew-served weapons (ASLRB A21.13, A4.43, C9.2, C10.111):
@@ -46,17 +48,22 @@ import { isHeroLike } from './heatOfBattle';
  *   (A21.13 EXC, C9.2), so for as long as the fire counter of that shot stands it is not fired again as a Gun: the hero's way
  *   (`asHero`), Intensive Fire or not, is refused. The weapon carries `firedLight` (`FIRED_LIGHT`) from that shot until it no
  *   longer bears a fire counter (looked at as each phase ends).
- * - C10.111: "it takes five SMC to equal a crew" to push a Gun: a SMC possessing a Gun does not push it alone (the
- *   manhandling rules' "A Gun is manhandled by a MMC"); pushing by five SMC is not built.
+ * - C10.111: "it takes five SMC to equal a crew" to push a Gun: a SMC possessing a Gun does not push it alone, nor with
+ *   fewer than four more SMC; five SMC push, limber and hook it up as a crew (`asl/gunCrew.ts`).
  */
 
 export const SMC_LONE = 'A lone SMC fires a crew-served weapon only if heroic (ASLRB A21.13)';
 export const SMC_NAME_HELPER = 'Name the second SMC who fires it with him: two or more SMC fire a crew-served weapon as a non-qualified MMC (ASLRB A21.13)';
 
-/** A Gun that needs a crew to fire with full effect (A21.13 "crew-served"): not a Light Mortar or LATW, not a vehicle's weapon. */
+/**
+ * A weapon that needs a crew to fire with full effect (A21.13 "crew-served"): a Gun, not a Light Mortar or LATW, not a vehicle's
+ * weapon; and the U.S. recoilless rifle SW, "crew-served" too (C12.2; U.S. Multi-Applicable Ordnance Note D: it "requires a
+ * crew (C12.2) or two SMC (C12.21) in order to be used without penalty"); the Russian Molotov Projector, "crewed" (C13.5,
+ * C13.51), which a lone Russian leader may also fire with non-qualified penalties (`asl/molotovProjector.ts`).
+ */
 export function crewServedGun(env: QueryEnv, p: Piece | undefined): GunDef | null {
-  const d = p ? gun(env, p) : null;
-  return d && !d.light && !d.vehicle && !d.maMg && !d.latw ? d : null;
+  const d = p ? (gun(env, p) ?? (sw(env, p)?.type === 'RCL' || sw(env, p)?.type === 'MOLP' ? ordnanceOf(env, p) : null)) : null;
+  return d && (!d.light || d.type === 'RCL' || d.type === 'MOLP') && !d.vehicle && !d.maMg && (!d.latw || d.type === 'MOLP') ? d : null;
 }
 
 /** A21.13 EXC: a mortar ≤ 82mm, which a lone SMC may fire as if it were a light mortar. */
@@ -76,13 +83,13 @@ export function smcGunHolder(env: QueryEnv, weapon: PieceId): Piece | undefined 
  */
 export function asLightMortar(env: QueryEnv, weapon: PieceId, helper?: PieceId, asHero?: boolean): boolean {
   if (helper !== undefined || asHero || !smcGunHolder(env, weapon)) return false;
-  return smallMortar(gun(env, env.state.pieces[weapon]!)!);
+  return smallMortar(crewServedGun(env, env.state.pieces[weapon])!);
 }
 
 /** Whether the SMC possessing `weapon` may fire it as a hero instead of as a light mortar: a heroic SMC, a mortar ≤ 82mm (A15.23). */
 export function heroChoice(env: QueryEnv, weapon: PieceId): boolean {
   const holder = smcGunHolder(env, weapon);
-  return !!holder && isHeroLike(env, holder) && smallMortar(gun(env, env.state.pieces[weapon]!)!);
+  return !!holder && isHeroLike(env, holder) && smallMortar(crewServedGun(env, env.state.pieces[weapon])!);
 }
 
 /** A mortar fired by a lone SMC as a light mortar, a SW (A21.13 EXC, C9.2), while that shot's fire counter stands. */
@@ -142,7 +149,7 @@ function otherSmc(env: QueryEnv, holder: Piece, side: SideId): PieceId[] {
 export function smcGunWeaponIllegal(env: QueryEnv, weapon: PieceId, mode: FireMode, side: SideId): string | null {
   const holder = smcGunHolder(env, weapon);
   if (!holder) return null;
-  if (isHeroLike(env, holder) || smallMortar(gun(env, env.state.pieces[weapon]!)!)) return null;
+  if (isHeroLike(env, holder) || smallMortar(crewServedGun(env, env.state.pieces[weapon])!) || molpLoneSmc(env, weapon)) return null;
   if (smcGunHelpers(env, weapon, mode, side).length) return null;
   const others = otherSmc(env, holder, side);
   const why = others.length ? smcGunHelperIllegal(env, weapon, others[0]!, mode, side) : null;
@@ -165,7 +172,7 @@ export function smcGunShotIllegal(env: QueryEnv, shot: { weapon: PieceId; helper
     if (shot.director !== undefined) return 'A crew-served weapon fired by two SMC takes no leadership DRM: a leader never directs a Gun, and both SMC are its firers (ASLRB A7.531, A21.13)';
     return null;
   }
-  if (isHeroLike(env, holder) || smallMortar(gun(env, env.state.pieces[shot.weapon]!)!)) return null;
+  if (isHeroLike(env, holder) || smallMortar(crewServedGun(env, env.state.pieces[shot.weapon])!) || molpLoneSmc(env, shot.weapon)) return null;
   return smcGunHelpers(env, shot.weapon, mode, side).length ? SMC_NAME_HELPER : smcGunWeaponIllegal(env, shot.weapon, mode, side);
 }
 

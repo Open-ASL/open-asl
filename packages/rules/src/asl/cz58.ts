@@ -3,7 +3,7 @@ import { byId, defOf, isVehicleDef, otherSide, statics, vehiclesInHex } from '..
 import { UNKNOWN_DEF_ID, type VehicleDef } from '../common/statics';
 import { hexOfLoc, locKey, locOf, type LocId } from '../common/location';
 import { FP, discloseDrm, ffmoApplies, partLoc, type FireAttackCtx, type FireSecretDecidedFn, type FireSecretForcedFn } from '../sk1/fire';
-import { OP, type OrdnanceSecretDecidedFn, type ResolveHitFn, type ShotCtx } from '../sk2/ordnance';
+import { OP, shotLosFrom, type OrdnanceSecretDecidedFn, type ResolveHitFn, type ShotCtx } from '../sk2/ordnance';
 import { heightOf } from '../sk2/elevation';
 import { isHidden } from '../sk2/status';
 import { isMovingTarget, isWreck } from '../sk3/status';
@@ -173,7 +173,7 @@ export function secretHinderers(env: QueryEnv, from: LocId, to: LocId): SecretHi
 /** The worst of an IFT attack's firing Locations (as the LOS Hindrance is, SK1 3.3.1). */
 const attackHinderers = (env: QueryEnv, attack: FireAttackCtx): SecretHinderer[] =>
   attack.losBlind ? [] : [...new Set(attack.parts.map((p) => partLoc(env, p)))].map((from) => secretHinderers(env, from, attack.target)).sort((a, b) => b.length - a.length)[0] ?? [];
-const shotHinderers = (env: QueryEnv, sc: ShotCtx): SecretHinderer[] => (sc.losBlind ? [] : secretHinderers(env, sc.loc ?? sc.hex, sc.target));
+const shotHinderers = (env: QueryEnv, sc: ShotCtx): SecretHinderer[] => (sc.losBlind ? [] : secretHinderers(env, shotLosFrom(sc), sc.target));
 
 /**
  * D9.4's showing. The secret Hindrance counts every concealed or hidden hinderer, real or Dummy, as the firer would have to

@@ -1,0 +1,15 @@
+/* Night and the Observation Plane on the map (ASLRB E1, E7.6): under the OBA counters and sequences. */
+.oba-mock.night-layer { z-index: 3; }
+.night-marker { position: absolute; border-radius: 3px; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.7); overflow: hidden; pointer-events: none; }
+.night-marker img { width: 100%; height: 100%; display: block; }
+.night-marker.glow { box-shadow: 0 0 0 2px rgba(255, 211, 106, 0.55), 0 0 18px rgba(255, 197, 96, 0.85); }
+.night-nvr { position: absolute; right: 16px; bottom: 150px; display: flex; gap: 8px; align-items: center; padding: 4px 10px 4px 4px; border-radius: 6px; background: rgba(8, 12, 20, 0.85); border: 1px solid var(--line-hi, #445); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); pointer-events: auto; }
+.night-nvr-art { position: relative; width: 40px; height: 40px; display: block; background: #fff; border-radius: 4px; }
+.night-nvr-art img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 3px; }
+/* The digit is a full-size VASL layer of the counter (its top line), drawn over the NVR layer. */
+.night-nvr-text { font: 700 12px var(--font-head); letter-spacing: 0.12em; text-transform: uppercase; color: #cfe0ff; }
+.night-banner { position: absolute; left: 50%; top: 84px; translate: -50% 0; padding: 8px 16px; border-radius: 8px; background: rgba(10, 14, 22, 0.92); border: 1px solid rgba(159, 216, 255, 0.5); color: #e6eefc; font: 600 14px var(--font-head); white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6); }
+.night-plane { filter: drop-shadow(0 0 4px rgba(159, 216, 255, 0.7)); }
+@media (prefers-reduced-motion: reduce) {
+  .night-marker.glow { box-shadow: 0 0 0 2px rgba(255, 211, 106, 0.55); }
+}

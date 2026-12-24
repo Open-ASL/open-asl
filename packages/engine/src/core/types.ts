@@ -29,6 +29,12 @@ export type Location =
    * no rule's "units in a Location" until a rule asks for its Guard's. The Starter Kit never creates one.
    */
   | { kind: 'guarded'; by: PieceId }
+  /**
+   * Full ASL: a Passenger, inside the vehicle `by` (ASLRB D6.1, D6.3), or a SW lying in that vehicle (D6.31). It is where
+   * its vehicle is (`locOf`), moves with it, and is in no rule's "units in a Location" (`isAt`) until a rule asks for the
+   * vehicle's Passengers. The Starter Kit never creates one.
+   */
+  | { kind: 'aboard'; by: PieceId }
   | { kind: 'eliminated' };
 
 /**

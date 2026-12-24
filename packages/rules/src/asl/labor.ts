@@ -53,6 +53,30 @@ export const aslLaborModule: RuleModule = {
         return ti.length ? `${ti[0]} is TI this Player Turn and may not fire (ASLRB A4.8)` : null;
       },
     });
+    // "A TI unit may not ... fire" (A4.8): no ordnance shot either, by its firer, the SMC helping fire it, or its director.
+    r.contribute({
+      id: 'asl.labor.tiNoOrdnance',
+      query: 'ordnance.weaponIllegal',
+      ref: 'ASLRB A4.8',
+      apply(v, { weapon }, env) {
+        if (v) return v;
+        const w = env.state.pieces[weapon];
+        const by = w?.loc.kind === 'held' ? env.state.pieces[w.loc.by] : undefined;
+        return by && isTi(by) ? `${by.id} is TI this Player Turn and may not fire (ASLRB A4.8)` : null;
+      },
+    });
+    r.contribute({
+      id: 'asl.labor.tiNoOrdnanceShot',
+      query: 'ordnance.illegal',
+      ref: 'ASLRB A4.8',
+      apply(v, { shot }, env) {
+        if (v) return v;
+        const w = env.state.pieces[shot.weapon];
+        const ids = [...(w?.loc.kind === 'held' ? [w.loc.by] : []), ...(shot.helper !== undefined ? [shot.helper] : []), ...(shot.director !== undefined ? [shot.director] : [])];
+        const ti = tiUnits(env, ids);
+        return ti.length ? `${ti[0]} is TI this Player Turn and may not fire (ASLRB A4.8)` : null;
+      },
+    });
     r.contribute({
       id: 'asl.labor.tiNoMove',
       query: 'move.cannotStart',

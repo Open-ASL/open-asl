@@ -202,7 +202,8 @@ export function recallPrepRefusal(env: QueryEnv, p: Piece): string | null {
   return 'A Recalled AFV must head for its friendly board edge in the MPh, so it may not Prep Fire (SK4 7.10)';
 }
 
-const onward = (env: QueryEnv, ms: MoveState) => (ms.vehicle ? recallMustMoveOn(env, ms as MoveState & { vehicle: VehicleMoveState }, pieceOf(env, ms.units[0]!)) : null);
+// A viewer's redacted state may hold the move of a vehicle hidden from that viewer: no mover to judge there.
+const onward = (env: QueryEnv, ms: MoveState) => (ms.vehicle && ms.units[0] && env.state.pieces[ms.units[0]] ? recallMustMoveOn(env, ms as MoveState & { vehicle: VehicleMoveState }, pieceOf(env, ms.units[0])) : null);
 
 /**
  * Installed by the vehicle movement module (`sk3.vehicleMove`), not as a module of its own: the ruleset's version hash

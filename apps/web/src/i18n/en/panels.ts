@@ -262,6 +262,9 @@ export const panels = {
   /** After the ammunition's name: `n` is its Depletion Number (SK4 6.2). */
   'panels.gunComposer.depletion':
     'depletion {n}: the Gun has it on an original TH DR below {n}, this shot only on {n}, never above',
+  /** Canister's Depletion Number: read on the IFT DR, as Canister has no To Hit DR (ASLRB C8.4). */
+  'panels.gunComposer.depletionCan':
+    'depletion {n}: the Gun has it on an original IFT DR below {n}, this shot only on {n}, never above (then it has not fired)',
   'panels.gunComposer.target': 'Target',
   /** The To Hit number, in bold (— when there is none). */
   'panels.gunComposer.th': 'TH {th}',
@@ -276,6 +279,16 @@ export const panels = {
   'panels.gunComposer.iftFp': 'A hit attacks on the IFT with {fp}',
   'panels.gunComposer.fp': '{n} FP',
   'panels.gunComposer.chFp': 'a Critical Hit with {n} FP',
+  /** Full ASL: `basic` is the C3 Basic TH#, `mods` the C4 modifications joined by " · " (ASLRB C3.3, C4.5). */
+  'panels.gunComposer.basicTh': 'Basic TH# {basic} (C3) · {mods}',
+  'panels.gunComposer.noC4': 'no Gun or Ammo modification (C4)',
+  'panels.gunComposer.improbable':
+    'No Final DR can hit: an Original 2 still hits on a subsequent dr of 1 (Critical Hit), 2 (turret) or 3 (hull) (ASLRB C3.6)',
+  'panels.gunComposer.lowestOnly':
+    'Only an Original 2 hits: a Critical Hit only on a subsequent dr of 1, else a normal hull hit (a turret hit vs a Hull Down target; ASLRB C3.7)',
+  /** `half` is the largest dr at most half the Modified TH#. */
+  'panels.gunComposer.originalTwoItt':
+    'An Original 2 that is not a Critical Hit becomes one on a subsequent dr of 1 or at most {half} (ASLRB C3.7)',
   'panels.gunComposer.turns': {
     one: 'The Gun turns {count} hexspine to bear first',
     other: 'The Gun turns {count} hexspines to bear first',
@@ -285,6 +298,8 @@ export const panels = {
   'panels.gunComposer.concealed':
     'A concealed target: what is beneath the "?" shows only when a hit is resolved (ASLRB C3.31, A12.2)',
   'panels.gunComposer.noVehicle': 'No enemy vehicle there to aim at',
+  'panels.gunComposer.deliberateImmobilization':
+    'Deliberate Immobilization: a hull hit Immobilizes the vehicle, a turret hit has no effect; no To Kill DR (ASLRB C5.72)',
   /** After the target vehicle's name: `tk` is the To Kill number. */
   'panels.gunComposer.toKill': 'To Kill {tk} (rear +1, Critical Hit ×2) less the Armor Factor hit',
   'panels.gunComposer.toKillNone': 'To Kill —',
@@ -304,6 +319,16 @@ export const panels = {
    * How to fire: `action` is the action wheel's "Fire at this hex", in bold. The unbalanced parenthesis is as shown
    * today.
    */
+  /** Canister (ASLRB C8.4): `loc` a Location, `fp` its FP, `column` the IFT column, `drm` its IFT DRM. */
+  'panels.gunComposer.canisterPick': 'Pick the vertex on the map: the numbered corners two hexsides away',
+  'panels.gunComposer.canisterLoc': '{loc}: {fp} FP → {column} col · DRM {drm}',
+  'panels.gunComposer.canisterNoLos': '{loc}: no LOS — not attacked',
+  'panels.gunComposer.canisterNotes': 'Canister {fp} FP',
+  'panels.gunComposer.canisterUnseen': 'HIP/"?" units are attacked at half FP; only enemy units are affected',
+  'panels.gunComposer.canisterFire': 'Fire Canister at {vertex}',
+  'panels.gunComposer.hintCan': 'Canister has no To Hit roll: its IFT DR also decides Depletion, breakdown and ROF.',
+  'panels.gunComposer.hintCanPick':
+    'Click a numbered corner on the map, or right-click a hex beside one: Fire Canister at its vertex. A vertex outside the Covered Arc turns the Gun first, at a DRM on the IFT.',
   'panels.gunComposer.hintAtt':
     'Click the target hex (any hex: the Area Target Type needs no enemy there), then Fire, or right-click it: {action}).',
   'panels.gunComposer.hintVtt':
@@ -406,6 +431,11 @@ export const panels = {
   'panels.stackInspector.statusTi': 'TI',
   'panels.stackInspector.statusWa': 'Wall Advantage',
   'panels.stackInspector.statusManhandled': 'Manhandled',
+  /** Full ASL Gun movement (ASLRB C10.2, C10.1, C10.5) and a vehicle its crew has left (D5.41). */
+  'panels.stackInspector.statusLimbered': 'Limbered',
+  'panels.stackInspector.statusInTow': 'In tow',
+  'panels.stackInspector.statusPortee': 'En portee',
+  'panels.stackInspector.statusAbandoned': 'Abandoned',
   'panels.stackInspector.statusRphAction': 'Acted this RPh',
   'panels.stackInspector.statusCe': 'CE',
   'panels.stackInspector.statusMotion': 'In Motion',
@@ -465,6 +495,13 @@ export const panels = {
   'panels.stackInspector.mp': '{n} MP',
   /** A vehicle's hull Armor Factors, front and side. */
   'panels.stackInspector.af': 'AF {front}/{side}',
+  /** An unarmored vehicle (ASLRB D1.21) in place of its Armor Factors. */
+  'panels.stackInspector.unarmored': 'unarmored',
+  /** A vehicle's Passenger capacity in Portage Points (ASLRB D6.1). */
+  'panels.stackInspector.ppCapacity': 'carries {n} PP',
+  /** A unit riding its vehicle as a Passenger (ASLRB D6.1). */
+  'panels.stackInspector.aboard': 'Passenger',
+  'panels.stackInspector.aboardTitle': 'Aboard the vehicle below it: it moves with it, and unloads beneath it (ASLRB D6.1, D6.5)',
   /** Vehicular and turret Covered Arcs: `dir` is a hexspine direction ("NE"). */
   'panels.stackInspector.vca': 'VCA {dir}',
   'panels.stackInspector.tca': 'TCA {dir}',
@@ -982,6 +1019,11 @@ export const panels = {
   'panels.closeCombat.captureTitle':
     "A capture attempt (ASLRB A20.22): +1 per target, -1 vs Inexperienced; below the Kill Number captured, on it one unit (a squad: one HS) of the defender's choice",
   'panels.closeCombat.dragFirst': 'Drag attackers and targets in first',
+  /** The ATMM button of an attack on a vehicle (full ASL). */
+  'panels.closeCombat.atmm': 'ATMM',
+  'panels.closeCombat.atmmOn': 'ATMM: on',
+  'panels.closeCombat.atmmTitle':
+    'Anti-Tank Magnetic Mine (ASLRB C13.7): an ATMM Check dr before the attack, +1 HS/crew, +2 SMC, +1 CX, +1 non-armored vehicle; 1-3 gives the attack -3 (not on an Original 12), an Original 6 pins the unit (CCV -1)',
   /** The capture DRM against one target, `unit` its name. */
   'panels.closeCombat.capturePlusOne': '+1 {unit}',
   'panels.closeCombat.captureVsInexperienced': '-1 vs Inexperienced (A19.35) {unit}',

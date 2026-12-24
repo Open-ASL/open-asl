@@ -186,7 +186,7 @@ export const concealmentModule: RuleModule = {
   install(r) {
     r.event<{ units: PieceId[]; hex: string; side: SideId; reason: string }>({ type: 'sk4.concealment.gained', apply() {} });
     r.event<{ units: PieceId[]; hex: string; side: SideId; reason: string }>({ type: 'sk4.concealment.lost', apply() {} });
-    r.event<{ units: PieceId[]; hex: HexId; side: SideId }>({ type: 'sk4.concealment.bounce', apply() {} });
+    r.event<{ units: PieceId[]; hex: HexId; side: SideId; loc?: string }>({ type: 'sk4.concealment.bounce', apply() {} });
     r.event<{ state: ConcealmentState }>({
       type: 'sk4.concealment.state',
       apply(d, p) {
@@ -353,7 +353,8 @@ export const concealmentModule: RuleModule = {
     };
     for (const event of ['sk1.fire.attack', 'sk1.fire.noLos', 'sk1.fire.noDr'])
       r.on<{ attack: { parts: PieceId[]; directors?: PieceId[] } }>({ id: `sk4.concealment.${event}`, event, handler: (ctx, ev) => firedHandler(ctx, ev.payload.attack.parts, ev.payload.attack.directors ?? []) });
-    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos'])
+    // A Canister shot (full ASL, ASLRB C8.4) is fired like any other ordnance shot.
+    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos', 'sk2.ordnance.canister'])
       r.on<{ weapon: PieceId; firer: PieceId; director?: PieceId; dr: [number, number]; range?: number; outcome?: string; noAmmo?: boolean }>({
         id: `sk4.concealment.${event}`,
         event,
@@ -726,6 +727,8 @@ export const concealmentModule: RuleModule = {
       }
       // Full ASL: Residual FP is not halved vs a concealed unit (ASLRB A12.13 EXC).
       if (attack.ordnance || (attack.residual && !skOnly(env))) return [];
+      // Full ASL, night: fire at a Gunflash beyond the firer's NVR is vs a concealed target, halved once (ASLRB E1.81).
+      if (!skOnly(env) && env.query('fire.seenAsGunflash', { attack }, false)) return attack.targets.filter((u) => !inPillbox(u));
       // Full ASL: "Hidden Status is considered the equal of concealment" (ASLRB A12.3), so a hidden unit is attacked as Area
       // Fire as a concealed one is (A12.13, A7.23: each firer's FP halved, with its EXCs above); the Starter Kit halves an
       // attack on a hidden unit by its own reading (SK4 6.4, `sk2.hip`).

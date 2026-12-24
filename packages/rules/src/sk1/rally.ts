@@ -59,6 +59,13 @@ declare module '@asl/engine' {
     'leaderCreation.drm': { ctx: { unit: PieceId; morale: number }; value: number };
     /** Why a repair attempt on the SW is not allowed now (an SSR may forbid it), or null. */
     'sw.repairIllegal': { ctx: { unit: PieceId; sw: PieceId }; value: string | null };
+    /**
+     * A weapon's Repair Number: its counter's by default (null: not repairable). Full ASL C1.24 (optional) gives radios and
+     * Field Phones an R2.
+     */
+    'sw.repairNumber': { ctx: { sw: PieceId }; value: number | null };
+    /** Whether an Original repair dr of 6 eliminates the weapon (SK1 3.1, ASLRB A9.72); C1.24 makes it no change for radios. */
+    'sw.repairSixRemoves': { ctx: { sw: PieceId }; value: boolean };
     /** How many SW the unit may try to repair this RPh: one, its one RPh action (SK1/SK4 3.1); full ASL more (asl/swRepair.ts). */
     'rally.repairs': { ctx: { unit: PieceId }; value: number };
     /** Whether a unit may always self-rally (a box around its broken side morale; SSRs may grant it). */
@@ -80,7 +87,20 @@ declare module '@asl/engine' {
      * holds a leader to one action (A10.7) and makes a Transfer an action (A4.431).
      */
     'rally.actionIllegal': { ctx: { unit: PieceId; action: RphActionKind }; value: string | null };
+    /**
+     * Whether `unit`, off the map's hex Locations (full ASL: a Passenger aboard its vehicle, ASLRB D6.651), takes part in
+     * the RPh's rally where its carrier stands. False in the Starter Kit: no Starter Kit unit is ever aboard anything.
+     */
+    'rally.aboard': { ctx: { unit: PieceId }; value: boolean };
+    /** Unpossessed weapons `unit` may Recover besides those lying in its Location (full ASL: in its vehicle, ASLRB D6.31). */
+    'recover.aboardSw': { ctx: { unit: PieceId }; value: PieceId[] };
   }
+}
+
+/** The side's Personnel in a Location the RPh's rally reaches: those in it, and any a rule seats there (`rally.aboard`). */
+export function rallyPersonnelAt(env: QueryEnv, loc: string, side: string): Piece[] {
+  const aboard = Object.values(env.state.pieces).filter((p) => p.side === side && p.loc.kind === 'aboard' && locOf(env.state, p) === loc && env.query('rally.aboard', { unit: p.id }, false));
+  return [...personnelAt(env, loc, side), ...aboard];
 }
 
 /** The Recovery drm for a unit where it stands (`recover.drm`). */
@@ -162,15 +182,18 @@ export function dmChoiceIllegal(env: QueryEnv, side: string, unit: PieceId): str
 /** Whether `unit`'s DM counter stays on at the end of this RPh: beside a Known enemy, or kept by its owner's choice (the default). */
 export function dmStaysOn(env: QueryEnv, unit: PieceId): boolean {
   const p = env.state.pieces[unit];
-  if (!p || !hasDm(p) || p.loc.kind !== 'hex') return false;
+  const aboard = p?.loc.kind === 'aboard' && env.query('rally.aboard', { unit }, false);
+  if (!p || !hasDm(p) || (p.loc.kind !== 'hex' && !aboard)) return false;
   if (adjacentToKnownEnemy(env, p.side, locOf(env.state, p)!)) return true;
+  // A Passenger has no DM choice of its own (it is in no hex Location): its DM comes off unless beside a Known enemy.
+  if (aboard) return false;
   return !dmChoiceIllegal(env, p.side, unit) && p.tags[T.dmRemove] !== true;
 }
 
 /** Why `unit` of `side` may not attempt Self-Rally now, or null. */
 export function selfRallyIllegal(env: QueryEnv, side: string, unit: PieceId): string | null {
   const p = env.state.pieces[unit];
-  if (!p || p.side !== side || p.loc.kind !== 'hex') return 'Not your unit on the map';
+  if (!p || p.side !== side || (p.loc.kind !== 'hex' && !env.query('rally.aboard', { unit }, false))) return 'Not your unit on the map';
   if (!isBroken(p)) return 'Unit is not broken';
   if (p.tags[T.rallyTried]) return 'Unit already attempted to rally this Player Turn';
   const never = env.query('rally.selfIllegal', { unit }, null);
@@ -180,7 +203,7 @@ export function selfRallyIllegal(env: QueryEnv, side: string, unit: PieceId): st
   const loc = locOf(env.state, p);
   if (
     loc &&
-    personnelAt(env, loc, side).some((l) => l.id !== unit && smc(env, l) && !isBroken(l) && isGoodOrder(env, l) && !env.query('rally.byLeaderIllegal', { leader: l.id, unit }, null))
+    rallyPersonnelAt(env, loc, side).some((l) => l.id !== unit && smc(env, l) && !isBroken(l) && isGoodOrder(env, l) && !env.query('rally.byLeaderIllegal', { leader: l.id, unit }, null))
   ) {
     return 'A Good Order leader is in the Location: he rallies the unit instead';
   }
@@ -220,7 +243,7 @@ export function rallyIllegal(env: QueryEnv, side: string, leader: PieceId, unit:
 export const rallyableBy = (env: QueryEnv, side: string, leader: PieceId): PieceId[] => {
   const loc = locOf(env.state, pieceOf(env, leader));
   if (!loc) return [];
-  return personnelAt(env, loc, side)
+  return rallyPersonnelAt(env, loc, side)
     .sort(byId)
     .filter((u) => !rallyIllegal(env, side, leader, u.id))
     .map((u) => u.id);
@@ -243,7 +266,7 @@ function rallyRecoverIllegal(env: QueryEnv, a: { unit: PieceId; sw: PieceId }): 
   const halted = actionIllegal(env, [a.unit]);
   if (halted) return halted;
   const loc = locOf(env.state, u);
-  if (!loc || !unpossessedSwAt(env, loc).some((s) => s.id === a.sw) || env.query('recover.unseen', { unit: a.unit, sw: a.sw }, false)) return 'No such unpossessed weapon in the hex';
+  if (!loc || !recoverPool(env, u, loc).includes(a.sw) || env.query('recover.unseen', { unit: a.unit, sw: a.sw }, false)) return 'No such unpossessed weapon in the hex';
   if (gun(env, pieceOf(env, a.sw)) && !mmc(env, u) && !env.query('gun.smcMans', { gun: a.sw, unit: u.id }, false)) return 'Only a MMC may possess a Gun';
   // ASLRB A4.44 (SK4 4.0 is silent): no Recovery in the same Location as an enemy unit, i.e. in a Melee hex.
   if (personnelAt(env, loc, otherSide(env.state, u.side)).length) return 'No Recovery in a hex with an enemy unit';
@@ -252,15 +275,18 @@ function rallyRecoverIllegal(env: QueryEnv, a: { unit: PieceId; sw: PieceId }): 
   return null;
 }
 
+/** The unpossessed weapons a unit could reach to Recover: those in its Location, and any a rule adds (`recover.aboardSw`). */
+const recoverPool = (env: QueryEnv, u: Piece, loc: string): PieceId[] => [...unpossessedSwAt(env, loc).map((w) => w.id), ...env.query('recover.aboardSw', { unit: u.id }, [] as PieceId[])];
+
 /** Every RPh Recovery attempt the rally side may make now (ASLRB A4.44): each of its units with an unpossessed weapon in its Location. */
 function rallyRecoveries(env: QueryEnv): (Action & { type: 'rally.recover'; unit: PieceId; sw: PieceId })[] {
   if (env.state.phase !== 'RPh') return [];
   const side = rallySide(env);
   const out: (Action & { type: 'rally.recover'; unit: PieceId; sw: PieceId })[] = [];
-  for (const u of Object.values(env.state.pieces).filter((p) => p.side === side && p.loc.kind === 'hex').sort(byId)) {
+  for (const u of Object.values(env.state.pieces).filter((p) => p.side === side && (p.loc.kind === 'hex' || env.query('rally.aboard', { unit: p.id }, false))).sort(byId)) {
     const loc = locOf(env.state, u);
     if (!loc) continue;
-    for (const w of [...unpossessedSwAt(env, loc)].sort(byId)) if (!rallyRecoverIllegal(env, { unit: u.id, sw: w.id })) out.push({ type: 'rally.recover', unit: u.id, sw: w.id } as Action & { type: 'rally.recover'; unit: PieceId; sw: PieceId });
+    for (const w of recoverPool(env, u, loc).sort()) if (!rallyRecoverIllegal(env, { unit: u.id, sw: w })) out.push({ type: 'rally.recover', unit: u.id, sw: w } as Action & { type: 'rally.recover'; unit: PieceId; sw: PieceId });
   }
   return out;
 }
@@ -366,7 +392,7 @@ export const rallyModule: RuleModule = {
       handler(ctx, ev) {
         if (ev.payload.phase !== 'RPh') return;
         // DM removed unless adjacent to a Known Enemy Unit, or kept by its owner where he may keep it (SK1 3.1 g).
-        for (const p of Object.values(ctx.state.pieces).filter((x) => hasDm(x) && x.loc.kind === 'hex').sort(byId)) {
+        for (const p of Object.values(ctx.state.pieces).filter((x) => hasDm(x) && (x.loc.kind === 'hex' || ctx.query('rally.aboard', { unit: x.id }, false))).sort(byId)) {
           if (!dmStaysOn(ctx, p.id)) setTags(ctx, p.id, { [T.dm]: null });
         }
         for (const p of Object.values(ctx.state.pieces).filter((x) => x.tags[T.dmRemove]).sort(byId)) setTags(ctx, p.id, { [T.dmRemove]: null });
@@ -440,7 +466,7 @@ export const rallyModule: RuleModule = {
         for (const l of Object.values(env.state.pieces).filter((p) => p.side === side && smc(env, p)).sort(byId)) {
           const loc = locOf(env.state, l);
           if (!loc) continue;
-          for (const u of personnelAt(env, loc, side).sort(byId)) {
+          for (const u of rallyPersonnelAt(env, loc, side).sort(byId)) {
             if (!rallyIllegal(env, side, l.id, u.id)) out.push({ type: 'rally.rally', leader: l.id, unit: u.id });
           }
         }
@@ -524,17 +550,18 @@ export const rallyModule: RuleModule = {
         // Use penalties: the weapon is then treated as its own (Perry Sez A25.75: such a weapon may also be repaired).
         if (isCaptured(env, s) && !capturedUseExempt(env, s.id, u.id)) return 'Only weapons of the unit\'s own nationality can be repaired';
         // A dismantled weapon is repaired "using its normal, assembled R#" (full ASL, ASLRB A9.8): its own counter's.
-        if ((sw(env, s) ?? gun(env, s))?.repair === undefined) return 'Weapon cannot be repaired';
+        if (env.query('sw.repairNumber', { sw: a.sw }, (sw(env, s) ?? gun(env, s))?.repair ?? null) === null) return 'Weapon cannot be repaired';
         return env.query('sw.repairIllegal', { unit: a.unit, sw: a.sw }, null);
       },
       resolve(ctx, a) {
         const d = (sw(ctx, pieceOf(ctx, a.sw)) ?? gun(ctx, pieceOf(ctx, a.sw)))!;
+        const repair = ctx.query('sw.repairNumber', { sw: a.sw }, d.repair ?? null)!;
         const dr = ctx.roll(`Repair ${a.sw}`, 1).total;
         const done = pieceOf(ctx, a.unit).tags[T.rphAction];
         setTags(ctx, a.unit, { [T.rphAction]: (typeof done === 'number' ? done : 0) + 1 });
         setTags(ctx, a.sw, { [T.repairTried]: true });
-        if (dr === 6) ctx.emit('piece.eliminated', { id: a.sw, reason: 'repair dr of 6' });
-        else if (dr <= d.repair!) setTags(ctx, a.sw, { [T.malf]: null });
+        if (dr === 6 && ctx.query('sw.repairSixRemoves', { sw: a.sw }, true)) ctx.emit('piece.eliminated', { id: a.sw, reason: 'repair dr of 6' });
+        else if (dr <= repair) setTags(ctx, a.sw, { [T.malf]: null });
         reAsk(ctx, a.side);
       },
     });

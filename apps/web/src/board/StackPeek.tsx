@@ -6,7 +6,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import type { HexId, Piece, PieceId, QueryEnv } from '@asl/engine';
 import { isLax, isCz, czAt, locKey, realConcealedAt, bunkerTrenches, controlState, hexName, laborLoc, pillboxLoc, entrenchmentAt, entrenchmentName, haltedUnits, isEntrenched, lastMineAttacks, roadblockObstacles, stunLabel } from '@asl/rules';
 import { smc, statics, AMMO_NAME, smokeDispenserLabel, acquisitionsAt, ammoOut, defOf, fireAt, fireMarker, fireNumbers, fortCounters, fortKindName, gunIdent, isWeaponDef, locationsOf, moveState, parseLabor, rubbleAt, shownFireMarker, smokeDrm, smokeGrenades, stackOrder, swHeldBy, terrainOf, windOf, type Statics, type VehicleDef } from '@asl/rules';
-import { counterImage, cxMarker, markerImage } from '../game/assets';
+import { counterFace, counterImage, cxMarker, markerImage } from '../game/assets';
 import { ownCzNote, qmarkArt, standInNote } from '../game/cz58Entries';
 import { fortMarker } from '../panels/FortTray';
 import { identCss } from './ident';
@@ -93,7 +93,8 @@ export function statusOf(env: QueryEnv, p: Piece): Status[] {
   const tags = p.tags;
   // A wreck is an eliminated vehicle (SK4 7.4): what it had as a vehicle (Motion, a malfunctioned MA or MG...) went
   // with it.
-  if (tags['vca'] !== undefined && tags['wreck']) return [{ label: t('board.stackPeek.wreck') }];
+  // Full ASL: a burning one under its Blaze counter (ASLRB B25.14).
+  if (tags['vca'] !== undefined && tags['wreck']) return tags['burning'] ? [{ label: t('board.stackPeek.burningWreck'), marker: 'Blaze' }] : [{ label: t('board.stackPeek.wreck') }];
   const out: Status[] = [];
   if (tags['broken']) out.push({ label: t('board.stackPeek.broken') });
   // Removed at its owner's choice at the end of the Rally Phase (SK1 3.1 g).
@@ -169,6 +170,8 @@ export function statusOf(env: QueryEnv, p: Piece): Status[] {
   if (tags['emplaced']) out.push({ label: t('board.stackPeek.emplaced') });
   // Limited ammo the Gun has run out of (SK4 6.2 depletion).
   if (ammoOut(p).length) out.push({ label: t('board.stackPeek.outOf', { ammo: ammoOut(p).map((k) => AMMO_NAME[k]).join(', ') }) });
+  // A Gun under a Low Ammo counter (ASLRB D3.71), one its pushers placed included (C10.3); a vehicle's is with its states below.
+  if (tags['lowAmmo'] && tags['vca'] === undefined) out.push({ label: t('board.stackPeek.lowAmmo'), marker: 'LowAmmo' });
   if (tags['hip']) out.push({ label: t('board.stackPeek.hip') });
   if (tags['concealed']) out.push({ label: t('board.stackPeek.concealed') });
   if (tags['banzai'] !== undefined) out.push({ label: tags['banzai'] === 'charging' ? t('board.stackPeek.banzaiCharge') : t('board.stackPeek.banzaiCharged'), marker: 'Banzai' });
@@ -180,7 +183,13 @@ export function statusOf(env: QueryEnv, p: Piece): Status[] {
   out.push(...nationalityCardLines(env, p), ...alliedCardLines(env, p), ...elrCardLines(env, p));
   if (tags['caLocked']) out.push({ label: t('board.stackPeek.caLocked') });
   if (tags['hazardous']) out.push({ label: t('board.stackPeek.hazardous') });
+  // Full ASL: a crew out of its vehicle this phase (ASLRB D5.5, D5.6).
+  if (tags['bailedOut']) out.push({ label: t('board.stackPeek.bailedOut') });
   if (tags['manhandled']) out.push({ label: t('board.stackPeek.manhandled') });
+  // Full ASL Gun movement (ASLRB C10.2, C10.1, C10.5).
+  if (tags['limbered']) out.push({ label: t('board.stackPeek.limbered') });
+  if (tags['inTow']) out.push({ label: t('board.stackPeek.inTow') });
+  if (tags['portee'] !== undefined) out.push({ label: t('board.stackPeek.enPortee'), marker: 'Portee' });
   // A unit still in its prepared position (SSR).
   if (p.loc.kind === 'hex' && tags['prepared'] === p.loc.hex) out.push({ label: t('board.stackPeek.preparedPosition') });
   // SK3 vehicles.
@@ -190,6 +199,7 @@ export function statusOf(env: QueryEnv, p: Piece): Status[] {
     if (tags['bog'] === 'bogged') out.push({ label: t('board.stackPeek.bogged'), marker: 'Bog' });
     if (tags['bog'] === 'mired') out.push({ label: t('board.stackPeek.mired'), marker: 'Mired' });
     if (tags['immob']) out.push({ label: t('board.stackPeek.immobilized'), marker: 'Immob' });
+    if (tags['abandoned']) out.push({ label: t('board.stackPeek.abandoned') });
     if (tags['dugIn']) out.push({ label: t('board.stackPeek.dugIn') });
     if (tags['shock'] === 'shock') out.push({ label: t('board.stackPeek.shocked'), marker: 'Shock' });
     if (tags['shock'] === 'uk') out.push({ label: t('board.stackPeek.unconfirmedKill'), marker: 'UK' });
@@ -256,7 +266,9 @@ function vehicleSheet(env: QueryEnv, p: Piece, d: VehicleDef): [string, string][
     t('board.stackPeek.rowMove'),
     [
       d.redMp ? t('board.stackPeek.mpRed', { mp: d.mp }) : t('board.stackPeek.mp', { mp: d.mp }),
-      d.tracked ? t('board.stackPeek.fullyTracked') : t('board.stackPeek.armoredCar'),
+      d.movementType === 'truck' ? t('board.stackPeek.truck') : d.movementType === 'halftrack' ? t('board.stackPeek.halftrack') : d.tracked ? t('board.stackPeek.fullyTracked') : t('board.stackPeek.armoredCar'),
+      ...(d.pp ? [t('board.stackPeek.pp', { pp: d.pp })] : []),
+      ...(d.tow ? [t('board.stackPeek.tow', { tow: d.tow })] : []),
       ...(d.groundPressure !== 'normal' ? [t('board.stackPeek.groundPressure', { gp: d.groundPressure })] : []),
       ...(moving ? [moving] : []),
     ].join(' · '),
@@ -265,7 +277,7 @@ function vehicleSheet(env: QueryEnv, p: Piece, d: VehicleDef): [string, string][
   const tdiff = d.turret !== 'NT' && (turret.front !== hull.front || turret.side !== hull.side);
   rows.push([
     t('board.stackPeek.rowArmor'),
-    [
+    d.unarmored ? t('board.stackPeek.unarmored') : [
       t('board.stackPeek.armorHull', { front: hull.front, side: hull.side }),
       ...(tdiff ? [t('board.stackPeek.armorTurret', { front: turret.front, side: turret.side })] : []),
       ...(d.openTopped ? [t('board.stackPeek.openTopped')] : []),
@@ -303,7 +315,7 @@ function vehicleSheet(env: QueryEnv, p: Piece, d: VehicleDef): [string, string][
   ].filter(Boolean);
   rows.push([t('board.stackPeek.rowMgs'), mgs.length ? mgs.join(' · ') : t('board.stackPeek.none')]);
   rows.push([t('board.stackPeek.rowTarget'), t(SIZE_NAME[d.targetSize])]);
-  rows.push([t('board.stackPeek.rowCrew'), [t('board.stackPeek.crewMorale', { morale: d.crewMorale }), t('board.stackPeek.ceDrm', { drm: d.ceDrm }), ...(d.smoke?.length ? [t('board.stackPeek.smokeDispensers', { dispensers: d.smoke.map(smokeDispenserLabel).join(', ') })] : [])].join(' · ')]);
+  rows.push([t('board.stackPeek.rowCrew'), [t('board.stackPeek.crewMorale', { morale: d.crewMorale }), ...(d.unarmored ? [] : [t('board.stackPeek.ceDrm', { drm: d.ceDrm })]), ...(d.smoke?.length ? [t('board.stackPeek.smokeDispensers', { dispensers: d.smoke.map(smokeDispenserLabel).join(', ') })] : [])].join(' · ')]);
   return rows;
 }
 
@@ -451,6 +463,8 @@ export function stackIn(env: QueryEnv, hex: HexId): { piece: Piece; held: Piece[
     })
     // Full ASL: a Guard's prisoners directly above it (ASLRB A20.5).
     .flatMap((p) => [...Object.values(s.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === p.id).sort((a, b) => (a.id < b.id ? -1 : 1)), p])
+    // Full ASL: a vehicle's Passengers, and the weapons lying in it, directly above it (ASLRB D6.3, D6.31).
+    .flatMap((p) => [...Object.values(s.pieces).filter((x) => x.loc.kind === 'aboard' && x.loc.by === p.id).sort((a, b) => (a.id < b.id ? 1 : -1)), p])
     .map((piece) => ({ piece, held: swHeldBy(s, piece.id).filter((w) => !isFixedMg(defOf(env, w))).sort((a, b) => Number(defOf(env, b).kind === 'gun') - Number(defOf(env, a).kind === 'gun')) }))
     .concat(here.filter((p) => isWeaponDef(defOf(env, p))).map((piece) => ({ piece, held: [] })));
 }
@@ -588,7 +602,7 @@ export function StackPeek({ env, hex, at, bounds, placements, rotation, interact
     const flipped = p.tags['broken'] === true || (p.tags['malf'] === true && d.kind !== 'vehicle') || p.tags['wreck'] === true || prisoner || woundedHeroFace(p) || p.tags['dcSet'] === true;
     // An enemy's concealed stack (SK4 8.3.2) is one "?" counter, nothing beneath it to list.
     const nat = d.kind === 'unknown' ? ((env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? d.nationality) : d.nationality;
-    const img = d.kind === 'unknown' ? markerImage(`${qmarkArt(p, (env.statics as Statics).scenario.ruleset === 'full-asl')}-${nat}`) : prisoner && d.kind === 'leader' ? markerImage('PrisL') : counterImage(p.defId, flipped);
+    const img = d.kind === 'unknown' ? markerImage(`${qmarkArt(p, (env.statics as Statics).scenario.ruleset === 'full-asl')}-${nat}`) : prisoner && d.kind === 'leader' ? markerImage('PrisL') : counterFace(p.defId, flipped, p.tags['limbered'] === true);
     const under = p.tags['counters'];
     const fullAsl = (env.statics as Statics).scenario.ruleset === 'full-asl';
     const st =
@@ -597,7 +611,8 @@ export function StackPeek({ env, hex, at, bounds, placements, rotation, interact
         : d.kind === 'unknown'
           ? [{ label: fullAsl ? `${typeof under === 'number' ? t('board.stackPeek.concealedHigh', { count: under }) : t('board.stackPeek.concealedQ')}${standInNote(p)}` : typeof under === 'number' ? t('board.stackPeek.concealedOver', { count: under }) : t('board.stackPeek.concealedOne') }]
           : statusOf(env, p);
-    const crew = d.kind === 'vehicle' ? crewOf(p) : null;
+    // An unarmored vehicle has no CE/BU status (ASLRB D5.3): no pill.
+    const crew = d.kind === 'vehicle' && !d.unarmored ? crewOf(p) : null;
     if (d.kind === 'vehicle' && p.tags['vca'] !== undefined && !p.tags['wreck']) {
       const vca = spineName(env, Number(p.tags['vca']));
       const turned = d.turret !== 'NT' && p.tags['ca'] !== undefined && p.tags['ca'] !== p.tags['vca'];

@@ -127,7 +127,7 @@ describe('A5.132: a Vehicle Target Type miss may hit another vehicle', () => {
 
   it('the firer names which of several enemy vehicles in a hex it shoots at; the Starter Kit takes the one there', () => {
     const { engine, state } = game([...gun, ...three], { startPhase: 'PFPh' });
-    const named = simpleShots(engine.env(state), 'ge', ['yM4'], 'prep').filter((s) => s.targetType === 'VTT' && !s.ammo && !s.intensive);
+    const named = simpleShots(engine.env(state), 'ge', ['yM4'], 'prep').filter((s) => s.targetType === 'VTT' && !s.ammo && !s.intensive && !s.deliberateImmobilization);
     expect(named.map((s) => s.targetUnit).sort()).toEqual(['a', 'b', 'c']);
     // A shot that names none is refused: the firer picks the vehicle, never the first of them by id.
     const unnamed = { ...named[0]!, targetUnit: undefined };

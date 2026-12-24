@@ -1,4 +1,5 @@
 import type { GameEvent } from '@asl/engine';
+import { OBA_BEAT_MS, isObaRoll, obaBeatKinds } from './obaTiming';
 
 /*
  * How long the screen takes to show what comes before a window (ASLRB A12.1 footnote 18, A14.2-A14.4).
@@ -104,6 +105,8 @@ export function endsSniperSequence(e: Pick<GameEvent, 'type' | 'payload'>): bool
  * - each Sniper beat is of its kind's length (`SNIPER_BEAT_MS`), its event shown as its last beat starts (as it ends when
  *   that is the sequence's end); the attack's result beat takes in the attack's effects; what follows a Sniper beat is
  *   shown once it has ended;
+ * - each Offboard Artillery beat (ASLRB C1: the Radio Contact DR, a Battery Access draw) is of its kind's length
+ *   (`OBA_BEAT_MS`), its rolls on the battery card rather than toasts; what follows it is shown once it has ended;
  * - the outcomes of simultaneous Close Combat rolls are a beat of `CC_OUTCOME_MS`;
  * - an attack called for with no roll's toast up opens a toast of its own;
  * - anything else is shown with the beat it falls in, and takes no time of its own.
@@ -178,10 +181,22 @@ export function presentationMs(events: Pick<GameEvent, 'type' | 'payload'>[], le
       });
       if (kinds.length && !cur) placed = true;
     }
+    // Offboard Artillery (ASLRB C1): each beat of its kind's length; the event is shown as its last beat starts.
+    const obaKinds = obaBeatKinds(e);
+    if (obaKinds.length) {
+      toast = false;
+      obaKinds.forEach((k, i) => {
+        close();
+        const start = time;
+        push('fixed', start, OBA_BEAT_MS[k][level], false);
+        if (i === obaKinds.length - 1) lastAt = start;
+      });
+      placed = true;
+    }
     if (e.type === 'dice.rolled') {
       const label = String(p['label'] ?? '');
       // A secret roll is shown only to its side; a Sniper's own rolls are on its card.
-      if (p['secret'] === undefined && !isSniperRoll(label)) {
+      if (p['secret'] === undefined && !isSniperRoll(label) && !isObaRoll(label)) {
         const cc = isCcRoll(label);
         open('roll', rollBeatMs(level, cc));
         toast = true;

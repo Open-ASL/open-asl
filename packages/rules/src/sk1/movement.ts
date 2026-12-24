@@ -1,9 +1,9 @@
-import type { Action, Ctx, HexId, Piece, PieceId, QueryEnv, RuleModule, Scalar, SideId } from '@asl/engine';
+import type { Action, Ctx, Decision, DiceRoll, HexId, Piece, PieceId, QueryEnv, RuleModule, Scalar, SideId } from '@asl/engine';
 import { hasLeftMap, byId, defOf, hexOf, isFixedWeapon, isVehicleDef, otherSide, personnelAt, statics, swHeldBy, unpossessedSwAt } from '../common/pieces';
 import { AP, type PaatcFn } from './advance';
 import { isVisibleTo, knownEnemyAt, knownEnemyUnits, visibleEnemyAt } from './known';
 import { PHASE_DECISION, askPhaseOwner } from '../common/turn';
-import { FP, areaFireColumn, attackFp, buildAttack, directorsOf, firerLos, discloseDrm, iftColumn, simpleDeclarations, withoutSecrets, type FireAttackCtx, type FireDeclaration, type FireMode, type ResolveFireFn, type ApplyResultFn, weaponRange } from './fire';
+import { FP, areaFireColumn, attackFp, buildAttack, directorsOf, firerLos, discloseDrm, iftColumn, simpleDeclarations, withoutSecrets, type FireAttackCtx, type FireDeclaration, type FireMode, type FireOutcome, type ResolveFireFn, type ApplyResultFn, weaponRange } from './fire';
 import { P as MP, type FlushFn, type UnitFn } from './morale';
 import {
   T,
@@ -63,9 +63,9 @@ declare module '@asl/engine' {
      * The MF/MP a step of the moving stack into Location `to` costs (`declared`: extra MP a vehicle announces, SK4
      * 3.3.2). `to` is a hex id at ground level; full ASL steps may name an upper building level ('uK4:1').
      */
-    'move.stepCost': { ctx: { ms: MoveState; to: LocId; declared?: number; woods?: boolean; bypass?: HexId[]; beneath?: boolean; noTb?: boolean; mines?: MineEntry }; value: number };
+    'move.stepCost': { ctx: { ms: MoveState; to: LocId; declared?: number; woods?: boolean; bypass?: HexId[]; beneath?: boolean; noTb?: boolean; mines?: MineEntry; /** Full ASL: a shellhole hex entered at the Open Ground rate (ASLRB B2.4). */ openGround?: boolean }; value: number };
     /** Full ASL: further `move.step` forms into `to` (a step that goes straight beneath an entrenchment, ASLRB B27.4); none in the Starter Kit. */
-    'move.stepVariants': { ctx: { ms: MoveState; to: LocId }; value: { type: 'move.step'; to: LocId; beneath?: true; noTb?: true; mines?: MineEntry; hexsides?: [number, number]; ovr?: OvrNtc }[] };
+    'move.stepVariants': { ctx: { ms: MoveState; to: LocId }; value: { type: 'move.step'; to: LocId; beneath?: true; noTb?: true; mines?: MineEntry; hexsides?: [number, number]; ovr?: OvrNtc; openGround?: true }[] };
     /** Fields a rules module adds to a stack's state as it starts moving (full ASL: its entrenchment position); `{}` in the Starter Kit. */
     'move.startState': { ctx: { units: PieceId[] }; value: Partial<MoveState> };
     /** Full ASL: why a unit may not Recover a weapon (ASLRB B27.13: not across a foxhole's rim); null in the Starter Kit. */
@@ -96,7 +96,7 @@ declare module '@asl/engine' {
      */
     'move.smokeListed': { ctx: Record<string, never>; value: boolean };
     /** Why a moving stack may not step into Location `to` beyond the base rules, or null (PTO: a Gun manhandled into bamboo). */
-    'move.stepIllegal': { ctx: { ms: MoveState; to: LocId; beneath?: boolean; mines?: MineEntry; hexsides?: [number, number] }; value: string | null };
+    'move.stepIllegal': { ctx: { ms: MoveState; to: LocId; beneath?: boolean; mines?: MineEntry; hexsides?: [number, number]; /** Full ASL: into a shellhole hex at the Open Ground rate (ASLRB B2.4). */ openGround?: boolean }; value: string | null };
     /**
      * Infantry stacking limit in a hex for a side: squad equivalents and SMC (SK4 2.0: three and four; PTO Dense jungle and
      * bamboo two squad equivalents, SK4 8.2.1).
@@ -265,6 +265,11 @@ export interface MoveState {
   trenchMove?: true;
   /** Full ASL: the stack's latest expenditure entered its hex through a Trail Break at the reduced cost (ASLRB B13.4212: -1 to Defensive First Fire). */
   tb?: true;
+  /**
+   * Full ASL: the stack entered its shellhole hex for the Open Ground cost (ASLRB B2.4, B1.13): treated as Open Ground for
+   * Defensive First Fire there (FFMO, no shellhole TEM) for the rest of the MPh. Gone with the next hex entered.
+   */
+  shellholeOg?: true;
   /** Full ASL: the step being made declines a Trail Break's reduced cost (ASLRB B13.4212); never kept in the state. */
   noTb?: true;
   /**
@@ -356,6 +361,8 @@ export interface MoveState {
    * benefits have ceased (stuck in the road, A4.63). Never set in the Starter Kit.
    */
   dash?: { from: HexId; road: HexId; to: HexId; bypass?: HexId[]; void?: true };
+  /** Full ASL: the stack is boarding this vehicle (ASLRB D6.4): its survivors get in as the move ends. Never set in the Starter Kit. */
+  board?: PieceId;
   /** Full ASL: the step being made is an Infantry OVR whose NTC this choice takes (ASLRB A4.15); never kept in the state. */
   ovrNtc?: OvrNtc;
   /**
@@ -507,7 +514,7 @@ export type MoveAction =
    * `bypass` (full ASL): in Bypass of the obstacle hex `to` along the hexsides it shares with these hexes, in order
    * (ASLRB A2.2 "R3-R4": `to` first); `to` the hex already bypassed goes further round it.
    */
-  | (Action & { type: 'move.step'; to: LocId; declared?: number; woods?: boolean; bypass?: HexId[]; beneath?: true; noTb?: true; /** Full ASL: into a minefield along its TB, or to clear it (ASLRB B28.61, B24.74). */ mines?: MineEntry; hexsides?: [number, number]; /** Full ASL Infantry OVR: who takes the NTC (ASLRB A4.15). */ ovr?: OvrNtc; /** The units of the moving stack that make the step; the rest wait to move separately (SK1 3.3). */ units?: PieceId[] })
+  | (Action & { type: 'move.step'; to: LocId; declared?: number; woods?: boolean; bypass?: HexId[]; beneath?: true; noTb?: true; /** Full ASL: into a minefield along its TB, or to clear it (ASLRB B28.61, B24.74). */ mines?: MineEntry; hexsides?: [number, number]; /** Full ASL Infantry OVR: who takes the NTC (ASLRB A4.15). */ ovr?: OvrNtc; /** Full ASL: into a shellhole hex at the Open Ground rate (ASLRB B2.4). */ openGround?: true; /** The units of the moving stack that make the step; the rest wait to move separately (SK1 3.3). */ units?: PieceId[] })
   | (Action & { type: 'move.stopUnits'; units: PieceId[] })
   | (Action & { type: 'move.split'; units: PieceId[] })
   | (Action & { type: 'move.end' })
@@ -747,7 +754,7 @@ export const movementModule: RuleModule = {
     });
     r.procedure<MoveHoldFn>(MOVE_BEFORE_RESUME, () => () => false);
     r.procedure<MoveHoldFn>(MOVE_AFTER_DEFENSIVE_FIRE, () => () => false);
-    r.contribute({ id: 'sk1.move.stepCost.base', query: 'move.stepCost', layer: 0, apply: (_v, { ms, to, woods, noTb }, env) => stepCost(env, ms, to, woods, !!noTb) });
+    r.contribute({ id: 'sk1.move.stepCost.base', query: 'move.stepCost', layer: 0, apply: (_v, { ms, to, woods, noTb, openGround }, env) => stepCost(env, ms, to, woods, !!noTb, !!openGround) });
 
     // ---------------------------------------------------------------- Smoke Exponent
     r.contribute({
@@ -944,16 +951,23 @@ export const movementModule: RuleModule = {
           return null;
         };
         const byHex = new Map<string, { p: Piece; manhandle: PieceId | null }[]>();
+        // Units that may start neither alone nor pushing alone, but hold a Gun others in their stack may help push (full ASL:
+        // a SMC possessing a Gun pushes it as one of five SMC, ASLRB C10.111): offered only as the whole stack pushing it.
+        const stackOnly = new Map<string, { p: Piece; gun: PieceId }[]>();
         for (const p of Object.values(env.state.pieces).sort(byId)) {
           if (p.side !== env.state.attacker || !(mmc(env, p) || smc(env, p))) continue;
-          let manhandle: PieceId | null = null;
-          if (env.query('move.cannotStart', { units: [p.id], doubleTime: false, assault: false }, null)) {
-            manhandle = manhandleFor(p);
-            if (!manhandle) continue;
-          }
           // Full ASL: units beneath an entrenchment and units on top of it are separate stacks (ASLRB B27.4, A4.12); the
           // Starter Kit has no positions, so its stacks are as before.
           const k = p.loc.kind === 'hex' ? `${locKey(p.loc)}${p.loc.pos?.ent ? '|beneath' : ''}` : `off:${(p.loc.kind === 'offboard' && p.loc.hex) || p.id}`;
+          let manhandle: PieceId | null = null;
+          if (env.query('move.cannotStart', { units: [p.id], doubleTime: false, assault: false }, null)) {
+            manhandle = manhandleFor(p);
+            if (!manhandle) {
+              const held = swHeldBy(env.state, p.id).find((w) => defOf(env, w).kind === 'gun');
+              if (held) stackOnly.set(k, [...(stackOnly.get(k) ?? []), { p, gun: held.id }]);
+              continue;
+            }
+          }
           byHex.set(k, [...(byHex.get(k) ?? []), { p, manhandle }]);
         }
         // Full ASL: each start also with Double Time or Assault Movement where the rules allow it (ASLRB A4.5, A4.61).
@@ -976,6 +990,13 @@ export const movementModule: RuleModule = {
               if (!env.query('move.cannotStart', { units, doubleTime: false, assault: false }, null)) push({ type: 'move.start', units });
             }
             else if (guns.length === 1 && !env.query('move.cannotStart', { units, doubleTime: false, assault: false, manhandle: guns[0]! }, null)) push({ type: 'move.start', units, manhandle: guns[0]! });
+          }
+        }
+        for (const [k, holders] of stackOnly) {
+          const others = (byHex.get(k) ?? []).filter((x) => !x.manhandle).map((x) => x.p);
+          for (const { p, gun } of holders) {
+            const units = [...others, p].sort(byId).map((x) => x.id);
+            if (!env.query('move.cannotStart', { units, doubleTime: false, assault: false, manhandle: gun }, null)) push({ type: 'move.start', units, manhandle: gun });
           }
         }
         return env.query('move.startList', {}, out as MoveStartOption[]);
@@ -1061,7 +1082,7 @@ export const movementModule: RuleModule = {
             ...(stepRefusal(env, ms, to) ? [] : [{ type: 'move.step', to }]),
             ...(woodsRoadChoice(env, ms, to) && !stepRefusal(env, ms, to, undefined, true) ? [{ type: 'move.step', to, woods: true }] : []),
             // Full ASL: the step straight beneath the entrenchment of the hex (ASLRB B27.4), where a module offers it.
-            ...env.query('move.stepVariants', { ms, to }, []).filter((v) => !stepRefusal(env, ms, v.to, undefined, false, undefined, v.beneath, v.noTb, v.mines, v.hexsides)),
+            ...env.query('move.stepVariants', { ms, to }, []).filter((v) => !stepRefusal(env, ms, v.to, undefined, false, undefined, v.beneath, v.noTb, v.mines, v.hexsides, v.openGround)),
           ]),
           ...(ms.hex && !ms.vehicle ? env.query('move.bypassSteps', { ms }, []) : []),
         ];
@@ -1077,14 +1098,14 @@ export const movementModule: RuleModule = {
           ms = stackAfterStop(env, ms, stopping);
           if (!ms.units.length) return 'None of them has MF left to go on';
         }
-        return stepRefusal(env, ms, a.to, a.declared, !!a.woods, a.bypass, a.beneath, a.noTb, a.mines, a.hexsides);
+        return stepRefusal(env, ms, a.to, a.declared, !!a.woods, a.bypass, a.beneath, a.noTb, a.mines, a.hexsides, a.openGround);
       },
       resolve(ctx, a) {
         // A split stack finishes moving separately, before any other stack starts (SK1 3.3, ASLRB A4.2).
         const stopping = a.units ? moveState(ctx)!.units.filter((u) => !a.units!.includes(u)) : [];
         if (stopping.length) splitUnits(ctx, moveState(ctx)!, stopping);
         const ms = moveState(ctx)!;
-        const cost = ctx.query('move.stepCost', { ms, to: a.to, ...(a.declared !== undefined ? { declared: a.declared } : {}), ...(a.woods ? { woods: true } : {}), ...(a.bypass ? { bypass: a.bypass } : {}), ...(a.beneath ? { beneath: true } : {}), ...(a.noTb ? { noTb: true } : {}), ...(a.mines ? { mines: a.mines } : {}) }, 1);
+        const cost = ctx.query('move.stepCost', { ms, to: a.to, ...(a.declared !== undefined ? { declared: a.declared } : {}), ...(a.woods ? { woods: true } : {}), ...(a.bypass ? { bypass: a.bypass } : {}), ...(a.beneath ? { beneath: true } : {}), ...(a.noTb ? { noTb: true } : {}), ...(a.mines ? { mines: a.mines } : {}), ...(a.openGround ? { openGround: true } : {}) }, 1);
         // Full ASL Bypass (`asl/bypass.ts`): into Bypass, further round, or into the obstacle of the hex bypassed.
         if (a.bypass || (ms.bypass && hexOfLoc(a.to) === ms.bypass.hex)) {
           ctx.proc<MoveBypassFn>(MOVE_BYPASS)(ctx, ms, a.to, a.bypass, cost);
@@ -1108,7 +1129,7 @@ export const movementModule: RuleModule = {
           reAskMover(ctx);
           return;
         }
-        ctx.proc<MoveEnterFn>(MOVE_ENTER)(ctx, ms, a.to, cost, !!a.woods, a.beneath || a.noTb || a.mines || a.ovr ? { ...(a.beneath ? { ent: true as const } : {}), ...(a.noTb ? { noTb: true as const } : {}), ...(a.mines ? { mineEntry: a.mines, ...(a.hexsides ? { mineSides: a.hexsides } : {}) } : {}), ...(a.ovr ? { ovrNtc: a.ovr } : {}) } : undefined);
+        ctx.proc<MoveEnterFn>(MOVE_ENTER)(ctx, ms, a.to, cost, !!a.woods, a.beneath || a.noTb || a.mines || a.ovr || a.openGround ? { ...(a.beneath ? { ent: true as const } : {}), ...(a.noTb ? { noTb: true as const } : {}), ...(a.mines ? { mineEntry: a.mines, ...(a.hexsides ? { mineSides: a.hexsides } : {}) } : {}), ...(a.ovr ? { ovrNtc: a.ovr } : {}), ...(a.openGround ? { shellholeOg: true as const } : {}) } : undefined);
       },
     });
 
@@ -1403,21 +1424,15 @@ export const movementModule: RuleModule = {
         if (!view) return 'Defensive First Fire must target the moving stack';
         return firstFireIllegal(env, view, decl, a.side);
       },
-      resolve(ctx, a0) {
-        const ms = moveState(ctx)!;
+      resolve(ctx, a0, d) {
         const target = ctx.query('fire.targetAs', { target: a0.decl.target, side: a0.side }, a0.decl.target);
         const a = target === a0.decl.target ? a0 : { ...a0, decl: { ...a0.decl, target } };
-        const view = firstFireView(ctx, ms, a.decl.target) ?? ms;
-        const mode = firstFireMode(ctx, a.decl);
-        const targets = firstFireTargets(ctx, view);
-        const out = ctx.proc<ResolveFireFn>(FP.resolve)(ctx, a.decl, mode, {
-          moving: targets,
-          movingInfo: movingInfo(ctx, view),
-        });
-        recordRofChoice(ctx, a.decl.target, a.decl.sw, out.rofResidual);
-        finishDefensiveFire(ctx, [...a.decl.units, ...a.decl.sw, ...directorsOf(a.decl)]);
+        // A module may hold the attack for a decision of its own (full ASL: the moving vehicle's Gun Duel, ASLRB C2.2401).
+        if (ctx.proc<DefFirePauseFn>(DEF_FIRE_PAUSE)(ctx, a, d)) return;
+        resolveDefFire(ctx, a);
       },
     });
+    r.procedure<DefFirePauseFn>(DEF_FIRE_PAUSE, () => () => false);
     r.contribute({
       id: 'sk1.move.firstFire.available',
       query: 'move.firstFireAvailable',
@@ -1643,7 +1658,7 @@ export function woodsRoadChoice(env: QueryEnv, ms: MoveState, to: LocId): boolea
   return !ms.vehicle && isGroundLoc(to) && !statics(env).map.offboardHex(to) && (isWoodsRoad(env, to) || isOrchardRoad(env, to)) && roadSideTo(env, ms, to);
 }
 
-function stepCost(env: QueryEnv, ms: MoveState, to: LocId, woods = false, noTb = false) {
+function stepCost(env: QueryEnv, ms: MoveState, to: LocId, woods = false, noTb = false, openGround = false) {
   const map = statics(env).map;
   const toHex = hexOfLoc(to);
   // Off the map from an exit hex: the offboard hex's cost, at the road rate along a road leaving the map (SK4 3.x).
@@ -1660,7 +1675,7 @@ function stepCost(env: QueryEnv, ms: MoveState, to: LocId, woods = false, noTb =
   const roadSide = roadSideTo(env, ms, to) && !woods;
   const loc = isGroundLoc(to) ? {} : { loc: to };
   const off = ms.hex ? undefined : offboardFrom(env, ms, toHex);
-  return Math.max(...ms.units.map((u) => env.query('move.cost', { unit: u, from: ms.hex, to: toHex, viaRoad: roadSide, ...loc, ...(off ? { off } : {}), ...(noTb ? { noTb: true } : {}) }, 1)));
+  return Math.max(...ms.units.map((u) => env.query('move.cost', { unit: u, from: ms.hex, to: toHex, viaRoad: roadSide, ...loc, ...(off ? { off } : {}), ...(noTb ? { noTb: true } : {}), ...(openGround ? { openGround: true } : {}) }, 1)));
 }
 
 /**
@@ -1682,17 +1697,17 @@ const BYPASS_NO_STOP = 'Infantry may not end its move in Bypass (ASLRB A4.32): e
 const mustLeaveBypass = (env: QueryEnv, ms: MoveState) => !!ms.bypass && ms.units.length > 0 && !ms.halted && env.query('move.bypassMustLeave', { ms }, true);
 
 /** Why a `move.step` is refused: the Bypass rules first where they apply (full ASL), then the ordinary ones. */
-function stepRefusal(env: QueryEnv, ms: MoveState, to: LocId, declared?: number, woods = false, bypass?: HexId[], beneath?: true, noTb?: true, mines?: MineEntry, hexsides?: [number, number]): string | null {
+function stepRefusal(env: QueryEnv, ms: MoveState, to: LocId, declared?: number, woods = false, bypass?: HexId[], beneath?: true, noTb?: true, mines?: MineEntry, hexsides?: [number, number], openGround?: true): string | null {
   if (bypass || ms.bypass) {
     const why = env.query('move.bypassIllegal', { ms, to, ...(bypass ? { bypass } : {}) }, bypass ? 'There is no Bypass in the Starter Kit rules' : null);
     if (why) return why;
     if (bypass || (ms.bypass && hexOfLoc(to) === ms.bypass.hex)) return null;
   }
   if ((mines || hexsides) && (ms.vehicle ? mines === 'clear' || !!hexsides : false)) return 'Only Infantry clear a minefield (ASLRB B24.74)';
-  return stepIllegal(env, ms, to, false, declared, woods, beneath, noTb, mines, hexsides);
+  return stepIllegal(env, ms, to, false, declared, woods, beneath, noTb, mines, hexsides, openGround);
 }
 
-function stepIllegal(env: QueryEnv, ms: MoveState, to: LocId, pushing = false, declared?: number, woods = false, beneath?: true, noTb?: true, mines?: MineEntry, hexsides?: [number, number]): string | null {
+function stepIllegal(env: QueryEnv, ms: MoveState, to: LocId, pushing = false, declared?: number, woods = false, beneath?: true, noTb?: true, mines?: MineEntry, hexsides?: [number, number], openGround?: true): string | null {
   const map = statics(env).map;
   const toHex = hexOfLoc(to);
   const offTo = map.offboardHex(toHex);
@@ -1719,6 +1734,7 @@ function stepIllegal(env: QueryEnv, ms: MoveState, to: LocId, pushing = false, d
   // A vehicle (SK3) has rules of its own: its Vehicle Covered Arc, MP costs, Bog, one vehicle per hex.
   if (woods && !woodsRoadChoice(env, ms, to)) return 'Only Infantry entering a Woods-Road (or Orchard-Road) hex along the road choose its woods (or orchard)';
   if (ms.vehicle && !isGroundLoc(to)) return parseLoc(to).sub === 'cave' ? 'A vehicle may not enter a Cave' : parseLoc(to).sub === 'pb' ? 'No vehicle may occupy a pillbox (ASLRB B30.111)' : 'A vehicle may never occupy an upper building level (ASLRB B23.4)';
+  if (ms.vehicle && openGround) return 'Only Infantry enter a shellhole hex at the Open Ground rate (ASLRB B2.4)';
   if (ms.vehicle) return env.query('vehicle.stepIllegal', { ms, to: toHex, ...(declared !== undefined ? { declared } : {}) }, null) ?? (mines ? env.query('move.stepIllegal', { ms, to, mines }, mines ? 'No minefield Trail Break in the Starter Kit' : null) : null);
   if (ms.dcPending) return 'Finish the DC placement first';
   if (ms.manhandle && !isGroundLoc(to)) return parseLoc(to).sub === 'cave' ? 'A Gun may not enter a Cave' : parseLoc(to).sub === 'pb' ? 'No Gun may enter or leave a pillbox during play (ASLRB B30.45)' : 'A Gun may not occupy an upper building level (ASLRB B23.423)';
@@ -1727,10 +1743,10 @@ function stepIllegal(env: QueryEnv, ms: MoveState, to: LocId, pushing = false, d
   // holding only a concealed enemy stack may be *attempted* (SK4 8.3.2: both "?" come off and the mover stops short).
   if (knownEnemyAt(env, to, env.state.attacker).length > 0 && !env.query('move.enemyEntryAllowed', { ms, to }, false)) return isGroundLoc(to) && !ms.level ? (ms.sub === 'pb' && hexOfLoc(to) === ms.hex ? 'An enemy unit is in the hex outside the pillbox: a unit inside may only advance out (ASLRB B30.6)' : 'Cannot enter an enemy-occupied hex in the MPh') : parseLoc(to).sub === 'pb' ? 'Enemy Infantry hold the pillbox: no unit may enter it (ASLRB B30.44)' : 'Cannot enter an enemy-occupied Location in the MPh (ASLRB A4.14)';
   if (ms.assault && ms.hexesEntered >= 1) return 'Assault Movement is limited to one hex';
-  const extra = env.query('move.stepIllegal', { ms, to, ...(beneath ? { beneath: true } : {}), ...(mines ? { mines } : {}), ...(hexsides ? { hexsides } : {}) }, mines || hexsides ? 'No minefields in the Starter Kit' : null);
+  const extra = env.query('move.stepIllegal', { ms, to, ...(beneath ? { beneath: true } : {}), ...(mines ? { mines } : {}), ...(hexsides ? { hexsides } : {}), ...(openGround ? { openGround: true } : {}) }, mines || hexsides ? 'No minefields in the Starter Kit' : openGround ? 'No shellhole Open Ground entry in the Starter Kit' : null);
   if (extra) return extra;
   // The step's cost with every module's addition (full ASL: the extra MF of a step straight beneath an entrenchment).
-  const cost = env.query('move.stepCost', { ms, to, ...(woods ? { woods: true } : {}), ...(beneath ? { beneath: true } : {}), ...(noTb ? { noTb: true } : {}), ...(mines ? { mines } : {}) }, stepCost(env, ms, to, woods, !!noTb));
+  const cost = env.query('move.stepCost', { ms, to, ...(woods ? { woods: true } : {}), ...(beneath ? { beneath: true } : {}), ...(noTb ? { noTb: true } : {}), ...(mines ? { mines } : {}), ...(openGround ? { openGround: true } : {}) }, stepCost(env, ms, to, woods, !!noTb, !!openGround));
   // Road bonus is only usable if this step keeps the move on road hexsides (taking the woods of a Woods-Road
   // hex claims its protective benefits and gives up the bonus, SK1 3.3), and never for a step into Smoke:
   // the bonus is forfeited by a unit that "has to pay the extra movement costs for entering Smoke" (SK1 1.1.1).
@@ -1854,7 +1870,7 @@ export function movingInfo(env: QueryEnv, ms: MoveState): NonNullable<FireAttack
   const targets = firstFireTargets(env, ms).map((u) => pieceOf(env, u));
   const assault = ms.assault && (ms.units.length > 0 || targets.some((p) => !isBroken(p)));
   const pinned = !!ms.stopped?.length && targets.length > 0 && targets.every((p) => isPinned(p) && !isBroken(p));
-  return { assault, viaRoadIntoWoodsRoad: ms.viaRoad && !!ms.hex && isWoodsRoad(env, ms.hex), ...(ms.viaRoad && ms.hex && isOrchardRoad(env, ms.hex) ? { viaRoadIntoOrchardRoad: true } : {}), ...(ms.trenchMove ? { noFfnamFfmo: true } : {}), ...(ms.manhandle || ms.hazardous ? { hazardous: true } : {}), ...(ms.vehicle ? { vehicle: true } : {}), ...(pinned ? { pinned: true } : {}), from: ms.from ?? null };
+  return { assault, viaRoadIntoWoodsRoad: ms.viaRoad && !!ms.hex && isWoodsRoad(env, ms.hex), ...(ms.viaRoad && ms.hex && isOrchardRoad(env, ms.hex) ? { viaRoadIntoOrchardRoad: true } : {}), ...(ms.trenchMove ? { noFfnamFfmo: true } : {}), ...(ms.shellholeOg ? { openGround: true } : {}), ...(ms.manhandle || ms.hazardous ? { hazardous: true } : {}), ...(ms.vehicle ? { vehicle: true } : {}), ...(pinned ? { pinned: true } : {}), from: ms.from ?? null };
 }
 
 /** Procedure run when a stack starts manhandling a Gun: (ctx, gun, units). Registered by the SK2 manhandling module. */
@@ -1911,6 +1927,27 @@ export const MOVE_BEFORE_RESUME = 'sk1.move.beforeResume';
 /** After a Defensive First Fire attack, before the next opportunity is offered: true when a module holds the flow (`resumeFirstFire`). */
 export const MOVE_AFTER_DEFENSIVE_FIRE = 'sk1.move.afterDefensiveFire';
 export type MoveHoldFn = (ctx: Ctx) => boolean;
+
+/** A declared Defensive First Fire attack (`defFire`) a module holds for a decision of its own: true when it did. False in the Starter Kit. */
+export const DEF_FIRE_PAUSE = 'sk1.move.defFire.pause';
+export type DefFirePauseFn = (ctx: Ctx, a: DefFireAction, d: Decision) => boolean;
+export type DefFireAction = Action & { decl: FireDeclaration; side: SideId };
+
+/** Resolve a declared Defensive First Fire attack at the moving stack (`defFire`), its target already as the firer sees it. */
+export function resolveDefFire(ctx: Ctx, a: DefFireAction, opts: { roll?: DiceRoll } = {}): FireOutcome {
+  const ms = moveState(ctx)!;
+  const view = firstFireView(ctx, ms, a.decl.target) ?? ms;
+  const mode = firstFireMode(ctx, a.decl);
+  const targets = firstFireTargets(ctx, view);
+  const out = ctx.proc<ResolveFireFn>(FP.resolve)(ctx, a.decl, mode, {
+    moving: targets,
+    movingInfo: movingInfo(ctx, view),
+    ...opts,
+  });
+  recordRofChoice(ctx, a.decl.target, a.decl.sw, out.rofResidual);
+  finishDefensiveFire(ctx, [...a.decl.units, ...a.decl.sw, ...directorsOf(a.decl)]);
+  return out;
+}
 
 /** Procedure that finishes the moving stack (its units have moved): (ctx). SK3 wraps it for a vehicle's Motion. */
 export const MOVE_FINISH = 'sk1.move.finish';
@@ -1970,7 +2007,7 @@ function enterHex(ctx: Ctx, ms: MoveState, toLoc: LocId, cost: number, woods = f
   // A new Location: its MF and First Fire counts start afresh (ASLRB A8.12). `level` only above ground, never 0.
   // Units stopped in the old one stay behind: their MPh ends as the others move on (SK1 3.3.1).
   // A Bypass (full ASL) ends with its hex: the stack is out of it, or (`extra`) in Bypass of the next.
-  const { level: _was, sub: _in, stopped: _left, bypass: _round, stoppedBypass: _strand, ent: _ent, trenchMove: _trench, tb: _tb, noTb: _noTb, assaultVoided: _voided, mineEntry: _mineEntry, mineSides: _mineSides, mineTbIn: _mineTbIn, dcPlacedHere: _placed, ...rest } = ms;
+  const { level: _was, sub: _in, stopped: _left, bypass: _round, stoppedBypass: _strand, ent: _ent, trenchMove: _trench, tb: _tb, noTb: _noTb, shellholeOg: _og, assaultVoided: _voided, mineEntry: _mineEntry, mineSides: _mineSides, mineTbIn: _mineTbIn, dcPlacedHere: _placed, ...rest } = ms;
   const next: MoveState = {
     ...rest,
     from: ms.hex,
@@ -2603,6 +2640,17 @@ function plausibleFrom(env: QueryEnv, from: LocId, target: LocId, snapOk: boolea
  * movers it stopped, and give the defender the next opportunity (or the mover its turn back).
  */
 export function finishDefensiveFire(ctx: Ctx, firers: PieceId[]) {
+  noteDefensiveFirers(ctx, firers);
+  ctx.popDecision();
+  pruneMovers(ctx);
+  // A module may put a decision of the DEFENDER's first (full ASL: placing a Fire Lane, ASLRB A9.22); it resumes with
+  // `resumeFirstFire` once that is settled.
+  if (ctx.proc<MoveHoldFn>(MOVE_AFTER_DEFENSIVE_FIRE)(ctx)) return;
+  offerFirstFire(ctx);
+}
+
+/** Count a Defensive First Fire attack against its firers at the moving stack's Location and present expenditure. */
+export function noteDefensiveFirers(ctx: Ctx, firers: PieceId[]) {
   const after = moveState(ctx);
   // Each firer once: a vehicle is both the weapon and the firer of its MA's shot, and one shot is one shot.
   firers = [...new Set(firers)];
@@ -2615,12 +2663,6 @@ export function finishDefensiveFire(ctx: Ctx, firers: PieceId[]) {
     for (const id of firers) by[id] = (by[id] ?? 0) + 1;
     ctx.emit('sk1.move.state', { state: { ...after, firedHere: fired, firedNow: { at, by } } });
   }
-  ctx.popDecision();
-  pruneMovers(ctx);
-  // A module may put a decision of the DEFENDER's first (full ASL: placing a Fire Lane, ASLRB A9.22); it resumes with
-  // `resumeFirstFire` once that is settled.
-  if (ctx.proc<MoveHoldFn>(MOVE_AFTER_DEFENSIVE_FIRE)(ctx)) return;
-  offerFirstFire(ctx);
 }
 
 /** Offer the DEFENDER the next Defensive First Fire opportunity, or give the mover back its decision (after a held step). */

@@ -7,6 +7,8 @@ import { piecesToPlace, swHeldBy } from '@asl/rules';
 import type { Session } from '../src/game/session';
 
 interface Board {
+  onHexContextMenu(hex: string, at: { x: number; y: number }): void;
+  onHexHover(hex: string, at: { x: number; y: number }): void;
   overlay: { selectedPieces: Set<string>; controls?: { id: string; onClick(): void }[] };
   onHexClick(hex: string, event: { shift: boolean; ctrl: boolean }): void;
   onDropPiece(hex: string, id: string): void;
@@ -108,4 +110,35 @@ it('clears the setup vehicle highlight on Escape or when switching to another co
   drop('zM7', tank.id);
   drop('zN6', squad.id);
   expect(board.overlay.selectedPieces.size).toBe(0);
+});
+
+it.each([false, true])('Escape dismisses the setup wheel and stack card before releasing the counter (pinned %s)', async (pinned) => {
+  const { host, units, drop, click } = await mountSetup();
+  const id = units.find(p => p.defId === 'ge.468')?.id ?? units[0]!.id;
+  drop('zM7', id);
+  click('zM7');
+  const escape = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+  const at = { x: 300, y: 300 };
+  act(() => board.onHexContextMenu('zM7', at));
+  expect(document.querySelector('.aw-backdrop')).toBeTruthy();
+  escape();
+  expect(document.querySelector('.aw-backdrop')).toBeNull();
+  expect(board.overlay.selectedPieces.has(id)).toBe(true);
+  vi.useFakeTimers();
+  try {
+    act(() => board.onHexHover('zM7', at));
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(host.querySelector('.stack-peek')).toBeTruthy();
+    if (pinned) {
+      act(() => { host.querySelector('.stack-peek li button')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+      expect(document.querySelector('.aw-backdrop')).toBeTruthy();
+    }
+    escape();
+    expect(host.querySelector('.stack-peek')).toBeNull();
+    expect(board.overlay.selectedPieces.has(id)).toBe(true);
+    escape();
+    expect(board.overlay.selectedPieces.size).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

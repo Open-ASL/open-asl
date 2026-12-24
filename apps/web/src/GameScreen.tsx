@@ -1,6 +1,6 @@
-import { setupSelection } from './game/setupSelection';
 import { previewTheirWeapons, privateGunCounters, visibleSetupPlacements } from './game/setupPreview';
 import { reserveWeaponAssignments } from './game/setupReserve';
+import { setupSelection } from './game/setupSelection';
 import { orderUnits } from './game/orderUnits';
 import { declaredFireMarker } from './game/fireMarkers';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -1121,9 +1121,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [caFor, setCaFor] = useState<PieceId | null>(null);
   // A vehicle stays selected for the wheel after placement clears the tray pickup.
   useEffect(() => {
-    if (!placing || (!picked && !caFor && !selected.size)) return;
+    if (!placing || wheel || chitWheel || (!picked && !caFor && !selected.size)) return;
     function cancel(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || closePeekRef.current) return;
       setPicked(null);
       setCaFor(null);
       setSelected(new Set());
@@ -1131,7 +1131,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     }
     window.addEventListener('keydown', cancel);
     return () => window.removeEventListener('keydown', cancel);
-  }, [placing, picked, caFor, selected.size]);
+  }, [placing, picked, caFor, selected.size, wheel, chitWheel]);
   /** The ring open on `caFor` points a turreted vehicle's turret, not its hull (setup, SK4 3.2.4: TCA and VCA may differ). */
   const [caTurret, setCaTurret] = useState(false);
   // A ring put away (Later, a choice made) leaves turret mode with it, so the next ring opened points the hull.

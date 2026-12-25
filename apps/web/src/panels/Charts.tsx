@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ATT_BANDS, COUNTERS, ITT_BANDS, IFT_COLUMNS, IFT_HE, SK1_TABLES, TO_HIT, TO_KILL_AP, VTT_BANDS } from '@asl/content';
+import { ATT_BANDS, COUNTERS, ITT_BANDS, IFT_COLUMNS, IFT_HE, SK1_TABLES, SK2_COUNTER_IDS, TO_HIT, TO_KILL_AP, VTT_BANDS } from '@asl/content';
 import { SK4_TERRAIN, smokeDispenserLabel, type IftResult, type SpecialAmmoDef, type ToHitEntry, type VehicleDef } from '@asl/rules';
 import { assetUrl, counterImage } from '../game/assets';
 import { NATION } from '../game/describe';
@@ -646,9 +646,12 @@ function GunsSection({ nationalities }: { nationalities?: string[] }) {
   );
 }
 
-/** Every Light Anti-Tank Weapon in the counter data: its To Hit Table is printed on the back of its counter, not on the Gun chart. */
+/**
+ * Every Starter Kit Light Anti-Tank Weapon in the counter data: its To Hit Table is printed on the back of its counter, not on
+ * the Gun chart. Full ASL's alone (the PFk, the Molotov Projector) are not on this chart.
+ */
 const LATWS = Object.values(COUNTERS)
-  .filter((d) => d.kind === 'sw' && !!d.latw)
+  .filter((d) => d.kind === 'sw' && !!d.latw && SK2_COUNTER_IDS.includes(d.id))
   .sort((a, b) => a.nationality.localeCompare(b.nationality) || a.id.localeCompare(b.id));
 /** The model as printed on the counter: "BAZ 44" (its id "am.BAZ44"), so the three Bazookas read apart. */
 const latwName = (id: string) => id.slice(id.indexOf('.') + 1).replace(/(\D)(\d)/, '$1 $2');
@@ -964,6 +967,7 @@ const AMMO_NAME = {
   APDS: 'charts.afvRead.ammoApds',
   SMOKE: 'charts.afvRead.ammoSmoke',
   WP: 'charts.afvRead.ammoWp',
+  CANISTER: 'charts.afvRead.ammoCanister',
 } as const satisfies Record<SpecialAmmoDef['kind'], MessageKey>;
 const PRESSURE_NAME = { low: 'charts.afvRead.pressureLow', normal: 'charts.afvRead.pressureNormal', high: 'charts.afvRead.pressureHigh' } as const satisfies Record<VehicleDef['groundPressure'], MessageKey>;
 const ammoSteps = (a: SpecialAmmoDef) => {

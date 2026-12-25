@@ -1,5 +1,5 @@
 import type { Action, Decision, Engine, GameEvent, GameState, HexId, PieceId, SideId } from '@asl/engine';
-import { CZ_WINDOW, defOf, driftChains, hexOfLoc, SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, bestGoodOrderLeadership, byId, hwCandidates, moveState, nearestSpine, sideToward, smoke12Counters, sniperPinned, sniperPlacement, statics, type FortPlacement } from '@asl/rules';
+import { OBA_CONTACT_ACTION, obaContactIllegal, PLANE_MISTAKE_ACTION, PLANE_MISTAKE_DECISION, PLANE_SIGHT_ACTION, pendingObaChoices, planeEdgeHexes, planeSightIllegal, sightingTarget, BOMBARD_DECISION, CREEP_CORRECT_DECISION, CREEP_RECORD_DECISION, creepRecordIllegal, defaultCreepRecord, preRegIllegal, type CreepRecord, CZ_WINDOW, defOf, driftChains, hexOfLoc, SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, batteryState, cancelIllegal, convertIllegal, correctIllegal, currentObserver, obaBattery, obaStep, seesBase, bestGoodOrderLeadership, byId, hwCandidates, inCoveredArc, moveState, nearestSpine, sideToward, smoke12Counters, sniperPinned, sniperPlacement, statics, type FortPlacement } from '@asl/rules';
 
 /*
  * DEV FIXTURES: named positions to start a play test from (development builds only).
@@ -46,7 +46,7 @@ const legalNow = (f: FixtureBuilder, type: string) => f.engine.legalActions(f.st
 // A surrender is taken and a capture choice made with the first answer listed (ASLRB A20.21, A20.22); an escape is not tried.
 // Battle Hardening is accepted, as when its owner's time runs out (ASLRB A15.3). A Sniper counter goes in the first hex its
 // placement allows (ASLRB A14.2).
-const PASSES = ['defPass', 'defRofDecline', 'defMotion.done', 'move.end', 'cc.arranged', 'cc.announced', 'cc.stay', 'blaze.stay', 'rout.volBreakDone', 'hd.choose', 'escape.done', 'surrender.accept', 'capture.choose', 'prisoners.chooseGuard', 'prisoners.rearmAs', 'hob.harden', 'integrity.regain', 'wa.done', 'sniper.place', 'endPhase'];
+const PASSES = ['defPass', 'defRofDecline', 'defMotion.done', 'move.end', 'cc.arranged', 'cc.announced', 'cc.stay', 'blaze.stay', 'rout.volBreakDone', 'hd.choose', 'escape.done', 'surrender.accept', 'capture.choose', 'prisoners.chooseGuard', 'prisoners.rearmAs', 'hob.harden', 'integrity.regain', 'wa.done', 'sniper.place', 'boreSight.done', 'asl.bombard', 'endPhase'];
 
 type Step = Omit<Action, 'side' | 'decisionId'> & Record<string, unknown>;
 
@@ -64,6 +64,11 @@ function passAction(engine: Engine, state: GameState): Step {
     return { type: 'sniper.choose', choice: choices.includes('random') ? 'random' : choices[0]! };
   }
   const legal = engine.legalActions(state, d.owner);
+  // A Creeping Barrage Correction left to its owner (E12.74) takes what a timeout takes: the first candidate hex by id.
+  if (d.kind === CREEP_CORRECT_DECISION) {
+    const hex = legal.map((a) => String(a['hex'])).sort()[0];
+    if (hex) return { type: 'asl.creeping.correct', battery: String(d.data?.['battery']), hex };
+  }
   const cc = legal.find((a) => a.type === 'cc.declare' && Array.isArray(a['attacks']) && (a['attacks'] as unknown[]).length === 0);
   // A unit bound to Withdraw from Melee (ASLRB A11.2, A11.16) goes to the first Location it may.
   // A full ASL berserk stack must charge before anything else of its side moves (ASLRB A15.43): it takes the first
@@ -489,7 +494,7 @@ function pillboxSetup(f: FixtureBuilder, forts: FortPlacement[], ru: Record<stri
  * Drive `vehicle` (of the side moving) along `path` (adjacent hexes) and stop there, the other side declining all fire;
  * the hull turns first, to the first hexspine that lets the next step be taken, wherever a step needs it.
  */
-export function drive(f: FixtureBuilder, vehicle: PieceId, path: HexId[], end = true): void {
+export function drive(f: FixtureBuilder, vehicle: PieceId, path: HexId[], end = true, partial = false): void {
   const side = f.state.pieces[vehicle]!.side;
   f.act({ type: 'vmove.start', vehicle });
   f.settle(side);
@@ -512,6 +517,8 @@ export function drive(f: FixtureBuilder, vehicle: PieceId, path: HexId[], end = 
         }
         return ok(turned, { type: 'move.step', to });
       });
+      // `partial`: the vehicle goes as far along the path as its MP take it, and stops there.
+      if (vca === undefined && partial) break;
       if (vca === undefined) throw new Error(`Fixture: ${vehicle} cannot turn to enter ${to}`);
       f.act({ type: 'vmove.turn', vca });
       f.settle(side);
@@ -548,14 +555,16 @@ function vehicleForts(f: FixtureBuilder, opts: { hiddenTrench?: boolean; wire?: 
  * trench or foxhole; the Germans as in the test bed (the PzKpfw IVF2 in T6, the PSW 234/1 in U7, the 4-6-8 with the
  * Mortar in T4) with `ge` moving some.
  */
-function vehicleSetup(f: FixtureBuilder, forts: FortPlacement[], ru: Record<string, string> = {}, ge: Record<string, string> = {}, opts: { beneath?: string[]; gunCa?: number; noCz?: string[] } = {}) {
+function vehicleSetup(f: FixtureBuilder, forts: FortPlacement[], ru: Record<string, string> = {}, ge: Record<string, string> = {}, opts: { beneath?: string[]; gunCa?: number; noCz?: string[]; geVehicles?: Record<PieceId, { vca: number }> } = {}) {
   const id = (side: SideId, key: string) => f.unit(side, key.split('#')[0]!, Number(key.split('#')[1] ?? 1));
   f.fortify(TESTBED_FORTIFIED);
   f.fortPlace(forts);
   const ruAt: Record<string, string> = { 'ru.L91': 'uK4', 'ru.458#1': 'uK4', 'ru.447#1': 'uK5', 'ru.458#2': 'uI4', 'ru.447#2': 'uM5', 'ru.447#3': 'uN7', 'ru.527': 'uP3', 'ru.426#1': 'uM8', 'ru.L70': 'uH5', 'ru.426#2': 'uH5', 'ru.T34M41': 'uM10', 'ru.228c': 'uL7', ...ru };
   f.setup('ru', Object.fromEntries(Object.entries(ruAt).map(([k, hex]) => [id('ru', k), hex])), {}, { ...(opts.beneath?.length ? { beneath: opts.beneath.map((k) => id('ru', k)) } : {}), ...(opts.noCz?.length ? { noCz: opts.noCz.map((k) => id('ru', k)) } : {}), guns: { [f.sw('ru', 'ru.AT45L')]: { ca: opts.gunCa ?? 0 } } });
   const geAt: Record<string, string> = { 'ge.L92': 'uT3', 'ge.838': 'uT3', 'ge.548': 'uT3', 'ge.467#1': 'uU4', 'ge.467#2': 'uT4', 'ge.467#3': 'uS5', 'ge.L80': 'uS5', 'ge.447#1': 'uS5', 'ge.447#2': 'uV4', 'ge.pzivf2': 'uT6', 'ge.psw2341': 'uU7', 'ge.468': 'uT4', ...ge };
-  f.setup('ge', Object.fromEntries(Object.entries(geAt).map(([k, hex]) => [id('ge', k), hex])));
+  // A VCA given here replaces the default setup's for that vehicle only.
+  const dflt = (f.engine.legalActions(f.state, 'ge').find((a) => a.type === 'setup.place')?.['vehicles'] ?? {}) as Record<PieceId, { vca: number }>;
+  f.setup('ge', Object.fromEntries(Object.entries(geAt).map(([k, hex]) => [id('ge', k), hex])), {}, opts.geVehicles ? { vehicles: { ...dflt, ...opts.geVehicles } } : {});
 }
 
 /**
@@ -594,6 +603,22 @@ function deploySetup(f: FixtureBuilder, opts: { hs?: [string, string]; l70?: str
     [ge('ge.447', 1)]: 'uS5',
     [ge('ge.447', 2)]: 'uV4',
   });
+}
+
+/**
+ * T28 setup: the Russians where the engine puts them; the Germans with each Gun beside the vehicle that may move it (the
+ * PaK's crew with the first Opel in C5, the INF Gun's with the second in C4, the 10.5cm ART's with the SdKfz 7 in D3) and
+ * the 2cm FlaK in D4, every unit unconcealed.
+ */
+function towingSetup(f: FixtureBuilder, more: Record<PieceId, HexId> = {}, sw: Record<PieceId, PieceId> = {}): void {
+  f.setup('ru', {}, {}, { noCz: 'all' });
+  const ge = (def: string, n = 1) => f.unit('ge', def, n);
+  f.setup(
+    'ge',
+    { [ge('ge.228c', 1)]: 'uC5', [ge('ge.opel', 1)]: 'uC5', [ge('ge.228c', 2)]: 'uC4', [ge('ge.opel', 2)]: 'uC4', [ge('ge.228c', 3)]: 'uD3', [ge('ge.sdkfz7')]: 'uD3', [ge('ge.228c', 4)]: 'uD4', [ge('ge.sdkfz11')]: 'uE3', [ge('ge.L91')]: 'uD4', ...Object.fromEntries([1, 2, 3, 4].map((n) => [ge('ge.L80', n), 'uA1'])), ...more },
+    sw,
+    { guns: Object.fromEntries(['ge.AT37L', 'ge.INF75', 'ge.AR105', 'ge.AA20L4'].map((g) => [f.sw('ge', g), { ca: caFacing(f, 'uD4', ['uGG4']) }])), noCz: 'all' },
+  );
 }
 
 export const DEV_FIXTURES: DevFixture[] = [
@@ -1601,6 +1626,21 @@ export const DEV_FIXTURES: DevFixture[] = [
     },
   },
   {
+    id: 'shellhole-entry',
+    scenarioId: 'asl-testbed-shellholes',
+    title: 'Shellholes: entered as Open Ground or in the shellhole (B2.4, B1.13, B2.3)',
+    description:
+      'German Turn 1 Movement Phase on the shellhole test bed (board u\'s orchards are shellholes). The 4-6-7 has moved S4-R4 (one MF spent). Right-click the shellhole hex Q4: the wheel offers "Move into Q4 · 2 MF" (in the shellhole, +1 TEM) and "Move into Q4 (as Open Ground) · 1 MF" (no shellhole TEM, and the Russian 5-2-7 in P3 gets FFMO against it while it stays this MPh). Into Q4 as Open Ground, Defensive First Fire from P3 shows -1 FFMO (with -1 FFNAM) and no TEM; in the DFPh the squad is in the shellhole (+1 TEM). The R3 wooden building beside it, no shellhole hex, has no such entry.',
+    build(f) {
+      movementSetup(f, {}, { 'ge.467#1': 'uS4' });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+      f.act({ type: 'move.start', units: [f.unit('ge', 'ge.467', 1)] });
+      f.settle('ge');
+      f.act({ type: 'move.step', to: 'uR4' });
+      f.settle('ge');
+    },
+  },
+  {
     id: 'double-time-late',
     scenarioId: 'asl-testbed-movement',
     title: 'Movement: Double Time during the move (A4.5)',
@@ -1866,6 +1906,31 @@ export const DEV_FIXTURES: DevFixture[] = [
     build(f) {
       vehicleSetup(f, vehicleForts(f), { 'ru.228c': 'uO6' }, { 'ge.pzivf2': 'uU6' }, { gunCa: 3 });
       f.until('PFPh', { turn: 1, attacker: 'ru' });
+    },
+  },
+  {
+    id: 'gun-duel',
+    scenarioId: 'asl-testbed-vehicles',
+    title: 'Gun Duel: the PzKpfw IVF2 answers the 45L AT Gun (C2.2401)',
+    description:
+      'German Turn 1 Movement Phase on the vehicle test bed. The 45L AT Gun and its crew are in O6, Covered Arc toward the PzKpfw IVF2 in U6, whose turret points back at the Gun. Start the tank and move it one hex: when the Russians declare Defensive First Fire with the Gun at it, the German player is asked whether to answer with a Gun Duel, the tank firing at the Gun with no turret turn. The lower Gun Duel DRM (the Firer-Based and Acquisition To Hit DRM) fires first; equal DRM roll off, the lower Final To Hit DR first.',
+    build(f) {
+      const pz = f.unit('ge', 'ge.pzivf2');
+      vehicleSetup(f, vehicleForts(f), { 'ru.228c': 'uO6' }, { 'ge.pzivf2': 'uU6' }, { gunCa: caFacing(f, 'uO6', ['uU6']), geVehicles: { [pz]: { vca: caFacing(f, 'uU6', ['uO6']) } } });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'gun-duel-squad',
+    scenarioId: 'asl-testbed-vehicles',
+    title: 'Gun Duel against a squad\'s fire, with the MA or the MGs (C2.2401)',
+    description:
+      'German Turn 1 Movement Phase on the vehicle test bed. A Russian 4-4-7 stands in O6 in the open, in view of the PzKpfw IVF2 in U6, whose hull and turret face it. Start the tank and move it one hex: when the Russians declare Defensive First Fire with the squad at it, the German player may answer with a Gun Duel by the MA or by its MGs (together, or the CMG or BMG alone), each with its own Gun Duel DRM worked out as if it were ordnance (ASLRB C2.2401: a turret CMG takes Case C as T, the BMG as NT). Or, before spending any MP, declare Bounding First Fire at O6: the Russians may then declare a Gun Duel with the squad (ASLRB C5.33).',
+    build(f) {
+      const pz = f.unit('ge', 'ge.pzivf2');
+      const facing = caFacing(f, 'uU6', ['uO6']);
+      vehicleSetup(f, vehicleForts(f), { 'ru.447#3': 'uO6' }, { 'ge.pzivf2': 'uU6' }, { geVehicles: { [pz]: { vca: facing } } });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
     },
   },
   {
@@ -2543,6 +2608,97 @@ export const DEV_FIXTURES: DevFixture[] = [
       vehicleSetup(f, vehicleForts(f), { 'ru.447#3': 'uP4', 'ru.L91': 'uP4' }, { 'ge.pzivf2': 'uS4' });
       f.until('MPh', { turn: 1, attacker: 'ge' });
       drive(f, f.unit('ge', 'ge.pzivf2'), ['uR4', 'uQ4'], false);
+    },
+  },
+  {
+    id: 'ord-vertex',
+    scenarioId: 'asl-testbed-vehicles',
+    title: 'Ordnance aimed at a corner: a stack in Bypass of R3 (C.5, A4.34)',
+    description:
+      'German Turn 2 Movement Phase on the vehicle test bed. The 8-0 with a 4-6-7 and a 4-4-7 stand in Q4, beside the wooden building R3; the Russian 45L AT Gun and its crew in P5 cover R3. Start the stack and go round R3 (Bypass along R3-R4 and R3-S4). As the Russian, fire the Gun at R3: before the shot the map asks where the LOS is traced, the centre of R3 or a numbered corner of a hexside the stack bypassed (A4.34); a corner the shot may not use is greyed with its reason. The shot takes no building TEM (Case Q) and FFMO in the open part; range and acquisition stay with R3 (C.5A, C.5C).',
+    build(f) {
+      vehicleSetup(f, [], { 'ru.228c': 'uP5' }, {}, { gunCa: caFacing(f, 'uP5', ['uR3', 'uQ4']) });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+      f.move([f.unit('ge', 'ge.L80'), f.unit('ge', 'ge.467', 3), f.unit('ge', 'ge.447', 1)], ['uR4', 'uQ4']);
+      f.until('MPh', { turn: 2, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'tow-limber',
+    scenarioId: 'asl-testbed-towing',
+    title: 'Towing: limbering in the Prep Fire Phase (C10.2)',
+    description:
+      'German Turn 1 Prep Fire Phase on the towing test bed. The crews of the 7.5cm INF Gun (C4) and the 10.5cm ART (D3) stand beside the Opel and the SdKfz 7. Right-click a Gun\'s hex and choose "Limber" on the wheel, then pick its CA on the ring: neither the Gun nor its crew may fire for the rest of the Player Turn. The QSU 3.7cm PaK in C5 is never (un)limbered.',
+    build(f) {
+      towingSetup(f);
+      f.until('PFPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'tow-hook',
+    scenarioId: 'asl-testbed-towing',
+    title: 'Towing: hook up, tow, unhook (C10.1, C10.11, C10.12)',
+    description:
+      'German Turn 1 Movement Phase on the towing test bed. The INF Gun in C4 and the 10.5cm ART in D3 were limbered in the PFPh. Take the Opel in C4 up with "Stay put", then "Hook up" on its wheel: 14 MP (half its 28), the crew may load at no cost, and the Gun, crew and truck are TI for the rest of the Player Turn. The SdKfz 7 hooks up the ART for 12 MP (two-thirds: the M# is circled); the Opel (T7) cannot tow it (M6). Next turn the truck drives at +1 MP a hex and "Unhook" puts the Gun down beside its crew.',
+    build(f) {
+      towingSetup(f);
+      f.until('PFPh', { turn: 1, attacker: 'ge' });
+      f.act({ type: 'gun.limber', gun: f.sw('ge', 'ge.INF75') });
+      f.act({ type: 'gun.limber', gun: f.sw('ge', 'ge.AR105') });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'tow-smc',
+    scenarioId: 'asl-testbed-towing',
+    title: 'Manhandling: five SMC push the PaK; Low Ammo (C10.3, C10.111)',
+    description:
+      'German Turn 2 Movement Phase on the towing test bed. The 9-1 holds the 3.7cm PaK in B5 with four 8-0s: five SMC equal a crew (C10.111). Right-click B5 and choose "Manhandle" with all five, then click a green hex: the wheel asks whether to push plainly or to place a Low Ammo counter on the PaK first (-2 on this and every later Manhandling DR; its B# becomes an X# with a new B# one less). Four SMC alone cannot push it. The PaK\'s own crew, which handed it to the 9-1 in the Rally Phase, stands with them.',
+    build(f) {
+      // Four SMC set up together (A5.1); the fifth joins them in play (A5.5: five SMC equal a HS), and the PaK's crew hands
+      // it to the 9-1 in the next Rally Phase (A4.431).
+      towingSetup(f, { [f.unit('ge', 'ge.228c', 1)]: 'uB5', [f.unit('ge', 'ge.L91')]: 'uB5', ...Object.fromEntries([1, 2, 3].map((n) => [f.unit('ge', 'ge.L80', n), 'uB5'])), [f.unit('ge', 'ge.L80', 4)]: 'uB4' });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+      f.move([f.unit('ge', 'ge.L80', 4)], ['uB5']);
+      f.until('RPh', { turn: 2, attacker: 'ge' });
+      f.act({ type: 'rally.transfer', sw: f.sw('ge', 'ge.AT37L'), to: f.unit('ge', 'ge.L91') });
+      f.until('MPh', { turn: 2, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'tow-two-crews',
+    scenarioId: 'asl-testbed-towing',
+    title: 'Towing: two crews beside an Abandoned truck (C10.51, D5.41, D5.42)',
+    description:
+      'German Turn 2 Movement Phase on the towing test bed. In Turn 1 the crew of the Opel 6700 in C5 abandoned it (D5.41): that 1-2-8 crew stands in C5 beside the 2-2-8 crew holding the 3.7cm PaK; the empty Opel gained no "?" at the end of Turn 1 (A12.1: an Abandoned vehicle with nothing aboard counts as broken for "?" gain). Right-click C5 with no unit ticked: each crew counter has its own entries, named by crew. "1-2-8 crew: Enter Opel 6700 as its crew" and "1-2-8 crew: Enter Opel 6700 and hook up 37L AT Gun" (its whole MPh; D5.42, C10.11). The 2-2-8 crew has the same two entries, greyed (it must drop the PaK first), and "Load 37L AT Gun en portee on Opel 6700", greyed too (the vehicle is Abandoned).',
+    build(f) {
+      towingSetup(f);
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+      // The Opel's crew bails out beside the PaK's (D5.41); it may re-enter from the next Player Turn on (D5.42).
+      f.act({ type: 'vehicle.abandon', vehicle: f.unit('ge', 'ge.opel', 1) });
+      f.settle('ge');
+      f.until('MPh', { turn: 2, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'tow-setup',
+    scenarioId: 'asl-testbed-towing',
+    title: 'Setup: a Gun hooked up or en portee (C10.1, C10.5, C11.3)',
+    description:
+      'German setup on the towing test bed, the Russians already placed. Put the 3.7cm PaK\'s crew and an Opel truck in one hex: the hex wheel offers "Hook the 37L AT Gun up to the Opel 6700" and "Load the 37L AT Gun en portee on the Opel 6700" (once chosen, a "Face the Gun over the vehicle\'s rear" entry follows). Put the 10.5cm ART\'s crew there too: its hook entry is greyed, with the T#/M# reason (the Opel\'s T7 is more than its M6) while the Opel carries nothing, or that the Opel already carries a Gun once the PaK is chosen. Confirm and the Gun starts in its vehicle.',
+    build(f) {
+      f.setup('ru', {}, {}, { noCz: 'all' });
+    },
+  },
+  {
+    id: 'tow-portee',
+    scenarioId: 'asl-testbed-towing',
+    title: 'En Portee: loading the PaK onto the Opel (C10.5, C10.51)',
+    description:
+      'German Turn 1 Movement Phase on the towing test bed (June 1942: German Ordnance Note P lets the Opel carry the 3.7cm PaK en portee). Right-click the crew in C5 and choose "Load en portee" on the wheel: the crew spends its whole MPh (Hazardous Movement) and, if still unpinned and in Good Order, the PaK goes into the truck; crew and truck are TI. Next turn the crew boards, the PaK turns with the truck, and it may fire from the stopped truck in the PFPh.',
+    build(f) {
+      towingSetup(f);
+      f.until('MPh', { turn: 1, attacker: 'ge' });
     },
   },
 ];
@@ -4111,6 +4267,117 @@ DEV_FIXTURES.push(
       f.until('PFPh', { turn: 2, attacker: 'ge' });
     },
   },
+  {
+    id: 'ord-moving',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Ordnance: Defensive First Fire at a moving tank, its MP split among shots (C6.1, C6.11, C6.12, C6.17)',
+    description:
+      'American Turn 2 Movement Phase on the ordnance test bed, the German Defensive First Fire window open. The M4A3 ended Turn 1 in DD10, out of the LOS of the 75L AT Gun in P9 (Covered Arc east), and has just driven into the CC10 brush: two MP in one expenditure, both in the Gun\'s LOS, none before. The Gun lies outside the tank\'s VCA and TCA, so no Gun Duel is offered (C2.2401). Right-click P9 and open "75L AT Gun…": each Vehicle shot (AP, HE, APCR; not the Deliberate Immobilization ones) has a "· one MP" twin, e.g. "Vehicle · AP · one MP" (C6.17). Fired plain, the shot uses 1.5 of the two MP for Case J1: its log line reads "Case J: +3 moving vehicle (1.5 MP in your LOS)". The Gun\'s menu then lists its Vehicle shots (kept ROF, or Intensive Fire) without the "· one MP" twins, greyed with the reason: "… has spent only 0.5 MP here since the MP this weapon\'s earlier shots used (ASLRB C6.17)". The Deliberate Immobilization shots are greyed throughout (13 hexes: C5.71). Fired "· one MP", it takes Case J2 ("Case J: +4 moving vehicle (1 MP in your LOS)") and leaves one MP for a second shot at J1 ("… (2 MP in your LOS)"); no third (one shot per MP, A8.3). The shot preview before the shot is declared counts every MP spent on the map (A6.11), so it shows the same Case J for both. A hit may wreck or shock the tank, ending the series. Pass, and the M4A3 drives on.',
+    build(f) {
+      ordnanceSetup(f, { 'ge.228c#1': 'uP9' });
+      ordnanceEntry(f, { 'am.M4A3#1': 10 });
+      f.until('MPh', { turn: 1, attacker: 'am' });
+      // DD10 is out of the 75L's LOS. There the M4A3 turns to face CC10 with P9 outside its VCA and TCA, so it has no Gun
+      // Duel answer to the Gun's shots: its MA and BMG would need a CA change (C2.2401).
+      driveToward(f, 'am.M4A3', 'uDD10', 'uGG10', false);
+      const v = f.unit('am', 'am.M4A3');
+      f.act({ type: 'vmove.turn', vca: 5 });
+      f.settle('am');
+      if (f.state.pieces[v]!.tags['ca'] !== 5) {
+        f.act({ type: 'vmove.turret', tca: 5 });
+        f.settle('am');
+      }
+      f.act({ type: 'vmove.stop' });
+      f.settle('am');
+      f.act({ type: 'vmove.end' });
+      f.settle('am');
+      f.until('MPh', { turn: 2, attacker: 'am' });
+      // Into the CC10 brush, in the Gun's LOS: two MP in one expenditure (C6.17), the German Defensive First Fire window open.
+      f.act({ type: 'vmove.start', vehicle: v });
+      f.settle('am');
+      f.act({ type: 'move.step', to: 'uCC10' });
+    },
+  },
+  {
+    id: 'ord-passengers',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Passengers: board, ride and unload (D6.4, D6.5)',
+    description:
+      'German Turn 1 Movement Phase on the ordnance test bed. The Opel 6700 truck (21 PP) stands in F7 with a 2-4-7 HS and its LMG beside it. Select the HS, start its move and choose "Board" on the wheel: one MF, the truck keeps a quarter of its 28 MP for each MF the HS has left. Then take the truck up and drive it; stopped, "Unload Passengers" puts the HS beneath it for 7 MP.',
+    build(f) {
+      ordnanceSetup(f);
+      ordnanceFirstTurn(f);
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'ord-tow-limber',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Towing: limbering beside the tow vehicles (C10.2)',
+    description:
+      'German Turn 1 Prep Fire Phase on the ordnance test bed. The crew of the 7.5cm INF Gun stands with the Opel 6700 in F7, the crew of the 10.5cm ART with the SdKfz 7 in F8. Right-click a Gun\'s hex and choose "Limber" on the wheel, then its CA on the ring: neither Gun nor crew may fire again this Player Turn. In the MPh the truck or tractor, Stopped in the hex, may then hook it up.',
+    build(f) {
+      ordnanceSetup(f, { 'ge.228c#3': 'uF7', 'ge.228c#4': 'uF8' });
+      ordnanceFirstTurn(f);
+      f.until('PFPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'ord-tow-hook',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Towing: hook up, tow and unhook (C10.1, C10.11, C10.12)',
+    description:
+      'German Turn 1 Movement Phase on the ordnance test bed: the INF Gun (F7, with the Opel 6700) and the 10.5cm ART (F8, with the SdKfz 7) were limbered in the PFPh. Take a vehicle up with "Stay put" and choose "Hook up" on its wheel (half its MP; two-thirds for the ART\'s circled M#), with or without loading the crew. Gun, crew and vehicle are then TI. Next turn the vehicle tows at +1 MP a hex and "Unhook" sets the Gun down.',
+    build(f) {
+      DEV_FIXTURES.find((x) => x.id === 'ord-tow-limber')!.build(f);
+      f.act({ type: 'gun.limber', gun: f.sw('ge', 'ge.INF75') });
+      f.act({ type: 'gun.limber', gun: f.sw('ge', 'ge.AR105') });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'ord-bore-choice',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Ordnance: Bore Sighting at setup (C6.4, C6.42)',
+    description:
+      'The ordnance test bed after the German setup, before the Americans enter: as the Scenario Defender the Germans may now record one Bore Sighted Location for each Gun, MMG, HMG and light mortar. Click a weapon\'s hex (amber), then a green hex; Done when finished.',
+    build(f) {
+      ordnanceSetup(f, { 'ge.228c#1': 'uP8' }, { 'ge.AT75L': caFacing(f, 'uP8', ['uU8', 'uGG8'], ['uS4']) });
+    },
+  },
+  {
+    id: 'ord-bore-sight',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Ordnance: a Bore Sighted Location (C6.4, C6.42)',
+    description:
+      'German Turn 2 Prep Fire Phase on the ordnance test bed. As the Scenario Defender the Germans Bore Sighted U8 with the 75L AT Gun in P8 during setup (a secret the Americans cannot see); the M4A3 drove into U8. Fire the Gun at it: the shot preview shows Case M -2, and once fired the log tells both sides the Location was Bore Sighted. Move the Gun, or a vehicle\'s VCA change, and the Bore Sighting is lost for good (C6.43).',
+    build(f) {
+      ordnanceSetup(f, { 'ge.228c#1': 'uP8' }, { 'ge.AT75L': caFacing(f, 'uP8', ['uU8', 'uGG8'], ['uS4']) });
+      f.act({ type: 'boreSight.set', weapon: f.sw('ge', 'ge.AT75L'), loc: 'uU8' });
+      f.act({ type: 'boreSight.done' });
+      ordnanceEntry(f, { 'am.M4A3#1': 8 });
+      f.until('MPh', { turn: 1, attacker: 'am' });
+      driveToward(f, 'am.M4A3', 'uU8', 'uGG8');
+      f.until('MPh', { turn: 2, attacker: 'am' });
+      driveToward(f, 'am.M4A3', 'uU8');
+      f.until('PFPh', { turn: 2, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'ord-acquired',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Ordnance: an acquired tank in the next Player Turn (C6.5, C6.53)',
+    description:
+      'American Turn 3 Defensive Fire Phase on the ordnance test bed. In its Turn 2 Prep Fire Phase the 75L AT Gun in P8 fired at the M4A3 in U8 (the dice decided the outcome: unless it destroyed the tank or the Gun malfunctioned, the Gun placed a -1 Acquired counter on it). The tank has not moved since: Final Fire at it now takes Case N\'s -1 (or -2 after a second shot this phase). A shot at the M5A1 in S4 instead loses the acquisition.',
+    build(f) {
+      DEV_FIXTURES.find((x) => x.id === 'ord-gun-ca')!.build(f);
+      const gun = f.unit('ge', 'ge.AT75L');
+      const shot = f.engine.legalActions(f.state, 'ge').find((a) => a.type === 'fire.ordnance' && (a['shot'] as { weapon: string; target: string; targetType: string }).weapon === gun && (a['shot'] as { target: string }).target === 'uU8' && (a['shot'] as { targetType: string }).targetType === 'VTT');
+      if (!shot) throw new Error('Fixture: the 75L has no shot at the M4A3');
+      f.act({ type: 'fire.ordnance', shot: shot['shot'] });
+      f.until('DFPh', { turn: 3, attacker: 'am' });
+    },
+  },
 );
 
 /**
@@ -4946,6 +5213,785 @@ DEV_FIXTURES.push(
       f.act({ type: 'prisoners.abandon', units: [freed] });
       f.advance([f.unit('ge', 'ge.467', 2)], 'uGG9');
       f.until('APh', { turn: 1, attacker: 'ru' });
+    },
+  },
+);
+
+/*
+ * T26 Ordnance (ASLRB C2-C6, C13): the Germans set up on board u's west half with a Gun of every class, the Americans enter
+ * wholly along the east edge on Turn 1. `ordnanceSetup` places the Germans (each crew with its Gun, every Gun's Covered Arc
+ * facing east, `ca` overriding it), the default hexes on hexrows C and D out of the way; the Americans set up offboard as
+ * the engine places them, to enter in their Turn 1 MPh.
+ */
+const GE_T26: [string, number][] = [['ge.L91', 1], ['ge.L81', 1], ['ge.228c', 1], ['ge.228c', 2], ['ge.228c', 3], ['ge.228c', 4], ['ge.228c', 5], ['ge.228c', 6], ['ge.228c', 7], ['ge.468', 1], ['ge.467', 1], ['ge.467', 2], ['ge.447', 1], ['ge.pzivj', 1], ['ge.psw2341', 1], ['ge.stuh42', 1], ['ge.228c', 8], ['ge.228c', 9], ['ge.opel', 1], ['ge.sdkfz7', 1], ['ge.247h', 1]];
+/** Where the transports and their HS set up unless a fixture says otherwise: Open Ground, the HS beside the truck. */
+const GE_T26_TRANSPORT: Record<string, HexId> = { 'ge.opel#1': 'uF7', 'ge.sdkfz7#1': 'uF8', 'ge.247h#1': 'uF7' };
+/** T26's German Guns, each with the crew (`ge.228c#n`) that holds it. */
+const GE_T26_GUNS: [string, string][] = [['ge.AT75L', 'ge.228c#1'], ['ge.AT50L', 'ge.228c#2'], ['ge.INF75', 'ge.228c#3'], ['ge.AR105', 'ge.228c#4'], ['ge.AA20L4', 'ge.228c#5'], ['ge.AA37L8', 'ge.228c#6'], ['ge.MTR81s', 'ge.228c#7'], ['ge.RCL75s', 'ge.228c#8'], ['ge.RCL105', 'ge.228c#9']];
+
+/** The hexspine (0-5) whose Covered Arc from `from` takes in every hex of `inArc` and none of `outArc`. */
+function caFacing(f: FixtureBuilder, from: HexId, inArc: HexId[], outArc: HexId[] = []): number {
+  const map = statics(f.engine.env(f.state)).map;
+  const cube = (h: HexId) => map.hex(h)!.cube;
+  const ca = [0, 1, 2, 3, 4, 5].find((c) => inArc.every((h) => inCoveredArc(cube(from), c, cube(h))) && outArc.every((h) => !inCoveredArc(cube(from), c, cube(h))));
+  if (ca === undefined) throw new Error(`Fixture: no Covered Arc from ${from} takes in ${inArc.join(', ')} and leaves out ${outArc.join(', ')}`);
+  return ca;
+}
+
+function ordnanceSetup(f: FixtureBuilder, ge: Record<string, string> = {}, ca: Record<string, number> = {}): void {
+  const at: Record<PieceId, HexId> = {};
+  GE_T26.forEach(([def, n], i) => (at[byKey(f, 'ge', key(def, n))] = ge[key(def, n)] ?? GE_T26_TRANSPORT[key(def, n)] ?? (i < 8 ? `uC${i + 2}` : i < 16 ? `uD${i - 6}` : `uE${i - 14}`)));
+  const guns: Record<PieceId, { ca: number }> = {};
+  for (const [gun] of GE_T26_GUNS) {
+    const id = f.sw('ge', gun);
+    const crewHex = at[byKey(f, 'ge', GE_T26_GUNS.find(([g]) => g === gun)![1])]!;
+    guns[id] = { ca: ca[gun] ?? caFacing(f, crewHex, [`uGG${Number(crewHex.slice(2)) || 5}`]) };
+  }
+  f.setup('ge', at, {}, { guns, noCz: 'all' });
+}
+
+/**
+ * The Americans' offboard setup in their Turn 1 RPh (`f.until` the MPh first): the engine's default, with each unit of `at`
+ * ("def#n" → board row) waiting across from that row's east edge hex (GG), so it enters there.
+ */
+function ordnanceEntry(f: FixtureBuilder, at: Record<string, number>): void {
+  for (let i = 0; i < 40 && f.decision.kind !== 'offboardSetup'; i++) f.pass();
+  const dflt = f.engine.legalActions(f.state, 'am').find((x) => x.type === 'setup.offboard');
+  if (!dflt) throw new Error('Fixture: no American offboard setup');
+  const { side: _s, decisionId: _d, ...rest } = dflt;
+  const placements = { ...(rest['placements'] as Record<PieceId, string>) };
+  for (const [k, row] of Object.entries(at)) placements[byKey(f, 'am', k)] = `u#33${row}`;
+  f.act({ ...rest, placements } as Step);
+}
+
+/**
+ * The Americans' Turn 1 on the ordnance test bed for a fixture set in the German Turn 1: the M8 armored car enters at
+ * GG1, far from the Germans, and stops; the rest stay off board. Offboard units that do not enter on their turn are
+ * eliminated, and with no American unit left the game would end at once where the VC are then settled (the American
+ * "all" needs Casualty VP no one is left to take).
+ */
+function ordnanceFirstTurn(f: FixtureBuilder): void {
+  ordnanceEntry(f, { 'am.M8AC#1': 1 });
+  f.until('MPh', { turn: 1, attacker: 'am' });
+  driveToward(f, 'am.M8AC', 'uGG1', 'uGG1');
+}
+
+/** The cheapest path from `from` to `to` (both included) over Open Ground, brush and orchard (Open Ground preferred), for a vehicle to drive along. */
+function openPath(f: FixtureBuilder, from: HexId, to: HexId): HexId[] {
+  const map = statics(f.engine.env(f.state)).map;
+  const step = (h: HexId): number | null => {
+    const t = map.hex(h)?.terrain;
+    return t === 'open' ? 1 : t === 'brush' || t === 'orchard' ? 3 : null;
+  };
+  const cost = new Map<HexId, number>([[from, 0]]);
+  const prev = new Map<HexId, HexId>();
+  const open: HexId[] = [from];
+  while (open.length) {
+    open.sort((a, b) => cost.get(a)! - cost.get(b)!);
+    const h = open.shift()!;
+    if (h === to) break;
+    for (const n of map.neighbors(h)) {
+      const c = step(n);
+      if (c === null) continue;
+      const nc = cost.get(h)! + c;
+      if (nc >= (cost.get(n) ?? Infinity)) continue;
+      cost.set(n, nc);
+      prev.set(n, h);
+      open.push(n);
+    }
+  }
+  if (!cost.has(to)) throw new Error(`Fixture: no path from ${from} to ${to}`);
+  const path: HexId[] = [];
+  for (let h: HexId | undefined = to; h; h = prev.get(h)) path.unshift(h);
+  return path;
+}
+
+/**
+ * Drive the American vehicle `def` toward `to` over Open Ground (from the east edge hex `edge` while it waits offboard), as far
+ * as its MP take it this MPh, stopping there; `f.unit` in a later MPh drives it on. Ends the move unless `end` is false.
+ */
+function driveToward(f: FixtureBuilder, def: string, to: HexId, edge = 'uGG8', end = true): void {
+  const v = f.unit('am', def);
+  const p = f.state.pieces[v]!;
+  const from = p.loc.kind === 'hex' ? p.loc.hex : edge;
+  const path = openPath(f, from, to);
+  drive(f, v, p.loc.kind === 'hex' ? path.slice(1) : path, end, true);
+}
+
+DEV_FIXTURES.push(
+  {
+    id: 'latw-atmm',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'ATMM: German Infantry against a Sherman in its Location (C13.7)',
+    description:
+      'American Turn 3 Movement Phase on the ordnance test bed (September 1944). The M4A3 drove in to Q8 in Turns 1 and 2, beside the German 4-6-7 with its PSK in P8. Drive the M4A3 into P8: the German wheel on P8 offers CC Reaction Fire with and without an ATMM (D7.21, C13.7). Pass it, and in the CCPh the Germans attack the tank: the attack card in the Close Combat panel has an "ATMM" chip, greyed with its reason where the unit may not make the check (pinned, unarmed, before 1944). With it the attack starts with an ATMM Check dr (+1 HS/crew, +2 SMC, +1 CX): 1-3 gives the attack -3, an Original 6 pins the unit (CCV -1) and it still attacks; an Original CC DR 12 voids the -3.',
+    build(f) {
+      ordnanceSetup(f, { 'ge.467#1': 'uP8' });
+      ordnanceEntry(f, { 'am.M4A3#1': 8 });
+      f.until('MPh', { turn: 1, attacker: 'am' });
+      driveToward(f, 'am.M4A3', 'uQ8', 'uGG8');
+      f.until('MPh', { turn: 2, attacker: 'am' });
+      driveToward(f, 'am.M4A3', 'uQ8');
+      f.until('MPh', { turn: 3, attacker: 'am' });
+    },
+  },
+  {
+    id: 'ord-canister',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Canister: an M5A1 two hexes from German squads (C8.4)',
+    description:
+      'American Turn 3 Prep Fire Phase on the ordnance test bed. The M5A1 drove in to R5, two hexes from the German 4-6-7s in P5 and P6. Right-click R5 and fire the 37LL: "Canister (C7, 12 FP)" is listed with the other rounds. Pick it and every vertex two hexsides away that the turret may bear on is a numbered corner on the map; right-click P5 or P6 to fire at one from the wheel (each greyed with its reason where it may not). No To Hit DR: the IFT DR is also the Depletion, breakdown and ROF DR, and every Location of the vertex in LOS is attacked with its own TEM (C8.4).',
+    build(f) {
+      ordnanceSetup(f, { 'ge.467#1': 'uP5', 'ge.467#2': 'uP6' });
+      ordnanceEntry(f, { 'am.M5A1#1': 5 });
+      f.until('MPh', { turn: 1, attacker: 'am' });
+      driveToward(f, 'am.M5A1', 'uR5', 'uGG5');
+      f.until('MPh', { turn: 2, attacker: 'am' });
+      driveToward(f, 'am.M5A1', 'uR5');
+      f.until('PFPh', { turn: 3, attacker: 'am' });
+    },
+  },
+  {
+    id: 'ord-gun-ca',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Ordnance: a Gun with one tank in its Covered Arc and one outside it (C5.1, C3.21)',
+    description:
+      'German Turn 2 Prep Fire Phase on the ordnance test bed. The 75L AT Gun and its crew stand in P8 with their Covered Arc facing east: the M4A3 that drove in to U8 is inside it, the M5A1 in S4 outside it. Fire at the M4A3 with no Case A; fire at the M5A1 and the Gun turns first, adding Case A (+3 for the first hexspine of a non-turreted Gun, +1 each after: C5.1). The shot preview names each lettered Case.',
+    build(f) {
+      ordnanceSetup(f, { 'ge.228c#1': 'uP8' }, { 'ge.AT75L': caFacing(f, 'uP8', ['uU8', 'uGG8'], ['uS4']) });
+      ordnanceEntry(f, { 'am.M4A3#1': 8, 'am.M5A1#1': 5 });
+      f.until('MPh', { turn: 1, attacker: 'am' });
+      driveToward(f, 'am.M4A3', 'uU8', 'uGG8');
+      driveToward(f, 'am.M5A1', 'uS4', 'uGG5');
+      f.until('MPh', { turn: 2, attacker: 'am' });
+      driveToward(f, 'am.M4A3', 'uU8');
+      driveToward(f, 'am.M5A1', 'uS4');
+      f.until('PFPh', { turn: 2, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'ord-spotter',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Mortar Spotters and Spotted Fire (C9.3, C9.31)',
+    description:
+      'German Turn 2 Prep Fire Phase on the ordnance test bed. The 4-6-8 with the 50mm light mortar stands in O6, from where it cannot see the M5A1 that drove in to S4; the 8-1 and a 4-6-7 in P6 beside it can. Right-click O6: "Designate a Spotter for the 50* MTR…" puts a handle on each of the two in P6 (ASLRB C9.3). Then fire the mortar: each Area shot is listed again "spotted by" the Spotter, traced from its LOS at +2 To Hit and one less ROF, the Spotter using a SW this phase (C9.31).',
+    build(f) {
+      ordnanceSetup(f, { 'ge.468#1': 'uO6', 'ge.L81#1': 'uP6', 'ge.467#1': 'uP6' });
+      ordnanceEntry(f, { 'am.M5A1#1': 5 });
+      f.until('MPh', { turn: 1, attacker: 'am' });
+      driveToward(f, 'am.M5A1', 'uS4', 'uGG5');
+      f.until('MPh', { turn: 2, attacker: 'am' });
+      driveToward(f, 'am.M5A1', 'uS4');
+      f.until('PFPh', { turn: 2, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'ord-tk-results',
+    scenarioId: 'asl-testbed-ordnance',
+    title: 'Ordnance: To Kill results in full ASL: burning wreck, Crew Survival, Immobilization TC (C7.6, D5.5, D5.6)',
+    description:
+      'The ordnance test bed after the Germans\' Prep Fire. Every German Gun able to fire at the M4A3 in U8 and the M5A1 in S4 did, Player Turn after Player Turn, until a To Kill result of full ASL came up (the dice decide which): a burning wreck under its Blaze counter, its smoke +2 on any LOS through U8 or S4 and one MF/MP more to enter (ASLRB C7.6, B25.14); a plain wreck with its crew surviving beneath it as a 1-2-6 in Hazardous Movement (D5.6); or an Immobilized tank whose crew took its TC, Abandoned on a failure (D5.5). The log says which, with the DR.',
+    build(f) {
+      DEV_FIXTURES.find((x) => x.id === 'ord-gun-ca')!.build(f);
+      const done = () => f.events.some((e) => e.type === 'asl.wreck.burning' || e.type === 'asl.vehicle.crewSurvival' || e.type === 'asl.vehicle.immobilizationTc');
+      for (let turn = 2; turn < 7 && !done(); turn++) {
+        f.until('PFPh', { turn, attacker: 'ge' });
+        for (let k = 0; k < 20 && !done() && f.state.phase === 'PFPh'; k++) {
+          const shot = f.engine.legalActions(f.state, 'ge').find((a) => a.type === 'fire.ordnance' && (a['shot'] as { targetType: string }).targetType === 'VTT');
+          if (!shot) break;
+          f.act({ type: 'fire.ordnance', shot: shot['shot'] });
+          f.settle('ge');
+        }
+      }
+      if (!done()) throw new Error('Fixture: no full ASL To Kill result came up');
+    },
+  },
+);
+
+/*
+ * T27 Full ASL Test Bed: Artillery (ASLRB C1). The Russians set up first on board u, the Germans on board v (hexes numbered
+ * 1-8), and the Germans move first. The German 9-2 holds the radio of the 105mm battery in the L7 building; the 8-1 holds
+ * the Field Phone of the 81mm battalion mortar battery in the E7 woods, hidden with a 4-6-7 (SSR 2); the Russian 9-1 holds the radio
+ * of the 122mm battery in the I4 stone building; the Russian 76mm battery has an Offboard Observer at GG5.
+ */
+const RU_T27: [string, string][] = [
+  ['ru.L91#1', 'uI4'], ['ru.L81#1', 'uK4'], ['ru.447#1', 'uI4'], ['ru.447#2', 'uK5'], ['ru.447#3', 'uT3'], ['ru.447#4', 'uT4'],
+  ['ru.447#5', 'uM5'], ['ru.447#6', 'uQ6'], ['ru.426#1', 'uN6'], ['ru.426#2', 'uR6'],
+];
+const GE_T27: [string, string][] = [
+  ['ge.L92#1', 'vL7'], ['ge.L81#1', 'vE7'], ['ge.L80#1', 'vR7'], ['ge.467#1', 'vL7'], ['ge.467#2', 'vP7'], ['ge.467#3', 'vE7'],
+  ['ge.467#4', 'vS7'], ['ge.467#5', 'vT7'], ['ge.467#6', 'vF7'],
+];
+function artillerySetup(f: FixtureBuilder, o: { hidePhone?: boolean; preReg?: HexId } = {}) {
+  const at = (side: SideId, list: [string, string][]) => Object.fromEntries(list.map(([k, hex]) => [byKey(f, side, k), hex])) as Record<PieceId, HexId>;
+  // C1.73: the 81mm battery's Pre-Registered hex, recorded before either side sets up: by default the map's first hex, far
+  // from where the fixtures call it.
+  if (f.decision.kind === 'asl.oba.preRegister') f.act({ type: 'asl.oba.preRegister', hexes: { 'ge-81': [o.preReg ?? [...statics(f.engine.env(f.state)).map.hexes()].map((h) => h.id).sort()[0]!] } });
+  f.setup('ru', at('ru', RU_T27), {}, { noCz: 'all' });
+  const hidden = o.hidePhone === false ? [] : [byKey(f, 'ge', 'ge.L81#1'), byKey(f, 'ge', 'ge.467#3')];
+  f.setup('ge', at('ge', GE_T27), {}, { noCz: 'all', ...(hidden.length ? { hidden } : {}) });
+}
+/**
+ * Call `batteries` at the start of each phase their side may call them in, until one has both Contact and Access (a radio
+ * broken down on a 12 is repaired in its side's RPh). Returns that battery. Called before the first Player Turn's PFPh;
+ * the phases come in the order of play whichever side moves first (the second side's first chance is the DFPh of the
+ * first side's Player Turn). The first `skip` chances are let go, so the dice fall otherwise for the later ones.
+ */
+function contactUntilAccess(f: FixtureBuilder, side: SideId, batteries: string[], skip = 0): string {
+  const other = side === 'ge' ? 'ru' : 'ge';
+  const first = f.state.attacker === side;
+  let chances = 0;
+  const repair = (turn: number) => {
+    f.until('RPh', { turn, attacker: side });
+    const radio = Object.values(f.state.pieces).find((p) => p.side === side && p.defId.endsWith('.Radio'));
+    const d = f.engine.currentDecision(f.state);
+    if (radio?.tags['malf'] === true && radio.loc.kind === 'held' && d?.owner === side) {
+      const a = { type: 'rally.repair', unit: radio.loc.by, sw: radio.id, side, decisionId: d.id } as Action;
+      if (!f.engine.validate(f.state, a)) f.act({ type: 'rally.repair', unit: radio.loc.by, sw: radio.id });
+    }
+  };
+  const call = (turn: number, phase: 'PFPh' | 'DFPh'): string | null => {
+    f.until(phase, { turn, attacker: phase === 'PFPh' ? side : other });
+    f.settle(side);
+    if (chances++ < skip) return null;
+    for (const battery of batteries) {
+      if (f.engine.legalActions(f.state, side).some((a) => a.type === 'asl.oba.contact' && a['battery'] === battery)) f.act({ type: 'asl.oba.contact', battery });
+      const st = batteryState(f.engine.env(f.state), battery);
+      if (st.contact && st.access) return battery;
+    }
+    return null;
+  };
+  for (let turn = 1; turn <= 8; turn++) {
+    let got: string | null;
+    if (first) {
+      if (turn > 1) repair(turn);
+      got = call(turn, 'PFPh') ?? call(turn, 'DFPh');
+    } else {
+      got = call(turn, 'DFPh');
+      if (!got) {
+        repair(turn);
+        got = call(turn, 'PFPh');
+      }
+    }
+    if (got) return got;
+  }
+  throw new Error(`Fixture: no Contact and Access for ${batteries.join(', ')}`);
+}
+
+/**
+ * The first of `ways` that reaches its position from here: each is tried on a copy of the game, and the actions of the one
+ * that gets there are kept. For a position the dice must give (a Battery Access drawn, say): the ways differ in what is
+ * rolled before it, so whatever the match seed one of them almost surely gets there, by the rules as played.
+ */
+function firstWay(f: FixtureBuilder, ways: ((x: FixtureBuilder) => void)[]): void {
+  let last: unknown = null;
+  for (const way of ways) {
+    const x = new FixtureBuilder(f.engine, f.state);
+    try {
+      way(x);
+    } catch (e) {
+      last = e;
+      continue;
+    }
+    f.actions.push(...x.actions);
+    f.events.push(...x.events);
+    f.state = x.state;
+    return;
+  }
+  throw last instanceof Error ? last : new Error('Fixture: no way reached the position');
+}
+
+/** The hex an AR is aimed at: the nearest Russian-held hex whose Base Level the battery's Observer sees (C1.333). */
+function obaTarget(f: FixtureBuilder, battery: string): HexId {
+  const env = f.engine.env(f.state);
+  const def = obaBattery(env, battery)!;
+  const obs = currentObserver(env, def);
+  const from = obs?.loc.kind === 'hex' ? obs.loc.hex : def.offboard?.hex;
+  const map = statics(env).map;
+  const hexes = [...new Set(Object.values(f.state.pieces).flatMap((p) => (p.side !== def.side && p.loc.kind === 'hex' ? [p.loc.hex] : [])))].sort();
+  const seen = hexes.filter((h) => seesBase(env, def, h)).sort((a, b) => (from ? map.distance(from, a) - map.distance(from, b) : 0) || a.localeCompare(b));
+  if (seen[0]) return seen[0];
+  // None in view: the farthest hex (up to six away) whose Base Level he sees.
+  const any = [...map.hexes()].map((h) => h.id).filter((h) => !from || (map.distance(from, h) >= 1 && map.distance(from, h) <= 6)).sort((a, b) => (from ? map.distance(from, b) - map.distance(from, a) : 0) || a.localeCompare(b));
+  const hex = any.find((h) => seesBase(env, def, h));
+  if (!hex) throw new Error(`Fixture: the ${battery} Observer sees no hex`);
+  return hex;
+}
+/**
+ * Play the side's batteries' request sequences until `until` holds for one of them at the start of one of its fire phases
+ * (returned): each phase it may call in, each battery calls (or keeps) Contact, an AR goes on `obaTarget` for a SR, and a SR
+ * that will not do is Corrected back there (or Cancelled and placed again). A radio broken down is repaired in the RPh.
+ */
+function obaReach(f: FixtureBuilder, side: SideId, batteries: string[], until: (f: FixtureBuilder, battery: string) => boolean): string {
+  const other = side === 'ge' ? 'ru' : 'ge';
+  for (let guard = 0; guard < 24; guard++) {
+    for (const battery of batteries) {
+      for (let k = 0; k < 6; k++) {
+        const env = f.engine.env(f.state);
+        if (until(f, battery)) return battery;
+        const step = obaStep(env, battery);
+        if (step === 'ar') f.act({ type: 'asl.oba.ar', battery, hex: obaTarget(f, battery) });
+        else if (step === 'options') {
+          const hex = obaTarget(f, battery);
+          if (!correctIllegal(env, side, battery, hex)) f.act({ type: 'asl.oba.correct', battery, hex });
+          else if (!cancelIllegal(env, side, battery)) f.act({ type: 'asl.oba.cancel', battery });
+          else f.act({ type: 'asl.oba.leave', battery });
+        } else if (step === null && f.engine.legalActions(f.state, side).some((a) => a.type === 'asl.oba.contact' && a['battery'] === battery)) f.act({ type: 'asl.oba.contact', battery });
+        else break;
+      }
+    }
+    // The next phase the side may call in.
+    if (f.state.phase === 'PFPh' && f.state.attacker === side) f.until('DFPh', { turn: f.state.turn, attacker: other });
+    else {
+      const turn = f.state.turn + 1;
+      f.until('RPh', { turn, attacker: side });
+      const radio = Object.values(f.state.pieces).find((p) => p.side === side && p.defId.endsWith('.Radio'));
+      const d = f.engine.currentDecision(f.state);
+      if (radio?.tags['malf'] === true && radio.loc.kind === 'held' && d?.owner === side) {
+        const a = { type: 'rally.repair', unit: radio.loc.by, sw: radio.id, side, decisionId: d.id } as Action;
+        if (!f.engine.validate(f.state, a)) f.act({ type: 'rally.repair', unit: radio.loc.by, sw: radio.id });
+      }
+      f.until('PFPh', { turn, attacker: side });
+    }
+    f.settle(side);
+  }
+  throw new Error(`Fixture: no battery of ${batteries.join(', ')} reached its position`);
+}
+
+DEV_FIXTURES.push(
+  {
+    id: 'oba-phone-hip',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'Setting up a Field Phone and its Observer hidden (C1.23)',
+    description:
+      'German setup on the artillery test bed; the Russians have set up. Drop the 8-1 with the Field Phone of the 81mm battalion mortar battery in the v E7 woods and right-click him: the setup wheel offers to hide him with his Field Phone by his own right (Concealment Terrain, no special rule needed: the hint cites C1.23); a 4-6-7 hides only by the card\'s SSR 2, its hint citing that rule and its one-squad allowance. Hiding him in an open hex is refused: \"only in Concealment Terrain (ASLRB C1.23, A12.3)\".',
+    build(f) {
+      if (f.decision.kind === 'asl.oba.preRegister') f.act({ type: 'asl.oba.preRegister', hexes: { 'ge-81': [[...statics(f.engine.env(f.state)).map.hexes()].map((h) => h.id).sort()[0]!] } });
+      const at = Object.fromEntries(RU_T27.map(([k, hex]) => [byKey(f, 'ru', k), hex])) as Record<PieceId, HexId>;
+      f.setup('ru', at, {}, { noCz: 'all' });
+    },
+  },
+  {
+    id: 'oba-call',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'Calling Offboard Artillery: Radio Contact and the Battery Access draw (C1.2, C1.21, C1.211)',
+    description:
+      'German Turn 1 Prep Fire Phase, before any attack. Right-click the 9-2 in the L7 building: "Radio Contact (105mm battery)" makes the Contact DR (≤ 8) on the battery card; made, a Battery Access chit is drawn from its pile (8 black, 3 red) in front of both players: black gives Access, red does not. The 8-1 in the E7 woods (hidden) calls the 81mm battalion mortar battery on his Field Phone (≤ 11; 9 black, 3 red: Pre-Registered). Either one used, the leader is marked Prep Fire and may do nothing else this phase, nor move in the MPh (C1.6). Fire anything first and both entries are greyed: Contact is made only at the start of the phase.',
+    build(f) {
+      artillerySetup(f);
+      f.until('PFPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'oba-contact-made',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'A battery with Contact and Access, its Observer spent for the phase (C1.21, C1.6)',
+    description:
+      'A German battery has just made Contact and drawn a black chit: the 105mm on the 9-2\'s radio, else the 81mm on the 8-1\'s Field Phone (the fixture calls both each phase until one has): its card shows Contact and Access, the black chit beside the pile. Its Observer is spent: his wheel greys every other action (C1.6). Placing an Aerial Request is the next step (C1.3).',
+    build(f) {
+      artillerySetup(f);
+      contactUntilAccess(f, 'ge', ['ge-105', 'ge-81']);
+    },
+  },
+  {
+    id: 'oba-maintain',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'Maintaining Contact in the next fire phase: -1 (C1.22), or losing it and Access by not rolling',
+    description:
+      'A German battery (the 105mm on the 9-2\'s radio, else the 81mm on the 8-1\'s Field Phone) made Contact and Access in an earlier phase; this is the next phase the Germans may call it in, before any German attack. Right-click its Observer: "Maintain Radio Contact" rolls at -1 (-2 for the 81mm battalion mortar battery) and, made, draws again (the black chit drawn before is removed for good). End the phase, or fire first, without it and the battery loses Contact and Access (voluntary loss, C1.22).',
+    build(f) {
+      artillerySetup(f);
+      contactUntilAccess(f, 'ge', ['ge-105', 'ge-81']);
+      // The next phase the Germans may call in: the DFPh of the Russian Player Turn, or the next German PFPh.
+      if (f.state.phase === 'PFPh') f.until('DFPh', { turn: f.state.turn, attacker: 'ru' });
+      else f.until('PFPh', { turn: f.state.turn + 1, attacker: 'ge' });
+      f.settle('ge');
+    },
+  },
+  {
+    id: 'oba-ar-placed',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'The AR placed and the SR landed (C1.3, C1.31, C1.322)',
+    description:
+      'A German battery made Contact and Access (the 105mm on the 9-2\'s radio, else the 81mm on the 8-1\'s Field Phone) and its Observer placed an AR on the nearest Russian-held hex he sees (else a hex in his view): the Accuracy dr (≤ 2, plus any Hindrance drm) put the SR there, or the Error DR drifted it along the AR counter\'s hexside the coloured die named, as many hexes as the white one. The SR counter stands on the map; the battery and its Observer are done for the phase (right-click him: "Done for this phase").',
+    build(f) {
+      artillerySetup(f);
+      obaReach(f, 'ge', ['ge-105', 'ge-81'], (x, b) => !!batteryState(x.engine.env(x.state), b).sr && obaStep(x.engine.env(x.state), b) === 'done');
+    },
+  },
+  {
+    id: 'oba-sr-options',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'A SR onboard: leave it, Correct it, Convert it or Cancel it (C1.33-C1.336, C1.4)',
+    description:
+      'A German battery (the 105mm, else the 81mm) has a SR on the map from an earlier phase and has just regained (or kept) Contact, with Access. Right-click its Observer, or the SR: one of the options must be taken before the Germans fire or end the phase. "Correct the SR…" picks a hex within 18 on the map (an error strays at most a hex for every three Corrected); "Correct, then Convert…" adds +1/+2 to the Accuracy dr at 7-12/13-18 hexes; "Convert to FFE:1 (HE)" needs a LOS to the SR\'s Base Level, or to its Blast Height and a Known enemy beside it.',
+    build(f) {
+      artillerySetup(f);
+      obaReach(f, 'ge', ['ge-105', 'ge-81'], (x, b) => obaStep(x.engine.env(x.state), b) === 'options');
+    },
+  },
+  {
+    id: 'oba-convert-ready',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'A SR ready to Convert to FFE:1 (C1.333, C1.21)',
+    description:
+      'A German battery\'s SR (the 105mm, else the 81mm) stands where its Observer sees the Base Level of its hex, Contact and Access held. Right-click the Observer or the SR: "Convert to FFE:1 (HE)" turns it into a HE Concentration FFE:1 (its Blast Area the hex and the six around it), drawing an extra chit first if an enemy unit in or beside it is not Known to the Observer (C1.21).',
+    build(f) {
+      artillerySetup(f);
+      obaReach(f, 'ge', ['ge-105', 'ge-81'], (x, b) => obaStep(x.engine.env(x.state), b) === 'options' && !convertIllegal(x.engine.env(x.state), 'ge', b));
+    },
+  },
+  {
+    id: 'oba-offboard-observer',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'An Offboard Observer: Contact and Maintenance automatic (C1.63)',
+    description:
+      'German Turn 1 Defensive Fire Phase. The Russian 76mm battery\'s Offboard Observer is at Level 2 of GG5: right-click GG5, "Radio Contact (76mm battery)" makes Contact with no DR and the Battery Access draw follows (6 black, 2 red: Plentiful). The 9-1 in I4 calls the 122mm battery on his radio (≤ 7 in 1942; 5 black, 3 red: Scarce).',
+    build(f) {
+      artillerySetup(f);
+      f.until('DFPh', { turn: 1, attacker: 'ge' });
+      f.settle('ru');
+    },
+  },
+  {
+    id: 'oba-ffe2-waiting',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'A FFE:2 at the start of the next friendly fire phase: resolved with or without Contact (C1.5, C1.22, C1.54)',
+    description:
+      'A German FFE:1 was Converted, resolved against everything in its seven-hex Blast Area and flipped to FFE:2. Now it is the next German fire phase. Before any attack the battery must settle its FFE: right-click the Observer for "Radio Contact" (made, the Observer may Correct, Leave or Cancel it; failed, the FFE is resolved at once), or right-click the FFE for "Fire the FFE without Contact". Either way every unit in the Blast Area is attacked, each hex with its own DR, and the counter turns to FFE:C. Every German fire entry is greyed until then. German units inside the Blast Area have their Morale lowered by one (C1.54).',
+    build(f) {
+      artillerySetup(f);
+      const battery = obaReach(f, 'ge', ['ge-105', 'ge-81'], (x, b) => obaStep(x.engine.env(x.state), b) === 'options' && !convertIllegal(x.engine.env(x.state), 'ge', b));
+      f.act({ type: 'asl.oba.convert', battery, mission: 'he' });
+      // C1.5: "the next friendly PFPh/DFPh (whichever comes first)".
+      if (f.state.phase === 'PFPh') f.until('DFPh', { turn: f.state.turn, attacker: 'ru' });
+      else f.until('PFPh', { turn: f.state.turn + 1, attacker: 'ge' });
+      f.settle('ge');
+    },
+  },
+  {
+    id: 'oba-harass',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'Harassing Fire: a 19-hex blue FFE (C1.72)',
+    description:
+      'A German battery (the 105mm, else the 81mm) Converted its SR to Harassing Fire: the blue FFE:1 has been resolved over its 19-hex Blast Area (the hex and every hex within two) at the Firepower Chart\'s Harassing column (6 FP for the 105mm, 4 for the 81mm), a Critical Hit at the full FP doubled (C3.75), and stands as a FFE:2. It is no HE Concentration, so it is no LOS Hindrance (C1.57); units entering it are attacked as by any FFE (C1.51).',
+    build(f) {
+      artillerySetup(f);
+      const battery = obaReach(f, 'ge', ['ge-105', 'ge-81'], (x, b) => obaStep(x.engine.env(x.state), b) === 'options' && !convertIllegal(x.engine.env(x.state), 'ge', b, 'harass'));
+      f.act({ type: 'asl.oba.convert', battery, mission: 'harass' });
+    },
+  },
+  {
+    id: 'oba-smoke',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'A SMOKE Concentration: SMOKE in each Blast Area hex (C1.71)',
+    description:
+      'A German battery (the 105mm, else the 81mm) Converted its SR to a SMOKE Concentration: no HE attack and no DR, a ⅝" SMOKE counter in each onboard hex of its seven-hex Blast Area (full in the PFPh, Dispersed in the DFPh, C8.51). The counters disperse at the start of the next German PFPh, and a FFE:2 places more there; in a Mild Breeze they drift (A24.61). Trace a LOS through it: the SMOKE is the Hindrance, the FFE adds none.',
+    build(f) {
+      artillerySetup(f);
+      const battery = obaReach(f, 'ge', ['ge-105', 'ge-81'], (x, b) => obaStep(x.engine.env(x.state), b) === 'options' && !convertIllegal(x.engine.env(x.state), 'ge', b, 'smoke'));
+      f.act({ type: 'asl.oba.convert', battery, mission: 'smoke' });
+    },
+  },
+  {
+    id: 'oba-wp',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'A WP Concentration: a WP NMC in each Blast Area hex, then SMOKE (C1.71, C1.5)',
+    description:
+      'The German 105mm battery (it has WP by the scenario\'s rule) Converted its SR to a WP Concentration: each onboard hex of its seven-hex Blast Area takes its resolution DR (an Original 2 a Critical Hit), every vulnerable unit there a WP NMC (A24.31: a broken one becomes DM), and a WP counter goes in each hex (C1.71). Units entering it are attacked by a WP NMC as by any FFE (C1.51).',
+    build(f) {
+      artillerySetup(f);
+      const battery = obaReach(f, 'ge', ['ge-105'], (x, b) => obaStep(x.engine.env(x.state), b) === 'options' && !convertIllegal(x.engine.env(x.state), 'ge', b, 'wp'));
+      f.act({ type: 'asl.oba.convert', battery, mission: 'wp' });
+    },
+  },
+  {
+    id: 'oba-prereg-access',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'Pre-Registered Fire with Access: the direct FFE:1 on the Pre-Registered hex (C1.731)',
+    description:
+      'The 81mm battalion mortar battery has Contact and Access, its Pre-Registered hex G2, in the view of its 8-1 from the E7 woods (C1.73 needs his LOS to it), and waits for its AR. Right-click the hidden 8-1 in the E7 woods (or the ringed hex): the wheel offers "FFE:1 on a Pre-Registered hex" for each Fire Mission it may fire; the pick puts a FFE:1 straight onto G2, with no SR, resolved at once (C1.731). "Place an AR…" there instead is Accurate on a dr ≤ 4 (C1.732).',
+    build(f) {
+      artillerySetup(f, { preReg: 'uG2' });
+      obaReach(f, 'ge', ['ge-81'], (x, b) => obaStep(x.engine.env(x.state), b) === 'ar');
+    },
+  },
+  {
+    id: 'oba-prereg',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'Pre-Registered Fire: Accurate on ≤ 4, or a FFE:1 at once (C1.73-C1.732)',
+    description:
+      'Before setup the Germans recorded a Pre-Registered hex for the 81mm battalion mortar battery, secretly: G2, in the view of the 8-1 from the E7 woods (C1.73 needs his LOS to it). German Turn 1 Prep Fire Phase: right-click the hidden 8-1 in the E7 woods for "Radio Contact" on his Field Phone. With Access, his wheel offers "FFE:1 on a Pre-Registered hex": it names the Fire Mission and puts it straight onto an AR in the ringed hex, with no SR (C1.731); "Place an AR…" there is Accurate on a dr ≤ 4 with no Hindrance drm, and an error strays half as far (C1.732). Either way the hex is shown to the Russians as it is used.',
+    build(f) {
+      artillerySetup(f, { preReg: 'uG2' });
+      f.until('PFPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'oba-ffe-enter',
+    scenarioId: 'asl-testbed-artillery',
+    title: 'Moving or advancing into a FFE: each unit entering its Blast Area is attacked (C1.51)',
+    description:
+      'The Russian Movement (or Advance) Phase, a German FFE:2 on the map after its first resolution. Move or advance a Russian unit into any hex of the red Blast Area: the FFE attacks it there with its own DR (FFMO and FFNAM apply in the MPh only), and only the units that entered. The FFE is also a +1 LOS Hindrance (C1.57): trace a LOS across it.',
+    build(f) {
+      artillerySetup(f);
+      const battery = obaReach(f, 'ge', ['ge-105', 'ge-81'], (x, b) => obaStep(x.engine.env(x.state), b) === 'options' && !convertIllegal(x.engine.env(x.state), 'ge', b));
+      f.act({ type: 'asl.oba.convert', battery, mission: 'he' });
+      // Converted in the German PFPh: the Russian MPh of this turn; in the German DFPh: the Russian APh that follows it.
+      if (f.state.phase === 'PFPh') f.until('MPh', { turn: f.state.turn, attacker: 'ru' });
+      else f.until('APh', { turn: f.state.turn, attacker: 'ru' });
+    },
+  },
+);
+
+/*
+ * T27B Full ASL Test Bed: Bombardment and Rocket OBA (ASLRB C1.8, C1.9): T27's setup; the German player's pre-game
+ * Bombardment comes after the Sniper counters are placed; the Russian radio calls a 120+mm Rocket OBA battery.
+ */
+/** T27's setup, then every pre-game step but the Bombardment's area (the Sniper counters go where the rule first allows). */
+function bombardSetup(f: FixtureBuilder) {
+  artillerySetup(f);
+  for (let guard = 0; guard < 20 && f.decision.kind !== BOMBARD_DECISION; guard++) f.pass();
+}
+DEV_FIXTURES.push(
+  {
+    id: 'bombard-area',
+    scenarioId: 'asl-testbed-bombardment',
+    title: 'Pre-game Bombardment: designating the area (C1.81)',
+    description:
+      'Setup over and the Sniper counters placed: before play the German player designates the Bombardment area. Click a hex to choose among the areas that contain it: board u or board v whole, or the west or east halves of both boards (A-Q, Q-GG). The composer names the area; Bombard fires it. Six dr then spare the rows they name, and every other hex of the area takes its checks.',
+    build(f) {
+      bombardSetup(f);
+    },
+  },
+  {
+    id: 'bombard-fired',
+    scenarioId: 'asl-testbed-bombardment',
+    title: 'Pre-game Bombardment of board u: the results (C1.82-C1.823)',
+    description:
+      'The German Bombardment has fallen on board u: six dr spared the rows they named; every other hex took its checks: the stone buildings a NMC 9 (rubbled on a failure), each Russian unit a 2MC with its TEM as a negative DRM. Broken units are DM; an Original 12 left a shellhole or a Flame. Play begins with the German Rally Phase.',
+    build(f) {
+      bombardSetup(f);
+      f.act({ type: 'asl.bombard', area: 'u' });
+    },
+  },
+  {
+    id: 'rocket-ar',
+    scenarioId: 'asl-testbed-bombardment',
+    title: 'Rocket OBA: the AR, automatic Error and the FFE (C1.9)',
+    description:
+      'After the German Bombardment of board v, the Russian 9-1 in I4 holds Contact and Access with the 120+mm Rocket OBA battery (in the German DFPh or his own PFPh, as the dice gave). Right-click him: the battery\'s entry is "Rocket FFE…" (an AR on a hex he sees); the other Fire Missions are greyed (HE only, C1.9). Click a hex: no Accuracy dr, the Error DR always, and a FFE:1 with Harassing Fire\'s 19-hex Blast Area at the full 120mm FP where it lands. No SR and no Correction ever; one Fire Mission per battery.',
+    build(f) {
+      bombardSetup(f);
+      // The Bombardment falls on board v (the Russians are on u) or on two halfboards; the Russian radio tries at its first
+      // chance or lets some go. Whatever the match seed, one of these ways draws Access before the game ends.
+      const ways = ['v', 'u.east+v.east', 'u.west+v.west'].flatMap((area) => [0, 1, 2, 3].map((skip) => (x: FixtureBuilder) => {
+        x.act({ type: 'asl.bombard', area });
+        contactUntilAccess(x, 'ru', ['ru-rkt'], skip);
+      }));
+      firstWay(f, ways);
+    },
+  },
+);
+
+/*
+ * T27C Full ASL Test Bed: Barrages (ASLRB E12): T27's setup. Before all setup the German player records his Creeping
+ * Barrage (E12.71), then the 105mm battery's two Pre-Registered hexes and their Barrage options (C1.73, E12.2).
+ */
+/** The Creeping Barrage record: its Pre-Registered hex in board v's row 9 (south of the German setup), aimed at the south edge. */
+function creepRecord(f: FixtureBuilder): CreepRecord {
+  const env = f.engine.env(f.state);
+  const def = obaBattery(env, 'ge-cb')!;
+  const dflt = defaultCreepRecord(env, def)!;
+  const south = statics(env).map.edge('S');
+  for (const col of ['J', 'K', 'I', 'L', 'H'])
+    for (const aim of south) {
+      const rec = { ...dflt, hex: `v${col}9`, aim };
+      if (!creepRecordIllegal(env, def, rec)) return rec;
+    }
+  return dflt;
+}
+/** The 105mm battery's Pre-Registered hexes: two hexes in front of the Russian M5 that the 9-2 in vL7 sees, each Barrage-capable along one alignment. */
+function barragePreReg(f: FixtureBuilder): { hexes: Record<string, HexId[]>; barrage: Record<string, Record<HexId, [number, number]>> } {
+  const env = f.engine.env(f.state);
+  const two = ['uM3', 'uN4'];
+  for (const grain of [[1, 4], [0, 3], [2, 5]] as [number, number][]) {
+    const barrage = { 'ge-105': Object.fromEntries(two.map((h) => [h, grain])) };
+    if (!preRegIllegal(env, 'ge', { 'ge-105': two }, barrage)) return { hexes: { 'ge-105': two }, barrage };
+  }
+  return { hexes: { 'ge-105': two }, barrage: {} };
+}
+function barrageSetup(f: FixtureBuilder, stop?: 'prereg', ruConcealed: string[] = []) {
+  if (f.decision.kind === CREEP_RECORD_DECISION) f.act({ type: 'asl.creeping.record', records: { 'ge-cb': creepRecord(f) } });
+  if (stop === 'prereg') return;
+  if (f.decision.kind === 'asl.oba.preRegister') f.act({ type: 'asl.oba.preRegister', ...barragePreReg(f) });
+  const at = (side: SideId, list: [string, string][]) => Object.fromEntries(list.map(([k, hex]) => [byKey(f, side, k), hex])) as Record<PieceId, HexId>;
+  // `ruConcealed`: Russian units ("def#n") that take the non-OB "?" (A12.12) where they may; the rest decline it.
+  const keep = new Set(ruConcealed.map((k) => byKey(f, 'ru', k)));
+  f.setup('ru', at('ru', RU_T27), {}, ruConcealed.length ? { noCz: RU_T27.map(([k]) => byKey(f, 'ru', k)).filter((id) => !keep.has(id)).sort() } : { noCz: 'all' });
+  f.setup('ge', at('ge', GE_T27), {}, { noCz: 'all' });
+}
+/**
+ * E7.62: from the German side's next fire phase on, the `skip`-th German PFPh/DFPh makes a Sighting TC vs the hardest
+ * Russian target in the plane's LOS; it must give a Mistaken Attack whose FFE:1 was not Accurate. Then on to the start of
+ * the Russian's next PFPh/DFPh, where its Correction waits. `radioFirst`: the 105mm battery's radio tries for Contact
+ * first, so the dice fall otherwise.
+ */
+function planeMistake(x: FixtureBuilder, skip: number, radioFirst: boolean) {
+  const germanFire = (s: GameState) => (s.phase === 'PFPh' && s.attacker === 'ge') || (s.phase === 'DFPh' && s.attacker === 'ru');
+  const russianFire = (s: GameState) => (s.phase === 'PFPh' && s.attacker === 'ru') || (s.phase === 'DFPh' && s.attacker === 'ge');
+  const next = (want: (s: GameState) => boolean) => {
+    const from = `${x.state.turn}:${x.state.attacker}:${x.state.phase}`;
+    for (let guard = 0; guard < 2000; guard++) {
+      if (x.state.result) throw new Error('Fixture: the game ended');
+      if (want(x.state) && `${x.state.turn}:${x.state.attacker}:${x.state.phase}` !== from) return;
+      x.pass();
+    }
+    throw new Error('Fixture: no such phase');
+  };
+  for (let i = 0; i <= skip; i++) next(germanFire);
+  x.settle('ge');
+  if (radioFirst) {
+    if (obaContactIllegal(x.engine.env(x.state), 'ge', 'ge-105')) throw new Error('Fixture: no Contact attempt to make');
+    x.act({ type: OBA_CONTACT_ACTION, battery: 'ge-105' });
+    x.settle('ge');
+  }
+  const env = x.engine.env(x.state);
+  const def = obaBattery(env, 'ge-plane')!;
+  let best: { edge: HexId; hex: HexId; drm: number } | null = null;
+  const hexes = [...new Set(Object.values(x.state.pieces).flatMap((p) => (p.side === 'ru' && p.loc.kind === 'hex' ? [p.loc.hex] : [])))].sort();
+  for (const edge of planeEdgeHexes(env, def))
+    for (const hex of hexes) {
+      if (planeSightIllegal(env, 'ge', 'ge-plane', edge, hex)) continue;
+      const tgt = sightingTarget(env, def, edge, hex);
+      if (tgt && (!best || tgt.drm > best.drm)) best = { edge, hex, drm: tgt.drm };
+    }
+  if (!best) throw new Error('Fixture: no Sighting TC to make');
+  x.act({ type: PLANE_SIGHT_ACTION, battery: 'ge-plane', edge: best.edge, hex: best.hex });
+  if (x.decision.kind === PLANE_MISTAKE_DECISION) x.act({ type: PLANE_MISTAKE_ACTION, battery: 'ge-plane', unit: (x.decision.data?.['options'] as PieceId[])[0]! });
+  if (!batteryState(x.engine.env(x.state), 'ge-plane').ffe?.mistaken?.correct) throw new Error('Fixture: no Mistaken Attack FFE to Correct');
+  next(russianFire);
+  if (!pendingObaChoices(x.engine.env(x.state), 'ru').length) throw new Error('Fixture: no Correction pending');
+}
+DEV_FIXTURES.push(
+  {
+    id: 'creep-record',
+    scenarioId: 'asl-testbed-barrage',
+    title: 'Creeping Barrage: the secret record before all setup (E12.71)',
+    description:
+      'Before anything is set up the German player records his 105mm Creeping Barrage on the map: its Pre-Registered hex, its Barrage alignment (parallel to the north edge his units come from), its Aiming Hex on the south edge along a Hex Grain of that hex, Corrections in the PFPh only or in the PFPh and DFPh, and how many Game Turns it is used. The Russian player never sees it.',
+    build() {},
+  },
+  {
+    id: 'barrage-prereg',
+    scenarioId: 'asl-testbed-barrage',
+    title: 'Barrage-capable Pre-Registered hexes (C1.73, E12.2)',
+    description:
+      'The Creeping Barrage recorded, the German player records the 105mm battery\'s two Pre-Registered hexes; for each he may also pick two hexes adjacent to it and not to each other, making it Barrage-capable along that (Alternate) Hex Grain. Both hexes take the same alignment.',
+    build(f) {
+      barrageSetup(f, 'prereg');
+    },
+  },
+  {
+    id: 'barrage-access',
+    scenarioId: 'asl-testbed-barrage',
+    title: 'Barrage: Contact and Access with Barrage-capable hexes (E12.3)',
+    description:
+      'The 105mm battery has Contact and Access. Right-click the 9-2 in L7: "FFE:1 on a Pre-Registered hex" offers Barrage, SMOKE Barrage and WP Barrage only on a Barrage-capable hex he sees; Barrage is never offered from a SR or as a conversion (E12.3).',
+    build(f) {
+      barrageSetup(f);
+      contactUntilAccess(f, 'ge', ['ge-105']);
+    },
+  },
+  {
+    id: 'barrage-ffe',
+    scenarioId: 'asl-testbed-barrage',
+    title: 'Barrage FFE: nine hexes along the Hex Grain (E12.1, E12.5)',
+    description:
+      'The 9-2 placed his AR directly on a Barrage-capable hex as a Barrage: the FFE:1 and its nine-hex line along the recorded alignment, a Barrage counter at each end pointing to the FFE, each hex attacked on the Barrage column; a +1 Hindrance across it.',
+    build(f) {
+      barrageSetup(f);
+      contactUntilAccess(f, 'ge', ['ge-105']);
+      const offers = f.engine.legalActions(f.state, 'ge').filter((a) => a.type === 'asl.oba.ar');
+      const a = offers.find((o) => o['direct'] === 'barrage') ?? offers.find((o) => o['direct']);
+      if (!a) throw new Error('Fixture: no direct AR on a Pre-Registered hex');
+      const { side: _s, decisionId: _d, ...rest } = a;
+      f.act(rest);
+    },
+  },
+  {
+    id: 'creep-turn1',
+    scenarioId: 'asl-testbed-barrage',
+    title: 'Creeping Barrage: the Turn 1 German PFPh (E12.73)',
+    description:
+      'Its pre-Game Turns fallen, the Creeping Barrage Corrects itself at the start of the German PFPh: two hexes along its Hex Grain toward the Aiming Hex, then resolved. Where two hexes qualify, the German player picks one on the map.',
+    build(f) {
+      barrageSetup(f);
+      for (let guard = 0; guard < 400 && !(f.state.phase === 'PFPh' && f.state.turn === 1) && f.decision.kind !== CREEP_CORRECT_DECISION; guard++) f.pass();
+    },
+  },
+);
+
+/*
+ * T27N Full ASL Test Bed: Artillery at Night (ASLRB E1, E1.93, C8.7): T27's setup at Base NVR 3, with the Russian 82mm mortar
+ * (IR) and its crew and a squad in uE1, three hexes from the German 8-1 with the Field Phone of the IR-capable 81mm battery
+ * and a squad in vE8.
+ */
+function nightSetup(f: FixtureBuilder) {
+  const at = (side: SideId, list: [string, string][]) => Object.fromEntries(list.map(([k, hex]) => [byKey(f, side, k), hex])) as Record<PieceId, HexId>;
+  if (f.decision.kind === 'asl.oba.preRegister') f.act({ type: 'asl.oba.preRegister', hexes: { 'ge-81': [[...statics(f.engine.env(f.state)).map.hexes()].map((h) => h.id).sort()[0]!] } });
+  const ru = RU_T27.map(([k, hex]): [string, string] => (k === 'ru.447#3' ? [k, 'uE1'] : [k, hex]));
+  f.setup('ru', { ...at('ru', ru), [crewOf(f, 'ru', 'ru.MTR82s')]: 'uE1' }, {}, { noCz: 'all', guns: gunsInView(f, 'ru') });
+  const ge = GE_T27.map(([k, hex]): [string, string] => (k === 'ge.L81#1' || k === 'ge.467#3' ? [k, 'vE8'] : [k, hex]));
+  f.setup('ge', at('ge', ge), {}, { noCz: 'all' });
+}
+DEV_FIXTURES.push(
+  {
+    id: 'night-mortar-ir',
+    scenarioId: 'asl-testbed-night',
+    title: 'Night: an IR from the Russian 82mm mortar (E1.93, C8.7)',
+    description:
+      'German Turn 1 DFPh at Base NVR 3. The Russian crew in u E1 sees the German 8-1 and squad three hexes away in v E8 (E1.91), so right-click it: "Fire IR…" asks for a hex: a Gunflash/Known German hex in its LOS or along that LOS (the white Extent of Error halved), or any hex exactly 6 or 12 hexes away. The Usage dr (4 or less), the To Hit DR (malfunction only), the Random Direction DR, then six hexes Illuminated until the end of the Player Turn; the mortar is marked as having fired, and its Location is a Gunflash.',
+    build(f) {
+      nightSetup(f);
+      f.until('DFPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'night-oba-ir',
+    scenarioId: 'asl-testbed-night',
+    title: 'Night: an IR Fire Mission from the German 81mm battery (E1.931)',
+    description:
+      'German Turn 1 PFPh at Base NVR 3. The 8-1 in v E8 holds the Field Phone of the 81mm battery, which has IR, and sees the Russian squad in u E1. Right-click him: "Contact for an IR Fire Mission" declares it before the Access draw; with Access, "Fire IR…" places the IR as a SR is placed (no Accuracy dr; the E1.932 placement), and the battery fires an IR again in its next two phases, then the black chit goes back into the pile.',
+    build(f) {
+      nightSetup(f);
+      f.until('PFPh', { turn: 1, attacker: 'ge' });
+      f.settle('ge');
+    },
+  },
+  {
+    id: 'plane-mistake-correct',
+    scenarioId: 'asl-testbed-barrage',
+    title: 'Observation Plane: the Mistaken Attack\'s Correction (E7.62)',
+    description:
+      'A German Sighting TC rolled a Final 12 or more: the Russian player drew Battery Access with the plane\'s 150mm OBA and its FFE:1, not Accurate, fell near the German unit closest to the TC\'s target. Now, at the start of his next PFPh/DFPh, the Russian must Correct its FFE:2 before it attacks: right-click the FFE and choose "Correct the Mistaken Attack FFE…" (leave and Cancel are greyed with the E7.62 reason); the map marks the German unit and the original AR, and only hexes within three of the FFE and nearer one of them may take the AR. While he directs it he controls the plane: "Move the Observation Plane…" lets him pick which German Friendly Board Edge hex it observes from, ringing the Correction hexes it would see (E7.61, E7.62). The German may not use the plane until that Fire Mission\'s FFE:C comes off at the end of the next RPh.',
+    build(f) {
+      barrageSetup(f, undefined, ['ru.447#2', 'ru.L81#1', 'ru.L91#1', 'ru.447#1']);
+      // The Sighting TC must come to a Final 12+, its Access draw be black and its Accuracy dr miss: each way lets a different
+      // number of German fire phases go first, so the dice fall otherwise (the Creeping Barrage rolls in between).
+      firstWay(f, Array.from({ length: 16 }, (_, i) => (x: FixtureBuilder) => planeMistake(x, i >> 1, (i & 1) === 1)));
+    },
+  },
+  {
+    id: 'plane-sight',
+    scenarioId: 'asl-testbed-barrage',
+    title: 'Observation Plane: the Sighting TC (E7.61, E7.3)',
+    description:
+      'German Turn 1 PFPh. The 150mm battery\'s Observer is an Observation Plane just off the north edge. Right-click any German unit: "Observation Plane…" asks for a north-edge hex to observe from and a target hex; the Sighting TC (Morale Level 8 with the E7.3 DRM: -2 unconcealed, +3 in a building, +1 near a German MMC) vs the easiest Russian unit within one hex of it. Passed, the plane may make its Contact DR and draw for Access; an Original 12 Recalls it; a Final 12+ is a Mistaken Attack by the Russians on the nearest German unit.',
+    build(f) {
+      barrageSetup(f);
+      for (let guard = 0; guard < 400 && !(f.state.phase === 'PFPh' && f.state.turn === 1 && f.state.attacker === 'ge'); guard++) f.pass();
+      f.settle('ge');
     },
   },
 );

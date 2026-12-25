@@ -11,6 +11,7 @@ import { atEndText, atEndTip, fmtSe, goalText, type SideTally } from '../panels/
 import { WeatherChip, type AslWindView } from './WeatherChip';
 import { Emblem, chitStock } from '../fx/TurnChit';
 import { t, tx, type MessageKey } from '../i18n';
+import { ruleCite } from '../game/ruleCites';
 
 interface Props {
   /** The game's length in force (a rule may change it in play: S36's secret length, once revealed). */
@@ -349,7 +350,7 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
               {pf?.[s.side] && (
                 <span
                   className={`cvp pf ${pf[s.side]!.left === 0 ? 'spent' : ''}`}
-                  title={t('hud.hud.pfTitle', { side: sideName(s.side), left: pf[s.side]!.left, cap: pf[s.side]!.cap })}
+                  title={t('hud.hud.pfTitle', { side: sideName(s.side), left: pf[s.side]!.left, cap: pf[s.side]!.cap, rule: ruleCite('pfCheck', scenario.ruleset === 'full-asl') })}
                 >
                   {t('hud.hud.pf')} <b>{pf[s.side]!.left}</b>
                   <span className="goal">/{pf[s.side]!.cap}</span>

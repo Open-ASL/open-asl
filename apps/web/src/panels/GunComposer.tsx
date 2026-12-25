@@ -32,10 +32,13 @@ interface Props {
    * Absent for any other shot.
    */
   secondSmc?: string | null;
+  /** Full ASL Canister (ASLRB C8.4): the picked vertex's preview, null until one is picked; `vertex` its name. */
+  canister?: { illegal: string | null; fp: number; halvings: string[]; locs: { loc: string; fp: number; column: number | null; drm: number; los: boolean; note?: string }[] } | null;
+  vertex?: string;
 }
 
 /** The side panel while a Gun is lined up: its target type, the To Hit number and the DRM a shot would take. */
-export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, intensive, light, chOnOriginal2, target, preview, ife, onCancel, onFire, leaders, director, onDirector, secondSmc }: Props) {
+export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, intensive, light, chOnOriginal2, target, preview, ife, onCancel, onFire, leaders, director, onDirector, secondSmc, canister, vertex }: Props) {
   return (
     <div className="composer gun-composer">
       <div className="row">
@@ -57,18 +60,18 @@ export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, i
           <span>{t('panels.gunComposer.ammunition')}</span>
           <b>
             {ammo}
-            {depletion !== undefined && <span className="muted"> · {t('panels.gunComposer.depletion', { n: depletion })}</span>}
+            {depletion !== undefined && <span className="muted"> · {t(targetType === 'CAN' ? 'panels.gunComposer.depletionCan' : 'panels.gunComposer.depletion', { n: depletion })}</span>}
           </b>
         </div>
       )}
       {onDirector && <DirectorPicker leaders={leaders ?? []} {...(director ? { director } : {})} onDirector={onDirector} />}
-      {target && (
+      {(targetType === 'CAN' ? vertex : target) && (
         <div className="row">
           <span>{t('panels.gunComposer.target')}</span>
-          <b>{target}</b>
+          <b>{targetType === 'CAN' ? vertex : target}</b>
         </div>
       )}
-      {preview && targetType !== 'IFE' && (
+      {preview && targetType !== 'IFE' && targetType !== 'CAN' && (
         <div className="preview">
           <div className="big">
             {tx('panels.gunComposer.th', { th: <b>{preview.th ?? '—'}</b> })}{preview.red ? <span className="muted"> {t('panels.gunComposer.red')}</span> : null} · {t('panels.gunComposer.drm', { drm: `${preview.drm >= 0 ? '+' : ''}${preview.drm}` })}
@@ -85,6 +88,20 @@ export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, i
               </span>
             )}
           </div>
+          {/* Full ASL: the C3 Basic TH# and the C4 modifications that make the Modified TH# (ASLRB C3.3, C4.5). */}
+          {preview.basic !== undefined && (
+            <div className="muted">{t('panels.gunComposer.basicTh', { basic: preview.basic, mods: preview.thMods?.length ? preview.thMods.join(' · ') : t('panels.gunComposer.noC4') })}</div>
+          )}
+          {/* Full ASL: an Original 2 that waits on a subsequent dr (ASLRB C3.6, C3.7). */}
+          {preview.originalTwo && (
+            <div className="muted">
+              {preview.originalTwo.kind === 'improbable'
+                ? t('panels.gunComposer.improbable')
+                : preview.originalTwo.kind === 'lowestOnly'
+                  ? t('panels.gunComposer.lowestOnly')
+                  : t('panels.gunComposer.originalTwoItt', { half: preview.originalTwo.half ?? 0 })}
+            </div>
+          )}
           {preview.ift && (
             <div className="ift-fp">
               {tx('panels.gunComposer.iftFp', { fp: <b>{t('panels.gunComposer.fp', { n: preview.ift.fp })}</b> })}
@@ -100,7 +117,8 @@ export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, i
           {preview.caseKHitOn !== undefined && <div className="muted">{t('panels.gunComposer.caseK', { n: preview.caseKHitOn })}</div>}
           {preview.concealedTarget && <div className="muted">{t('panels.gunComposer.concealed')}</div>}
           {targetType === 'VTT' && preview.tk === null && !preview.concealedTarget && !preview.illegal && <div className="error">{t('panels.gunComposer.noVehicle')}</div>}
-          {preview.tk && (
+          {preview.deliberateImmobilization && <div className="muted">{t('panels.gunComposer.deliberateImmobilization')}</div>}
+          {preview.tk && !preview.deliberateImmobilization && (
             <div className="tk">
               <div>
                 <b>{preview.tk.target}</b> · {preview.tk.tk !== null ? t('panels.gunComposer.toKill', { tk: preview.tk.tk }) : t('panels.gunComposer.toKillNone')}
@@ -132,17 +150,43 @@ export function GunComposer({ gunLabel, mannedBy, targetType, ammo, depletion, i
         </div>
       )}
       {targetType === 'IFE' && (ife?.illegal ?? preview?.illegal) && <div className="error">{ife?.illegal ?? preview?.illegal}</div>}
-      {onFire && target && preview && !preview.illegal && (
+      {targetType === 'CAN' && !canister && <div className="muted">{t('panels.gunComposer.canisterPick')}</div>}
+      {targetType === 'CAN' && canister && (
+        <div className="preview">
+          <div className="big">{[t('panels.gunComposer.canisterNotes', { fp: canister.fp }), ...canister.halvings].join(' · ')}</div>
+          {canister.locs.map((l) => (
+            <div key={l.loc} className="muted">
+              {l.los ? t('panels.gunComposer.canisterLoc', { loc: l.loc, fp: l.fp, column: l.column ?? '—', drm: l.drm >= 0 ? `+${l.drm}` : l.drm }) : t('panels.gunComposer.canisterNoLos', { loc: l.loc })}
+              {l.note ? ` · ${l.note}` : ''}
+            </div>
+          ))}
+          <div className="muted">{t('panels.gunComposer.canisterUnseen')}</div>
+        </div>
+      )}
+      {targetType === 'CAN' && canister?.illegal && <div className="error">{canister.illegal}</div>}
+      {targetType === 'CAN' && onFire && canister && !canister.illegal && vertex && (
+        <button className="primary" onClick={onFire}>
+          {t('panels.gunComposer.canisterFire', { vertex })}
+        </button>
+      )}
+      {targetType !== 'CAN' && onFire && target && preview && !preview.illegal && (
         <button className="primary" onClick={onFire}>
           {t('panels.gunComposer.fireAt', { target })}
         </button>
       )}
       <p className="hint wheel-hint">
-        {tx(targetType === 'ATT' ? 'panels.gunComposer.hintAtt' : targetType === 'VTT' ? 'panels.gunComposer.hintVtt' : 'panels.gunComposer.hint', {
-          action: <b>{t('panels.gunComposer.fireAtHex')}</b>,
-        })}
-        {' '}
-        {chOnOriginal2 && targetType !== 'VTT' ? `${t('panels.gunComposer.infantryOnly')} ` : chOnOriginal2 ? '' : light ? '' : `${t(targetType === 'IFE' ? 'panels.gunComposer.coveredArcIfe' : 'panels.gunComposer.coveredArc')} `}
+        {targetType === 'CAN' ? (
+          <>
+            {t('panels.gunComposer.hintCan')} {t('panels.gunComposer.hintCanPick')}{' '}
+          </>
+        ) : (
+          <>
+            {tx(targetType === 'ATT' ? 'panels.gunComposer.hintAtt' : targetType === 'VTT' ? 'panels.gunComposer.hintVtt' : 'panels.gunComposer.hint', {
+              action: <b>{t('panels.gunComposer.fireAtHex')}</b>,
+            })}{' '}
+            {chOnOriginal2 && targetType !== 'VTT' ? `${t('panels.gunComposer.infantryOnly')} ` : chOnOriginal2 ? '' : light ? '' : `${t(targetType === 'IFE' ? 'panels.gunComposer.coveredArcIfe' : 'panels.gunComposer.coveredArc')} `}
+          </>
+        )}
         <a onClick={onCancel}>{t('panels.gunComposer.cancel')}</a>
       </p>
     </div>

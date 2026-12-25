@@ -51,4 +51,11 @@ export const BUILTIN: Partial<Record<SfxName, BuiltinEntry>> = {
   'vehicle.turn': { files: all('tank_turn_1', 'tank_turn_2', 'tank_turn_3'), gain: 0.6 },
   'vehicle.turret': { files: all('turret_1', 'turret_2'), gain: 0.45 },
   'vehicle.bog': { files: all('tank_rev_1'), gain: 0.65 },
+  'oba.incoming': { files: all('oba_incoming'), gain: 0.85 },
+  'oba.barrage': { files: all('oba_barrage'), gain: 1 },
+  'oba.impact': { files: all('oba_impact'), gain: 1 },
+  'oba.radio': { files: all('oba_radio'), gain: 0.7 },
+  'oba.phone': { files: all('oba_phone'), gain: 0.7 },
+  'oba.chitShuffle': { files: all('oba_chit_shuffle'), gain: 0.7 },
+  'oba.chitDraw': { files: all('oba_chit_draw'), gain: 0.7 },
 };

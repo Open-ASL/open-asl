@@ -9,6 +9,7 @@ import { eliminate } from '../sk1/morale';
 import type { ShotCtx } from '../sk2/ordnance';
 import { gun } from '../sk1/status';
 import type { IftResult } from '../common/statics';
+import { tkNumber } from '../sk3/toKill';
 import { sw } from '../sk1/status';
 import { T2, isHidden, ordnanceOf } from '../sk2/status';
 import { revealUnit } from '../sk2/hip';
@@ -214,7 +215,7 @@ export function pillboxOrdnanceDm(env: QueryEnv, pb: FortRecord, o: { fromHex: H
   if (apType(o.ammo) && o.weapon) {
     const w = env.state.pieces[o.weapon];
     const def = w ? ordnanceOf(env, w) : null;
-    const tk = def ? statics(env).tables.toKill(def, o.ammo as 'AP' | 'APCR' | 'APDS', o.range ?? 1) : null;
+    const tk = def ? tkNumber(env, def, o.ammo as 'AP' | 'APCR' | 'APDS', o.range ?? 1) : null;
     apIgnores = tk !== null && tk > 2 * dm;
   }
   return { dm, through, apIgnores };
@@ -942,7 +943,7 @@ export const aslPillboxesModule: RuleModule = {
     };
     for (const event of ['sk1.fire.attack', 'sk1.fire.noLos', 'sk1.fire.noDr'])
       r.on<{ attack: { parts: PieceId[] } }>({ id: `asl.pb.known.${event}`, event, handler: (ctx, ev) => fromWithin(ctx, ev.payload.attack.parts) });
-    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos'])
+    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos', 'sk2.ordnance.canister'])
       r.on<{ weapon: PieceId }>({ id: `asl.pb.known.${event}`, event, handler: (ctx, ev) => fromWithin(ctx, [ev.payload.weapon]) });
     r.on<{ hex: HexId; key: string; value: unknown }>({
       id: 'asl.pb.known.smoke',

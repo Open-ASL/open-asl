@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState } from '@asl/engine';
+import { aslCoreModules } from '../src';
 import { moveState } from '../src/sk1/movement';
 import { sk2CoreModules } from '../src/sk2';
 import { sk3CoreModules } from '../src/sk3';
@@ -16,8 +17,8 @@ import { RU_VS_GE, act, makeEngine, type PieceSpec } from './fixtures';
 const extra = [...sk2CoreModules, ...sk3CoreModules];
 const t34 = (hex: string, tags: Record<string, string | number | boolean> = {}): PieceSpec => ({ id: 't34', def: 'ru.T34M43', side: 'ru', hex, tags: { vca: 0, ca: 0, ...tags } });
 
-function game(pieces: PieceSpec[], opts: { dice?: number[]; terrain?: Record<string, { terrain: string; features?: string[]; buildingId?: string }> } = {}) {
-  return makeEngine({ pieces, scenario: RU_VS_GE, extra, startPhase: 'MPh', ...(opts.dice ? { dice: opts.dice } : {}), ...(opts.terrain ? { terrain: opts.terrain as never } : {}) });
+function game(pieces: PieceSpec[], opts: { dice?: number[]; terrain?: Record<string, { terrain: string; features?: string[]; buildingId?: string }>; fullAsl?: boolean } = {}) {
+  return makeEngine({ pieces, scenario: RU_VS_GE, extra: opts.fullAsl ? [...extra, ...aslCoreModules] : extra, startPhase: 'MPh', ...(opts.dice ? { dice: opts.dice } : {}), ...(opts.terrain ? { terrain: opts.terrain as never } : {}) });
 }
 const play = (engine: Engine, state: GameState, ...actions: (Omit<Action, 'decisionId' | 'side'> & { side?: string })[]) => {
   let s = state;
@@ -506,8 +507,8 @@ describe('vehicle movement (SK4 3.3.2)', () => {
     const hidden = { terrain: { yL8: { terrain: 'building-stone', buildingId: 'b' } }, dice: [3, 3, 3, 3, 3, 3, 3, 3] };
     const caseJ = (r: { events: { type: string; payload: unknown }[] }) =>
       (r.events.find((e) => e.type === 'sk2.ordnance.shot')!.payload as { explain: { id: string; label: string }[] }).explain.filter((x) => /moving vehicle|in Motion/.test(x.label)).map((x) => x.label);
-    const stepIntoView = () => {
-      const { engine, state } = game([t34('yM9', { motion: true }), { id: 'pziv', def: 'ge.pzivf2', side: 'ge', hex: 'yJ7', tags: { vca: 1, ca: 1 } }], hidden);
+    const stepIntoView = (fullAsl = false) => {
+      const { engine, state } = game([t34('yM9', { motion: true }), { id: 'pziv', def: 'ge.pzivf2', side: 'ge', hex: 'yJ7', tags: { vca: 1, ca: 1 } }], { ...hidden, fullAsl });
       let s = play(engine, state, { type: 'vmove.start', vehicle: 't34' });
       if (engine.currentDecision(s)!.kind === 'firstFire') s = play(engine, s, { type: 'defPass', side: 'ge' });
       s = play(engine, s, { type: 'move.step', to: 'yM8' });
@@ -531,8 +532,8 @@ describe('vehicle movement (SK4 3.3.2)', () => {
       expect(caseJ(r)).toEqual(['+2 target in Motion']);
     });
 
-    it('in the Defensive Fire Phase the moving vehicle takes +2 whatever MP it spent in view: Restricted and Limited Aim are Defensive First Fire only', () => {
-      const { engine, s: s0 } = stepIntoView();
+    it.each([false, true])('in the Defensive Fire Phase the moving vehicle takes +2 whatever MP it spent in view: Restricted and Limited Aim are Defensive First Fire only (full ASL: %s; C6.1, C6.11)', (fullAsl) => {
+      const { engine, s: s0 } = stepIntoView(fullAsl);
       let s = play(engine, s0, { type: 'defPass', side: 'ge' });
       s = play(engine, s, { type: 'vmove.stop' });
       if (engine.currentDecision(s)!.kind === 'firstFire') s = play(engine, s, { type: 'defPass', side: 'ge' });
@@ -544,7 +545,8 @@ describe('vehicle movement (SK4 3.3.2)', () => {
       expect(s.phase).toBe('DFPh');
       expect(s.pieces['t34']!.tags[T3.movingTarget]).toBe(true);
       const r = act(engine, s, { type: 'fire.ordnance', side: 'ge', shot: { weapon: 'pziv', target: 'yM8', targetType: 'VTT' } } as never);
-      expect(caseJ(r)).toEqual(['+2 moving vehicle']);
+      // Case J alone, no J1/J2 subcase, in full ASL as in the Starter Kit (case 24).
+      expect(caseJ(r)).toEqual([fullAsl ? 'Case J: +2 moving vehicle' : '+2 moving vehicle']);
     });
   });
 

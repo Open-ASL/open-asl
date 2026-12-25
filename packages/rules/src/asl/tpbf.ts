@@ -173,6 +173,14 @@ function sharedLocations(ctx: Ctx, units: PieceId[]): LocId[] {
   return [...out].sort();
 }
 
+/**
+ * D6.5: "PRC may unload or Bail Out in an enemy-occupied hex with no special rules or consequences ...; place a CC counter
+ * to show they are not held in Melee." The CC counter in each Location these units now share with the enemy.
+ */
+export function markCcWhereShared(ctx: Ctx, units: PieceId[]) {
+  for (const loc of sharedLocations(ctx, units)) ctx.emit('hex.marker', { hex: loc, key: 'cc', value: true });
+}
+
 export const aslTpbfModule: RuleModule = {
   id: 'asl.tpbf',
   ref: 'ASLRB A7.21, A7.211, A8.4, A12.151',

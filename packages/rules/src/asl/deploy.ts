@@ -12,6 +12,7 @@ import { concealmentActive, dropConcealment } from '../sk4/concealment';
 import { WA_TAG } from './wallAdvantage';
 import { laborTag, parseLabor } from './labor';
 import { dcKeepIllegal, recordDeployKeep } from './dcSet';
+import { mortarsSpottedBy, passSpotter } from './spotters';
 import { isPrisoner, isUnarmedDef, prisonersOf } from './prisoners';
 
 /*
@@ -283,7 +284,11 @@ function hiddenQuotaSe(env: QueryEnv, pieces: Piece[]): number {
 
 /** `dcKeep`: which HS keeps the ability to detonate a Set DC the squad detonates (Q&A [An92] to A23.7; `asl/dcSet.ts`). */
 /** `leader` left out: an attempt with no leader (A1.31 EXC, A1.32 EXC). */
-type DeployAction = Action & { type: 'rally.deploy'; unit: PieceId; leader?: PieceId; second?: PieceId[]; dcKeep?: 'first' | 'second' };
+/**
+ * `spotterKeep`: a Spotter squad's HS that keeps the designation (full ASL, Q&A [K33] to A1.31 & C9.3: "it goes with one HS,
+ * like a SW"); absent, the squad's own counter keeps it.
+ */
+type DeployAction = Action & { type: 'rally.deploy'; unit: PieceId; leader?: PieceId; second?: PieceId[]; dcKeep?: 'first' | 'second'; spotterKeep?: 'second' };
 type RecombineAction = Action & { type: 'rally.recombine'; units: PieceId[]; leader?: PieceId };
 
 export interface AslDeployEvent {
@@ -398,8 +403,9 @@ export const aslDeployModule: RuleModule = {
           if (rphDeployIllegal(env, side, p.id, null)) continue;
           const push = (base: DeployAction) => {
             // A Set DC's detonator: the owner names the HS that keeps the ability (Q&A [An92] to A23.7).
-            if (dcKeepIllegal(env, p.id, undefined)) out.push({ ...base, dcKeep: 'first' }, { ...base, dcKeep: 'second' });
-            else out.push(base);
+            const bases = dcKeepIllegal(env, p.id, undefined) ? [{ ...base, dcKeep: 'first' as const }, { ...base, dcKeep: 'second' as const }] : [base];
+            // A Spotter: either HS may keep the designation (Q&A [K33] to A1.31 & C9.3).
+            for (const b of bases) out.push(b, ...(mortarsSpottedBy(env, p.id).length ? [{ ...b, spotterKeep: 'second' as const }] : []));
           };
           // With no leader (A1.31 EXC), then under each leader who may direct it.
           if (!rphDeployIllegal(env, side, p.id, 'none')) push({ type: 'rally.deploy', unit: p.id, second: defaultDeploySplit(env, p.id) } as DeployAction);
@@ -415,6 +421,7 @@ export const aslDeployModule: RuleModule = {
         if (why) return why;
         const held = new Set(swHeldBy(env.state, a.unit).map((w) => w.id));
         if ((a.second ?? []).some((w) => !held.has(w))) return 'The second half-squad may take only the squad’s own weapons (A1.31)';
+        if (a.spotterKeep !== undefined && (a.spotterKeep !== 'second' || !mortarsSpottedBy(env, a.unit).length)) return `${a.unit} is no Spotter (ASLRB C9.3)`;
         return dcKeepIllegal(env, a.unit, a.dcKeep);
       },
       resolve(ctx, a, d) {
@@ -441,6 +448,7 @@ export const aslDeployModule: RuleModule = {
           splitSquad(ctx, p.id, second);
           for (const w of [...(a.second ?? [])].sort()) ctx.emit('piece.moved', { id: w, loc: { kind: 'held', by: second } });
           if (a.dcKeep) recordDeployKeep(ctx, p.id, second, a.dcKeep);
+          if (a.spotterKeep) passSpotter(ctx, p.id, second);
           ctx.emit('asl.deploy', { ...base, passed: true, halves: [p.id, second] } satisfies AslDeployEvent);
         } else ctx.emit('asl.deploy', { ...base, passed: false } satisfies AslDeployEvent);
         ctx.popDecision(d.id);

@@ -129,6 +129,11 @@ export const japaneseModule: RuleModule = {
     // (8.1.7). A Casualty Reduction result applies in the normal manner (8.1.4): `casualtyMc` names its break.
     r.procedure<UnitFn>(MP.breakUnit, (next) => (ctx, unit, reason) => {
       const p = pieceOf(ctx, unit);
+      // A leader's original 12 on a MC that is not rolled by `checkUnit` (the FPF NMC uses the attack's own DR) kills him.
+      if (reason === 'casualtyMc' && jaLeader(ctx, p)) {
+        eliminate(ctx, unit, 'original 12 on MC (SK4 8.1.7)');
+        return;
+      }
       if (reason !== 'casualtyMc') {
         if (stepsDown(ctx, p)) {
           stepReduce(ctx, unit, reason ?? 'break');
@@ -372,7 +377,10 @@ export const japaneseModule: RuleModule = {
       id: 'sk4.ja.hth-end',
       event: 'hex.marker',
       handler(ctx, ev) {
-        if (ev.payload.key === 'melee' && ev.payload.value === null && ctx.state.hexMarkers[ev.payload.hex]?.[HTH] === true) ctx.emit('hex.marker', { hex: ev.payload.hex, key: HTH, value: null });
+        const { hex, key, value } = ev.payload;
+        if (value !== null || ctx.state.hexMarkers[hex]?.[HTH] !== true) return;
+        // Hand-to-Hand stays only with a Melee: it ends with the Melee, or with the hex's CC when no Melee is left.
+        if (key === 'melee' || (key === 'cc' && !ctx.state.hexMarkers[hex]?.['melee'])) ctx.emit('hex.marker', { hex, key: HTH, value: null });
       },
     });
     r.contribute({

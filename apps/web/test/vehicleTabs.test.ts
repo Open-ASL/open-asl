@@ -40,4 +40,12 @@ describe('vehicle status tabs (in place of full-size marker counters)', () => {
     const v: Piece = { id: 'v', defId: 'am.M4A3', side: 'am', loc: { kind: 'hex', hex: 'yP5' }, tags: { vca: 0, immob: true, stun: 'fresh', recall: true, malf: true, motion: true, bff: true } };
     expect(unitMarkers(v, 'am')).toEqual(['Motion', 'FireBnd']);
   });
+
+  it('draws an Abandoned vehicle with VASL\'s Abandoned counter, not a tab (ASLRB D5.41, D5.5)', () => {
+    expect(at({ abandoned: true, immob: true })).toEqual(['IMM:out']);
+    const v: Piece = { id: 'v', defId: 'am.M4A3', side: 'am', loc: { kind: 'hex', hex: 'yP5' }, tags: { vca: 0, abandoned: true, immob: true } };
+    expect(unitMarkers(v, 'am')).toEqual(['Abandon']);
+    // A wreck wears no vehicle state at all.
+    expect(unitMarkers({ ...v, tags: { ...v.tags, wreck: true } }, 'am')).toEqual([]);
+  });
 });

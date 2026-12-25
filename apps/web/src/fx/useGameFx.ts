@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Decision, GameState, HexId, LoggedEvent, PieceId, QueryEnv, SideId } from '@asl/engine';
-import { CC_OUTCOME_MS, CZ_WINDOW, DICE_BEAT_MS, DICE_REVEAL_MS, PHASE_EVENTS, SNIPER_CHOICE_DECISION, ccRollOrPromotion, isCcRoll, rollBeatMs, SNIPER_REPOSITION_DECISION, czWindowData, defOf, moveState, banzaiState, type IftResult, type Statics, isVisibleTo, hexOfLoc, levelOfLoc, SMOKE12, isCz } from '@asl/rules';
+import { CC_OUTCOME_MS, CZ_WINDOW, DICE_BEAT_MS, DICE_REVEAL_MS, PHASE_EVENTS, SNIPER_CHOICE_DECISION, ccRollOrPromotion, isCcRoll, rollBeatMs, SNIPER_REPOSITION_DECISION, czWindowData, defOf, moveState, banzaiState, type IftResult, type Statics, isVisibleTo, hexOfLoc, levelOfLoc, SMOKE12, isCz, OBA_BEAT_MS, isObaRoll, obaBeatKinds, type ObaBeatKind } from '@asl/rules';
 import { playSfx } from '../audio/engine';
 import type { SfxName, SfxParams } from '../audio/sfx';
 import { mgSound, ordnanceSound, vehicleMoveSound } from '../audio/weapons';
@@ -9,12 +9,30 @@ import { flameTkDetail } from '../game/molotov';
 import { hwWindowCallout } from '../game/humanWave';
 import { NATION, checkOutcomeText, defLabel, entryRoll, fpSummary, gunRofLossText, hexNamer, pieceLabel, rofLossText, rollLabel, sideNameOf } from '../game/describe';
 import { WHEEL_TIMING, type FxLevel } from './settings';
+import { OBA_BEAT_SOUNDS } from './oba/obaTiming';
 import { SniperTimeline, isSniperRoll, type SniperBeat, type SniperCard, type SniperFx, type SniperLine } from './sniperBeats';
 import { t, type MessageKey } from '../i18n';
 
 /* ----------------------------------------------------------------------------- types */
 
 /** A phase-wheel cinematic: the phase / player turn / deployment that just began. */
+/**
+ * One Offboard Artillery beat as it plays (ASLRB C1): its kind, the event it shows, when it started and its length. `off`:
+ * effects are off, so it is told as a toast at once.
+ */
+/** The OBA beats an effects-Off screen does not keep: one per hex, with nothing to tell beyond their event's other beats. */
+const OBA_OFF_SILENT = new Set<ObaBeatKind>(['ffeImpact', 'rocketImpact', 'barrageImpact', 'errorStep', 'gunflash', 'nightCleared']);
+
+export interface ObaPlay {
+  id: number;
+  kind: ObaBeatKind;
+  type: string;
+  payload: Record<string, unknown>;
+  start: number;
+  len: number;
+  off?: true;
+}
+
 export interface WheelCue {
   id: number;
   kind: 'phase' | 'playerTurn' | 'setup';
@@ -112,7 +130,13 @@ export type BoardFx =
   | { id: number; kind: 'ping'; hex: HexId; color: number; at?: { x: number; y: number } }
   | { id: number; kind: 'face'; piece: PieceId; change: 'broken' | 'rallied' | 'reduced' | 'malf' | 'repaired' | 'eliminated' | 'wrecked'; delay: number }
   /** Full ASL Sniper (ASLRB A14.2): the counter lifted and glowing for its sequence, the Random Location DR's line, a target ring. */
-  | ({ id: number } & Exclude<SniperFx, { kind: 'text' }>);
+  | ({ id: number } & Exclude<SniperFx, { kind: 'text' }>)
+  /**
+   * Offboard Artillery (ASLRB C1.31, C1.5, C1.71): a round landing in a hex: a flash, a shock ring, debris and a dust cloud
+   * (`he`, `rocket`; `spot` for a Spotting Round), or SMOKE/WP blooming. Scorch and dust settle under the counters and
+   * linger `linger` ms. `seed` varies the burst from hex to hex.
+   */
+  | { id: number; kind: 'oba'; hex: HexId; style: 'he' | 'rocket' | 'spot' | 'smoke' | 'wp'; delay: number; seed: number; scale?: number; linger?: number };
 
 export interface GameFx {
   wheel: WheelCue | null;
@@ -128,6 +152,8 @@ export interface GameFx {
   skip(): void;
   /** Pulse a spot in a player's colour, with a soft chime: a ping, ours or the opponent's. `at` is the exact map point, else the hex centre. */
   ping(hex: HexId, color: number, at?: { x: number; y: number }): void;
+  /** The Offboard Artillery beats played and playing, newest last (ASLRB C1). */
+  oba: ObaPlay[];
 }
 
 /** The part of the presentation the effects drive: what the screen shows and how to reveal more of it. */
@@ -166,6 +192,11 @@ const outcomeText = (outcome: string): { text: string; color: number; tone: Dice
   return o && { text: t(o.text), color: o.color, tone: o.tone };
 };
 
+/** A hex id's column, A = 0 ... GG = 32 (`uAA5`: 26), for a barrage rolling across a board. */
+const colOf = (hex: HexId): number => {
+  const m = /[A-Z]+/.exec(hex)?.[0] ?? 'A';
+  return (m.length - 1) * 26 + (m.charCodeAt(0) - 65);
+};
 const hexOfPiece = (state: GameState, id: PieceId): HexId | undefined => {
   const p = state.pieces[id];
   if (!p) return undefined;
@@ -252,6 +283,8 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
     [],
   );
   const [wheel, setWheel] = useState<WheelCue | null>(null);
+  /** The Offboard Artillery beats played (and playing), newest last (ASLRB C1; `ObaLayer` draws them). */
+  const [oba, setOba] = useState<ObaPlay[]>([]);
   const [callout, setCallout] = useState<Callout | null>(null);
   const [toasts, setToasts] = useState<DiceToast[]>([]);
   const [history, setHistory] = useState<DiceToast[]>([]);
@@ -485,6 +518,8 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
       fixed?: number;
       /** The Sniper card step it plays. */
       sniper?: SniperStep;
+      /** The Offboard Artillery beat it plays (ASLRB C1; `OBA_BEAT_MS`). */
+      oba?: Omit<ObaPlay, 'start'>;
     }
     const beats: Beat[] = [];
     let beat: Beat = { toast: null, fx: [], sounds: [], endSeq: 0 };
@@ -706,6 +741,25 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
       toast.held = true;
       sniperToasts.current.set(card.id, toast);
     };
+    /** The hexes a Bombardment left a result in, from the events up to its end: a failed check, a shellhole or a Flame. */
+    const bombardResults = (events: typeof fresh, until: number) => {
+      const from = [...events].reverse().find((x) => x.type === 'asl.bombard.fire' && x.seq < until)?.seq ?? -1;
+      const out = new Map<HexId, 'bad' | 'hot'>();
+      for (const x of events) {
+        if (x.seq <= from || x.seq >= until) continue;
+        const q = x.payload as Record<string, unknown>;
+        if (x.type === 'asl.bombard.check' && q['outcome'] !== 'passed') out.set(q['hex'] as HexId, 'bad');
+        if (x.type === 'sk1.check' && q['outcome'] !== 'passed' && !hiddenFrom(q['unit'] as PieceId)) {
+          const h = hexOfPiece(state, q['unit'] as PieceId);
+          if (h) out.set(h, 'bad');
+        }
+        if (x.type === 'asl.shellhole' || x.type === 'asl.fire.flame') {
+          const h = String(q['hex'] ?? q['loc'] ?? '').split(':')[0] as HexId;
+          if (h && !out.has(h)) out.set(h, 'hot');
+        }
+      }
+      return [...out].map(([hex, tone]) => ({ hex, tone }));
+    };
     for (const e of fresh) {
       const p = e.payload as Record<string, unknown>;
       if (ccRolls && !ccRollOrPromotion(e)) {
@@ -721,11 +775,110 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
       if (sn.card) attachSniper(sn.card, e.seq, !!sn.fresh);
       sn.beats.forEach((b, k) => pushSniper(b, k === sn.beats.length - 1 ? e.seq : e.seq - 1, e.seq - 1));
       switch (e.type) {
+        // Offboard Artillery (ASLRB C1.2, C1.21): the Contact DR and the Battery Access draw, each beat of its kind's length.
+        case 'asl.oba.contact':
+        case 'asl.oba.drawn':
+        // The request sequence (C1.3-C1.4): the AR, the Accuracy dr, the Error, the SR or FFE landing, a counter taken off.
+        case 'asl.oba.ar':
+        case 'asl.oba.noLos':
+        case 'asl.oba.accuracy':
+        case 'asl.oba.error':
+        case 'asl.oba.sr':
+        case 'asl.oba.ffe':
+        case 'asl.oba.removed':
+        // A Pre-Registered hex shown as it is used (C1.73).
+        case 'asl.oba.preReg':
+        // The FFE (C1.5-C1.51): the rounds over its Blast Area and each hex's result, the counter flipped, a unit entering it.
+        case 'asl.oba.ffeFire':
+        case 'asl.oba.ffeFlip':
+        case 'asl.oba.ffeEnter':
+        // A Creeping Barrage (E12.72-E12.76): its special Access draw and Timing dr, each pre-Game Turn phase, its Lift.
+        case 'asl.creeping.timing':
+        case 'asl.creeping.preGame':
+        case 'asl.creeping.lift':
+        // A Bombardment before play (C1.8-C1.823): the area, the six dr and the rows they spare, the barrage rolling across
+        // the area, and its results.
+        case 'asl.bombard.area':
+        case 'asl.bombard.spared':
+        case 'asl.bombard.fire':
+        case 'asl.bombard.done':
+        // Night (E1.8-E1.932): a mortar's IR attempt, an IR placed, an IR Fire Mission's end, the night markers coming off.
+        case 'asl.ir.usage':
+        case 'asl.night.gunflash':
+        case 'asl.ir.malf':
+        case 'asl.ir.fired':
+        case 'asl.oba.irDone':
+        case 'asl.night.cleared':
+        // The Observation Plane (E7.31, E7.61, E7.62): its Sighting TC, its Recall, a Mistaken Attack.
+        case 'asl.plane.sight':
+        case 'asl.plane.recall':
+        case 'asl.plane.mistake': {
+          // A fire attack's own Gunflash has no beat (it shows with the attack): its roll's toast stays open.
+          if (!obaBeatKinds(e).length) break;
+          lastToast = null;
+          const speed = level === 'off' ? 'fast' : level;
+          let impact = 0;
+          // A Bombardment's end rings the hexes that took a result this screen may see (C1.82, C1.823).
+          const payload = e.type === 'asl.bombard.done' ? { ...p, results: bombardResults(fresh, e.seq) } : p;
+          for (const k of obaBeatKinds(e)) {
+            closeBeat(e.seq - 1);
+            const len = OBA_BEAT_MS[k][speed];
+            beat.fixed = len;
+            beat.oba = { id: nextId.current++, kind: k, type: e.type, payload, len };
+            for (const x of OBA_BEAT_SOUNDS[k]?.[speed] ?? []) snd(x.name === 'oba.radio' && p['phone'] ? 'oba.phone' : x.name, x.at);
+            if (level !== 'off' && k === 'ffeImpact') {
+              // One round on each Blast Area hex as its beat starts: the burst on the board and its crump (WP: white
+              // billows and burning streamers; Harassing Fire's smaller rounds, C1.71, C1.72).
+              const hex = ((p['area'] as HexId[] | undefined) ?? [])[impact];
+              const wp = p['type'] === 'wp' || p['type'] === 'wpBarrage';
+              if (hex) beat.fx.push({ id: nextId.current++, kind: 'oba', hex, style: wp ? 'wp' : 'he', delay: 0, seed: impact * 13 + e.seq * 7 + 1, scale: p['type'] === 'harass' ? 0.75 : 1.05 });
+              snd('oba.impact', 0);
+              if (impact === 0 && level === 'full') snd('oba.barrage', 80);
+              impact++;
+            }
+            if (level !== 'off' && k === 'barrageImpact') {
+              // A Barrage (E12.11): the rounds walk down its nine-hex line from one Barrage counter to the other, the
+              // crumps close together; the long rumble with the first.
+              const hex = ((p['area'] as HexId[] | undefined) ?? [])[impact];
+              if (hex) beat.fx.push({ id: nextId.current++, kind: 'oba', hex, style: 'he', delay: 0, seed: impact * 19 + e.seq * 7 + 2, scale: 1.1 });
+              if (impact % 2 === 0) snd('oba.impact', 0);
+              if (impact === 0) snd('oba.barrage', 60);
+              impact++;
+            }
+            if (level !== 'off' && k === 'rocketImpact') {
+              // Rocket OBA (C1.9): the salvo ripples over the whole Blast Area, a quick, sharp burst on each hex.
+              const hex = ((p['area'] as HexId[] | undefined) ?? [])[impact];
+              if (hex) beat.fx.push({ id: nextId.current++, kind: 'oba', hex, style: 'rocket', delay: 0, seed: impact * 17 + e.seq * 5 + 3, scale: 0.95 });
+              if (impact % 3 === 0) snd('oba.impact', 0);
+              impact++;
+            }
+            if (level !== 'off' && k === 'bombardImpact') {
+              // The barrage rolls across the area from one edge to the other: a burst on many of the hexes not spared, west
+              // to east, the crumps overlapping (C1.81). Every screen sees the same bursts (the attacked hexes are public).
+              const hexes = [...((p['attacked'] as HexId[] | undefined) ?? [])].sort((a, b) => colOf(a) - colOf(b) || a.localeCompare(b));
+              const step = Math.max(1, Math.ceil(hexes.length / (speed === 'full' ? 90 : 40)));
+              const shown = hexes.filter((_, i) => i % step === 0);
+              const span = len * 0.82;
+              shown.forEach((hex, i) => beat.fx.push({ id: nextId.current++, kind: 'oba', hex, style: 'he', delay: Math.round((i / Math.max(1, shown.length)) * span), seed: i * 13 + e.seq * 7 + 5, scale: 0.85 + (i % 3) * 0.12 }));
+              snd('oba.barrage', 0);
+              for (let at = 0; at < span; at += speed === 'full' ? 380 : 260) snd('oba.impact', at);
+            }
+            if (level !== 'off' && k === 'smokeBloom' && (p['type'] === 'smoke' || p['type'] === 'smokeBarrage')) {
+              // C1.71: a SMOKE FFE has no HE: the canisters burst over each onboard hex SMOKE is placed in, one after another.
+              const hexes = (p['smoke'] as HexId[] | undefined) ?? [];
+              const stag = Math.min(140, (len * 0.5) / Math.max(1, hexes.length));
+              hexes.forEach((hex, i) => beat.fx.push({ id: nextId.current++, kind: 'oba', hex, style: 'smoke', delay: i * stag, seed: i * 11 + e.seq * 3 + 2, scale: 0.8 }));
+            }
+            if (level !== 'off' && k === 'ffeEnter') beat.fx.push({ id: nextId.current++, kind: 'oba', hex: String(p['hex']), style: 'he', delay: speed === 'full' ? 700 : 250, seed: e.seq * 5 + 3, scale: 0.9 });
+          }
+          closeBeat(e.seq);
+          break;
+        }
         case 'dice.rolled': {
           // A secret roll (ASLRB B28.47's Secret dr) is shown only to its side: no dice, no sound for the other.
           if (p['secret'] !== undefined && p['secret'] !== viewer) break;
-          // A Sniper's own dice are shown on its card (ASLRB A14.2, A14.4), never as toasts.
-          if (isSniperRoll(String(p['label'] ?? ''))) break;
+          // A Sniper's own dice are shown on its card (ASLRB A14.2, A14.4), never as toasts; an OBA DR on the battery card.
+          if (isSniperRoll(String(p['label'] ?? '')) || isObaRoll(String(p['label'] ?? ''))) break;
           closeBeat(e.seq - 1);
           delay = 300;
           desperate.clear();
@@ -1498,6 +1651,22 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
           else if (result !== 'none' && result !== 'dud') snd('hit.break', 200);
           break;
         }
+        // Full ASL: the wreck burns (ASLRB C7.6; a MOL's is told on its own line above), its crew bails out (D5.6) or takes
+        // its Immobilization TC (D5.5).
+        case 'asl.wreck.burning': {
+          if (lastToast && p['rule'] !== 'mol') lastToast.results.push(t('fx.useGameFx.burningWreck'));
+          break;
+        }
+        case 'asl.vehicle.crewSurvival': {
+          if (p['survived']) unitText(p['crew'] as PieceId, t('fx.useGameFx.crewBailsOut'), 0x9fe07a, false, 'ui.flip');
+          if (lastToast) lastToast.results.push(p['survived'] ? t('fx.useGameFx.crewSurvives') : t('fx.useGameFx.crewLost'));
+          break;
+        }
+        case 'asl.vehicle.immobilizationTc': {
+          const passed = p['passed'] as boolean;
+          unitText(p['vehicle'] as PieceId, passed ? t('fx.useGameFx.immobTcPassed') : t('fx.useGameFx.abandoned'), passed ? 0x9fe07a : 0xff8a65, !passed, passed ? 'ui.flip' : 'ui.deny');
+          break;
+        }
         case 'sk3.paatc': {
           const unit = p['unit'] as PieceId;
           const passed = p['passed'] as boolean;
@@ -1798,6 +1967,12 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
     // open to see them all).
     if (!enabled || away()) {
       for (const b of beats) if (b.sniper) playSniperStep(b.sniper);
+      // Effects off (in view): each OBA beat is told at once, as a toast of the battery card (ASLRB C1). A round per Blast
+      // Area hex, or a hex of an error's drift, tells nothing of its own: left out, so a 19-hex FFE does not push the AR,
+      // its Accuracy and the rest of the mission out of the kept beats.
+      const obaNow = performance.now();
+      const obaOff = enabled || away() ? [] : beats.flatMap((b) => (b.oba && !OBA_OFF_SILENT.has(b.oba.kind) ? [{ ...b.oba, start: obaNow, len: 0, off: true as const }] : []));
+      if (obaOff.length) setOba((o) => [...o, ...obaOff].slice(-24));
       const rolls = beats.flatMap((b) => (b.toast ? [b.toast] : []));
       if (rolls.length) setHistory((h) => [...h, ...rolls].slice(-DICE_LOG_LIMIT));
       // Effects off (in view): a Sniper's toast and its card are shown at once, filled, without motion (ASLRB A14.1-A14.4);
@@ -1818,6 +1993,12 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
       const length = b.fixed !== undefined ? b.fixed : b.toast ? rollBeatMs(level, !!b.cc) : 0;
       if (b.toast && b.fixed === undefined) fitDelays(b, length);
       const resultsAt = start + (b.toast ? pace.reveal : 0);
+      // An OBA beat is listed as soon as it is queued, at the time it will play: the layer holds the counters it is about
+      // to move (C1.3-C1.4) where they stood until it does.
+      if (b.oba) {
+        const play: ObaPlay = { ...b.oba, start };
+        setOba((o) => [...o, play].slice(-24));
+      }
       if (b.toast) unshown.current.push(b.toast);
       const show = () => {
         if (b.toast) {
@@ -1876,6 +2057,9 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
     if (settled.length) setBoardFx((f) => [...f.slice(-40), ...settled.map((side): BoardFx => ({ id: nextId.current++, kind: 'sniperLift', side, on: false, color: 0, delay: 0 }))]);
     if (steps.length) redrawToasts();
     faceHolds.current.clear();
+    // OBA beats still to play are dropped: the board shows where the counters now stand.
+    const now = performance.now();
+    setOba((o) => o.filter((x) => x.start <= now));
     queueEnd.current = 0;
     presentRef.current.flush();
   };
@@ -1902,5 +2086,5 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
     playSfx('ping');
   };
 
-  return { wheel: enabled ? wheel : null, dismissWheel: () => setWheel(null), callout, toasts, history, boardFx, holdsFace, skip, ping };
+  return { wheel: enabled ? wheel : null, dismissWheel: () => setWheel(null), callout, toasts, history, boardFx, holdsFace, skip, ping, oba };
 }

@@ -124,7 +124,7 @@ export const aslHullDownModule: RuleModule = {
     r.procedure<ResolveHitFn>(OP.resolveHit, (next) => (ctx: Ctx, sc, hit, targets, results) => {
       if (sc.shot.targetType !== 'VTT' || !hit.hit) return next!(ctx, sc, hit, targets, results);
       const hd = shotHullDown(ctx, sc, sc.targetVehicle);
-      if (hd && hdHitLocation(hit.dice, hit.ch, hd) === 'hull') {
+      if (hd && (hit.location ?? hdHitLocation(hit.locDice ?? hit.dice, hit.ch, hd)) === 'hull') {
         ctx.emit('asl.hd.hullHit', { weapon: sc.weapon, target: sc.targetVehicle!, dice: hit.dice, kind: hd.kind, tem: hd.tem });
         return [];
       }

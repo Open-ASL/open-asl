@@ -1,4 +1,4 @@
-import type { Ctx, HexId, Piece, PieceId, QueryEnv, RuleModule } from '@asl/engine';
+import type { Ctx, HexId, Piece, PieceId, QueryEnv, RuleModule, TraceEntry } from '@asl/engine';
 import { byId, hexOf, isVehicleDef, defOf, otherSide, statics, swHeldBy } from '../common/pieces';
 import { UNKNOWN_DEF_ID, type IftResult } from '../common/statics';
 import { hexOfLoc, locOf } from '../common/location';
@@ -8,7 +8,7 @@ import { moveState } from '../sk1/movement';
 import { fireMarker, inMelee, pieceOf, setTags } from '../sk1/status';
 import { terrainOf } from '../sk1/terrain';
 import { woodsBuildingOrRubble, type OrdnanceShot, type ShotCtx } from '../sk2/ordnance';
-import { BOW_TURN, T3, crewCanAct, firedThisPhase, inMotion, isCe, isMovingTarget, isWreck, stunWord, vehicle } from './status';
+import { BOW_TURN, T3, abandonedReason, crewCanAct, firedThisPhase, inMotion, isCe, isMovingTarget, isAbandoned, isWreck, stunWord, vehicle } from './status';
 import { recallPrepRefusal } from './recall';
 import { T } from '../sk1/status';
 import { applyVehicleEffect, crewTakesResult } from './vehicleStatus';
@@ -27,11 +27,21 @@ declare module '@asl/engine' {
      */
     'fire.otExposedParts': { ctx: { attack: FireAttackCtx; unit: PieceId }; value: PieceId[] };
     /**
+     * What an Area Target Type attack's Final DR against the vehicle changes by for its crew's result (SK4 7.11: none, the
+     * crew taking the vehicle's own result). `trace`: the vehicle's `fire.unitDrm` steps. Full ASL changes it for OBA.
+     */
+    'vehicle.areaCrewDrm': { ctx: { attack: FireAttackCtx; vehicle: PieceId; trace: TraceEntry[] }; value: number };
+    /**
      * Where an Area Target Type hit strikes a vehicle (the turret when the colored dr of the Original To Hit DR is less than
      * the white dr, SK4 7.11), and why the hit does not count against it at all (full ASL: a hull hit on a Hull Down target,
      * D4.2), or none.
      */
     'vehicle.areaHit': { ctx: { attack: FireAttackCtx; vehicle: PieceId }; value: { location: 'hull' | 'turret'; spared?: string } };
+    /**
+     * The MP a Defensive First Fire shot counts the moving vehicle `vehicle` as having spent in its continuous LOS for Cases
+     * J1/J2 (`mp`: all of them by default; full ASL credits those of its present Location per shot, ASLRB C6.17).
+     */
+    'ordnance.caseJMp': { ctx: { sc: ShotCtx; vehicle: PieceId; mp: number }; value: number };
   }
 }
 
@@ -50,7 +60,7 @@ const otOwnHex = (env: QueryEnv, attack: FireAttackCtx, unit: PieceId) => otExpo
  * The hex TEM an attack on a vehicle's crew takes: none for a Snap Shot (ASLRB A8.15), a vehicle moving along a Woods-Road,
  * whose woods TEM is struck from the attack (SK1 1.1.1), or a unit in Bypass when `noHexTem` (B23.31).
  */
-const crewHexTem = (env: QueryEnv, attack: FireAttackCtx, noHexTem: boolean): number =>
+export const crewHexTem = (env: QueryEnv, attack: FireAttackCtx, noHexTem: boolean): number =>
   noHexTem || !!attack.snap || attackOnWoodsRoad(env, attack) ? 0 : Math.max(0, env.query('hex.tem', { hex: attack.target }, 0));
 
 /**
@@ -115,7 +125,7 @@ export function maIllegal(env: QueryEnv, shot: OrdnanceShot, mode: FireMode): st
   if (!p || !d || !d.ma) return 'The vehicle has no Main Armament';
   if (isWreck(p)) return 'A wreck does not fire';
   if (p.tags[T3.maDisabled]) return 'The Main Armament is disabled';
-  if (!crewCanAct(p)) return p.tags[T3.shock] ? 'A Shocked crew cannot fire' : `A ${stunWord(p, 'Stunned')} crew cannot fire this Player Turn`;
+  if (!crewCanAct(p)) return isAbandoned(p) ? abandonedReason('fire') : p.tags[T3.shock] ? 'A Shocked crew cannot fire' : `A ${stunWord(p, 'Stunned')} crew cannot fire this Player Turn`;
   if (isCe(p) && (d.turret === 'RST' || d.turret === '1MT')) return 'A Restricted Slow Traverse or One Man Turret cannot fire its MA while Crew Exposed: Button Up first';
   if (mode === 'prep' && inMotion(p)) return 'A vehicle in Motion may not Prep Fire: it must move first';
   const recalled = mode === 'prep' ? recallPrepRefusal(env, p) : null;
@@ -193,7 +203,7 @@ const DEFENSIVE_FIRST_FIRE: FireMode[] = ['first', 'subsequentFirst', 'fpf'];
  * before the shot (`blind`) may not trace the LOS (ASLRB A6.11): it counts every MP spent on the map, as if the vehicle
  * had come from out of view, and the shot itself settles the rest.
  */
-function continuousMpInLos(env: QueryEnv, sc: ShotCtx, v: Piece): number | null {
+export function continuousMpInLos(env: QueryEnv, sc: ShotCtx, v: Piece): number | null {
   if (!DEFENSIVE_FIRST_FIRE.includes(sc.mode)) return null;
   const ms = moveState(env);
   const moving = !!ms && movesNow(env, v);
@@ -212,10 +222,15 @@ function continuousMpInLos(env: QueryEnv, sc: ShotCtx, v: Piece): number | null 
  * Case 24 vs a Motion or moving vehicle (ASLRB C6.1 Case J): +2, or in Defensive First Fire +3 at ≤ 3 MP spent in the
  * firer's continuous LOS and +4 at ≤ 1 (C6.11 J1, C6.12 J2; a Motion vehicle on the move included).
  */
-function movingTargetDrm(sc: ShotCtx, env: QueryEnv): number {
+/** The MP Cases J1/J2 count for this shot (`continuousMpInLos`, as `'ordnance.caseJMp'` credits them), or null. */
+function caseJMp(env: QueryEnv, sc: ShotCtx, t: Piece): number | null {
+  const raw = continuousMpInLos(env, sc, t);
+  return raw === null ? null : env.query('ordnance.caseJMp', { sc, vehicle: t.id, mp: raw }, raw);
+}
+export function movingTargetDrm(sc: ShotCtx, env: QueryEnv): number {
   const t = targetVehicleOf(sc, env);
   if (!t || isWreck(t) || (!inMotion(t) && !isMovingTarget(t))) return 0;
-  const mp = continuousMpInLos(env, sc, t);
+  const mp = caseJMp(env, sc, t);
   return mp === null ? 2 : mp <= 1 ? 4 : mp <= 3 ? 3 : 2;
 }
 /** Case 22 for a vehicle target: its printed size. */
@@ -366,7 +381,7 @@ export const vehicleFireModule: RuleModule = {
       'case 24',
       (sc, env) => {
         const t = targetVehicleOf(sc, env)!;
-        const mp = continuousMpInLos(env, sc, t);
+        const mp = caseJMp(env, sc, t);
         if (mp === null) return inMotion(t) ? '+2 target in Motion' : '+2 moving vehicle';
         return sc.losBlind ? `+${movingTargetDrm(sc, env)} moving vehicle (${mp} MP spent; those in your LOS count when you fire)` : `+${movingTargetDrm(sc, env)} moving vehicle (${mp} MP in your LOS)`;
       },
@@ -436,12 +451,14 @@ export const vehicleFireModule: RuleModule = {
           const kDr = kResultDr(tables, column);
           const effect = res.kind === 'KIA' ? 'kill' : kDr !== null && final <= kDr + 1 ? (location === 'turret' ? 'shock' : 'immobilized') : 'none';
           ctx.emit('sk3.areaHit', { vehicle: v.id, column, dr: [white, colored], drm: extra.value, location, result: res, effect });
+          const crewDrm = effect === 'kill' || effect === 'shock' ? 0 : ctx.query('vehicle.areaCrewDrm', { attack, vehicle: v.id, trace: extra.trace }, 0);
+          const crewRes = crewDrm ? tables.ift(column, final + crewDrm) : res;
           if (effect === 'kill') applyVehicleEffect(ctx, v.id, 'wreck', 'Area Target Type hit (KIA)');
           else if (effect === 'shock') applyVehicleEffect(ctx, v.id, 'shock', 'Area Target Type turret hit');
           else if (effect === 'immobilized') {
             applyVehicleEffect(ctx, v.id, 'immobilized', 'Area Target Type hull hit');
-            crewTakesResult(ctx, v.id, res, 'Area Target Type hit');
-          } else crewTakesResult(ctx, v.id, res, 'Area Target Type hit');
+            crewTakesResult(ctx, v.id, crewRes, 'Area Target Type hit');
+          } else crewTakesResult(ctx, v.id, crewRes, 'Area Target Type hit');
           continue;
         }
         // Infantry fire, MG fire and the Infantry Target Type: no effect on a BU AFV; a CE crew takes the result (3.2.3, 7.7).
@@ -496,6 +513,15 @@ export const vehicleFireModule: RuleModule = {
       event: 'sk2.ordnance.shot',
       handler(ctx, ev) {
         if (ev.payload.mode !== 'bounding' || ev.payload.outcome === 'noAmmo') return;
+        bffFired(ctx, ev.payload.weapon);
+      },
+    });
+    // Full ASL Canister by Bounding First Fire (ASLRB C8.4), unless the ammo was never there (C8.9).
+    r.on<{ weapon: PieceId; mode: string; noAmmo?: boolean }>({
+      id: 'sk3.vehicleFire.bff-canister',
+      event: 'sk2.ordnance.canister',
+      handler(ctx, ev) {
+        if (ev.payload.mode !== 'bounding' || ev.payload.noAmmo) return;
         bffFired(ctx, ev.payload.weapon);
       },
     });

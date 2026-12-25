@@ -53,6 +53,8 @@ export const T3 = {
   mpTrail: 'mpTrail',
   /** Fired Bounding First Fire with only the MA and kept ROF: one more shot in the AFPh (SK4 3.5). */
   bffRof: 'bffRof',
+  /** Full ASL: Abandoned, its crew outside in counter form (ASLRB D5.41, D5.5): it may not move or fire. Never in the Starter Kit. */
+  abandoned: 'abandoned',
 } as const;
 
 export const vehicle = (env: QueryEnv, p: Piece): VehicleDef | null => {
@@ -123,7 +125,11 @@ export const moverVca = (env: QueryEnv, p: Piece): number => (p.tags[T3.vca] as 
 /** The turret's Covered Arc: SK2's `ca` tag for a turreted vehicle, the VCA otherwise. */
 export const tcaOf = (env: QueryEnv, p: Piece): number => (vehicle(env, p)?.turret === 'NT' ? vcaOf(p) : ((p.tags[T2.ca] as number | undefined) ?? vcaOf(p)));
 /** A vehicle whose crew can act: not a wreck, not Shocked, not Stunned this turn. */
-export const crewCanAct = (p: Piece) => !isWreck(p) && !isShocked(p) && !isStunned(p);
+export const crewCanAct = (p: Piece) => !isWreck(p) && !isShocked(p) && !isStunned(p) && !isAbandoned(p);
+/** Abandoned (full ASL, ASLRB D5.41, D5.5): no Inherent crew; "may not move or fire". */
+export const isAbandoned = (p: Piece) => p.tags[T3.abandoned] === true;
+/** Why an Abandoned vehicle cannot `what` (ASLRB D5.41), for the reasons that name a Shocked or Stunned crew. */
+export const abandonedReason = (what: string) => `An Abandoned vehicle has no crew to ${what} (ASLRB D5.41)`;
 /** Mobile (SK4 2.0): a Good Order vehicle neither Immobilized, Bogged, Shocked nor Stunned. */
 export const isMobile = (p: Piece) => !isImmobile(p) && crewCanAct(p);
 

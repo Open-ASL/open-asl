@@ -1,5 +1,6 @@
 import type { Action, Ctx, Decision, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { askCaptureChoiceNow } from './capture';
+import { FFE_ENTER, installFfeEnter, type FfeEnterFn } from './ffeEnter';
 import { byId, otherSide, personnelAt, swHeldBy } from '../common/pieces';
 import { adjacentLocs, hexOfLoc, isAt, isGroundLoc, locExists, locOf, locationAt, type LocId } from '../common/location';
 import { advanceTerms } from '../sk1/advance';
@@ -436,7 +437,11 @@ function withdrawUnits(ctx: Ctx, units: PieceId[], to: LocId, reason: WithdrawRe
   }
   if (isGroundLoc(to)) wireArrive(ctx, movers, toHex);
   ctx.emit('asl.cc.withdrew', { from, to, units: movers, reason, outcome: 'withdrew', ...(dropped.length ? { dropped } : {}) } satisfies CcWithdrewEvent);
-  if (toHex !== fromHex && isGroundLoc(to) && minefieldAt(ctx, toHex)) {
+  // A FFE attacks a unit withdrawing (or a Street Fighter returning) into its Blast Area (C1.51 "during the ... CCPh"; A11.8).
+  ctx.proc<FfeEnterFn>(FFE_ENTER)(ctx, movers, from, to, 'withdraw');
+  ctx.proc<FlushFn>(MP.flushLeaderLoss)(ctx);
+  movers = movers.filter((u) => ctx.state.pieces[u]?.loc.kind === 'hex');
+  if (movers.length && toHex !== fromHex && isGroundLoc(to) && minefieldAt(ctx, toHex)) {
     mineAttack(ctx, { hex: toHex, units: movers, way: 'enter', by: 'advance' });
     ctx.proc<FlushFn>(MP.flushLeaderLoss)(ctx);
   }
@@ -770,6 +775,7 @@ export const aslWithdrawalModule: RuleModule = {
   summary: 'Withdrawal from Melee (announced, -2 per attack, destination at the end of the Location), Infiltration on an Original 2/12, Ambush Withdrawal, broken units bound to withdraw.',
   requires: ['sk1.cc', 'asl.cc', 'asl.mines', 'asl.wire', 'asl.disruption'],
   install(r) {
+    installFfeEnter(r);
     r.procedure<CcFn>(CC_RESUME_RUN, () => (ctx) => stepRun(ctx));
     r.event<{ state: AslCcState | null }>({
       type: 'asl.cc.state',

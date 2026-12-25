@@ -49,5 +49,12 @@ is in `../builtin.ts`.
 | tank_turn_3 | tracks moving | christerljung | 849062 |
 | turret_1-2 | Rotating tank turret planetary electric motor | lorefold | 607310 |
 | car_drive_1-2 | truck large diesel or military tank APC … pull away | kyles | 405086 |
+| oba_incoming | Incoming mortar 1 | Zagge28 | 241840 |
+| oba_barrage | S18-01 Incoming shells; explosions | craigsmith | 674897 |
+| oba_impact | M406 HE shell explosion on gravel | vabadus | 151076 |
+| oba_radio | Radio Sign Off / Squelch | JovianSounds | 524205 |
+| oba_phone | old telephone with winch | aerror | 328760 |
+| oba_chit_shuffle | Dice Cup | Breviceps | 466141 |
+| oba_chit_draw | flipCard | Splashdust | 84322 |
 
 Each source is at `https://freesound.org/s/<id>/`.

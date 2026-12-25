@@ -126,7 +126,7 @@ describe('C6.1 Case J at a 5/8" "?" stack that moved as a vehicle: the shot\'s p
     };
     for (const kind of ['tank', 'dummy'] as Kind[]) {
       const moved = drm(kind, true);
-      expect(moved.applied, kind).toEqual(['+2 moving vehicle']);
+      expect(moved.applied, kind).toEqual(['Case J: +2 moving vehicle']);
       expect(moved.preview, kind).toEqual(moved.applied);
       expect(drm(kind, false).preview, kind).toEqual([]);
     }

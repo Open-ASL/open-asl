@@ -133,6 +133,38 @@ export function revealMines(ctx: Ctx, c: FortRecord, strength: boolean, reason?:
 }
 
 /**
+ * A HE Concentration FFE resolved in the minefield's hex (B28.62): an Original KIA eliminates its A-P and A-T mines; an
+ * Original K lowers the A-P strength one column (12 to 8 to 6; six FP are eliminated instead) and the A-T factors by one,
+ * both when both are there. The opponent is not told (B28.62); a Known (or revealed) counter is replaced by one with the
+ * new strength, a strength never shown staying unshown, or by a Dummy Minefield counter when nothing is left (B28.45).
+ * A hidden minefield whose presence was never shown goes without a word.
+ */
+export function ffeMines(ctx: Ctx, hex: HexId, original: 'KIA' | 'K') {
+  const c = minefieldAt(ctx, hex);
+  const m = c?.mines;
+  if (!c || !m || m.dummy || m.found) return;
+  const ap = original === 'KIA' || !m.ap || m.ap === 6 ? undefined : m.ap === 12 ? 8 : 6;
+  const at = original === 'KIA' || !m.at || m.at === 1 ? undefined : ((m.at - 1) as 1 | 2 | 3 | 4);
+  if (ap === m.ap && at === m.at) return;
+  const enemy = ctx.state.sides.find((s) => s !== c.side) ?? null;
+  const before = JSON.stringify(shownCounter(c, enemy));
+  if (!ap && !at) {
+    if (c.hidden && !c.revealed) return removeFortification(ctx, c.id, 'eliminated by a HE Concentration FFE (ASLRB B28.62)');
+    // B28.45: a Dummy Minefield counter in its place, its strength side down.
+    const counter: FortRecord = { ...c, mines: { ...(m.known ? { known: true as const } : {}), dummy: true } };
+    ctx.emit('asl.fort.mines', { counter, seen: JSON.stringify(shownCounter(counter, enemy)) !== before });
+    return;
+  }
+  const mines: MineFactors = { ...m };
+  if (ap) mines.ap = ap;
+  else delete mines.ap;
+  if (at) mines.at = at;
+  else delete mines.at;
+  const counter: FortRecord = { ...c, mines };
+  ctx.emit('asl.fort.mines', { counter, seen: JSON.stringify(shownCounter(counter, enemy)) !== before });
+}
+
+/**
  * One A-P minefield attack (B28.41): one DR against every unit of `units` (the stack entering or leaving together), no DRM
  * (B28.3), the result applied through the IFT. Returns the result, or null when no attack is made (no A-P factors, no
  * Infantry). Vehicles are attacked by `mineVehicle`.
@@ -721,7 +753,7 @@ export function mineVehicle(ctx: Ctx, vid: PieceId, hex: HexId, way: MineWay): b
         const res = statics(ctx).tables.ift(36, roll.total + drm);
         const effect: MineVehicleEvent['effect'] = res.kind === 'KIA' ? ((res.n ?? 1) >= 4 ? 'burningWreck' : 'wreck') : 'immobilized';
         ev({ kind: 'at', dr: roll.dice, drm, effect });
-        // A Burning Wreck's Blaze (B25.14) is not built: it is a wreck.
+        // A 4KIA's Burning Wreck (the `burning` tag, its Blaze B25.14) is `asl/vehicleKills.ts`, from this event.
         applyVehicleEffect(ctx, vid, effect === 'immobilized' ? 'immobilized' : 'wreck', `A-T mines (ASLRB B28.52)`);
       }
       stopped = true;

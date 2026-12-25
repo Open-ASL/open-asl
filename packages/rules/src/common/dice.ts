@@ -24,6 +24,11 @@ export interface OriginalDr {
   label: string;
   /** The unit that takes the MC or TC (for instance, so a check made for a Prisoner is told apart, A14.1 EXC). */
   unit?: PieceId;
+  /**
+   * The units a fire DR is made for: the firers of an IFT or To Hit DR (ASLRB C1.23: an Original 2 DR rolled "for any
+   * purpose for one (or more) of his units" in a Field Phone's Security Area cuts its line).
+   */
+  units?: PieceId[];
 }
 
 /**
@@ -42,8 +47,8 @@ export function installDrOriginal(r: RuleBuilder) {
 }
 
 /** Tell `dr.original` of `roll`, a DR of `kind` made by side `by`. */
-export function noteOriginalDr(ctx: Ctx, roll: DiceRoll, kind: OriginalDrKind, by: SideId, unit?: PieceId) {
-  ctx.proc<DrOriginalFn>(DR_ORIGINAL)(ctx, { kind, by, total: roll.total, label: roll.label, ...(unit !== undefined ? { unit } : {}) });
+export function noteOriginalDr(ctx: Ctx, roll: DiceRoll, kind: OriginalDrKind, by: SideId, unit?: PieceId, units?: PieceId[]) {
+  ctx.proc<DrOriginalFn>(DR_ORIGINAL)(ctx, { kind, by, total: roll.total, label: roll.label, ...(unit !== undefined ? { unit } : {}), ...(units?.length ? { units } : {}) });
 }
 
 /**

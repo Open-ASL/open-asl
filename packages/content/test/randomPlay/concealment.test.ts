@@ -80,7 +80,7 @@ describe('Concealment in random play (ASLRB A12)', () => {
         expect(e.real > 0 && e.cz === 0, `${where}: concealed units with no "?" at ${k}`).toBe(false);
       }
     };
-    const runs: [number, string?][] = [[151], [152], [153, 'cz-detect'], [154, 'cz-detect'], [155, 'cz-dummy-move'], [156, 'cz-detect'], [157, 'cz-dummy-move'], [158, 'cz-detect'], [159, 'cz-vehicle'], [160, 'cz-cc'], [161, 'cz-vehicle'], [162, 'cz-vehicle'], [163, 'cz-cc'], [164, 'cz-checks'], [165, 'cz-checks'], [168, 'cz-checks'], [169, 'cz-checks'], [170, 'cz-checks'], [171, 'cz-checks'], [166, 'cz-wa'], [167, 'cz-wa'], [172, 'cz-wa'], [173, 'cz-wa'], [174, 'cz-wa'], [175, 'cz-detect'], [176, 'cz-detect'], [177, 'cz-checks'], [178, 'cz-checks'], [179, 'cz-checks']];
+    const runs: [number, string?][] = [[151], [152], [153, 'cz-detect'], [154, 'cz-detect'], [155, 'cz-dummy-move'], [156, 'cz-detect'], [157, 'cz-dummy-move'], [158, 'cz-detect'], [159, 'cz-vehicle'], [160, 'cz-cc'], [161, 'cz-vehicle'], [162, 'cz-vehicle'], [163, 'cz-cc'], [164, 'cz-checks'], [165, 'cz-checks'], [168, 'cz-checks'], [169, 'cz-checks'], [170, 'cz-checks'], [171, 'cz-checks'], [166, 'cz-wa'], [167, 'cz-wa'], [172, 'cz-wa'], [173, 'cz-wa'], [174, 'cz-wa'], [175, 'cz-detect'], [176, 'cz-detect'], [177, 'cz-checks'], [178, 'cz-checks'], [179, 'cz-checks'], [180, 'cz-checks'], [181, 'cz-checks']];
     for (const [seed, fixture] of runs) {
       const id = 'asl-testbed-concealment';
       const check = turnBoundaryCheck(`${id} seed ${seed}${fixture ? ` ${fixture}` : ''}`);
@@ -88,7 +88,8 @@ describe('Concealment in random play (ASLRB A12)', () => {
       const { state, steps, engine } = playRandom(withoutSnipers(scenarioById(id)!), fixture ? 'fixture-test' : `cz-${seed}`, {
         rand: mulberry(seed),
         maxSteps: 9000,
-        ...(fixture ? { fixture } : {}),
+        // The cz-checks runs roll their own dice after the fixture: whether the Checks window opens turns on one attack's DR.
+        ...(fixture ? { fixture, ...(fixture === 'cz-checks' ? { reseed: `cz-${seed}` } : {}) } : {}),
         pick: (legal, st, eng, rand) => {
           const a = weigh(legal, st, eng, rand);
           const bad = eng.validate(st, a);

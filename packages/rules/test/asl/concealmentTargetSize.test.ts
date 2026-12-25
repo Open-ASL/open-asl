@@ -53,7 +53,8 @@ const shoot = (target: PieceSpec[], dice: number[], targetType: string) => {
   const { engine, state } = bed(target, [...dice, ...Array(30).fill(6)]);
   const t = engine.submit(state, shotAction(engine, state, targetType));
   const ev = t.events as LoggedEvent[];
-  return { shot: ev.find((e) => e.type === 'sk2.ordnance.shot')!.payload as Shot, state: t.state, lost: ev.filter((e) => e.type === 'sk4.concealment.lost') };
+  const missed = (ev.find((e) => e.type === 'asl.gun.thMissed')?.payload as { missed?: unknown[] } | undefined)?.missed;
+  return { shot: ev.find((e) => e.type === 'sk2.ordnance.shot')!.payload as Shot, state: t.state, lost: ev.filter((e) => e.type === 'sk4.concealment.lost'), missed };
 };
 const SIZE = 'sk2.th.targetSize';
 const EMPL = 'sk2.th.emplacement';
@@ -106,12 +107,13 @@ describe('A12.2, A12.11: Target Size and Emplacement TEM on the Infantry Target 
     expect(base.caseK).toBeDefined();
   });
 
-  it('a DR that hits the Known unit either way but the concealed number only without them: both are shown, and the concealed units are missed (the Case K number decides too)', () => {
-    // Original 4: without the secret 4 hits (TH 8) and 6 meets Case K's; with it 7 hits the Known squad only.
+  it('a DR that hits the Known unit but not the concealed units\' own number: the shot is the squad\'s, the concealed units are missed by their +3 and Case K\'s +2 (C11.2, A12.13)', () => {
+    // Each target has its own To Hit number (C11.2 2nd EX): the Known squad's shot DRM carries neither the Gun's Target Size
+    // nor its Emplacement; the concealed Gun and crew need the DR 3 lower than the squad, and Case K's 2 lower still.
     const r = shoot(target, pair(needed - 4), 'ITT');
     expect(hit(r.shot)).toBe(true);
-    expect(r.shot.caseK?.hit).toBe(false);
-    expect(shown(r.shot)).toEqual([EMPL, SIZE]);
+    expect(shown(r.shot)).toEqual([]);
+    expect(r.missed).toEqual([{ id: 'bc', extra: 3 }]);
     expect(r.state.pieces['bc']!.tags['concealed']).toBe(true);
   });
 });

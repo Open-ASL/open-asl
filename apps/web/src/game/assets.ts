@@ -10,6 +10,16 @@ export function counterImage(defId: string, flipped: boolean): string | null {
   return assetUrl(flipped && a.back ? a.back : a.front);
 }
 
+/**
+ * The face a counter shows: its limbered side for a limbered Gun (full ASL, ASLRB C10.2; VASL's "-l" art) when it has one,
+ * else its back when `flipped`, else its front.
+ */
+export function counterFace(defId: string, flipped: boolean, limbered: boolean): string | null {
+  const a = ASSETS.counters[defId];
+  if (limbered && !flipped && a?.limbered) return assetUrl(a.limbered);
+  return counterImage(defId, flipped);
+}
+
 /** Whether the counter has back art to turn over to (a reduced, broken, malfunctioned or wrecked side, a LATW's To Hit Table). */
 export const hasBack = (defId: string) => !!ASSETS.counters[defId]?.back;
 
@@ -65,3 +75,19 @@ export function splitTurret(defId: string): SplitTurret | null {
   const front = ASSETS.counters[defId]?.front;
   return (front && turrets[front]) || null;
 }
+
+/**
+ * The Battery Access chits of Offboard Artillery (ASLRB C1.211), drawn by tools/counter-art/src/chits.ts:
+ * the black (Access) and red (No Access) faces, the shared back and the face-down Draw Pile, at the
+ * marker size (144 px) or the HD size (384 px a chit) for a chit shown big as it is drawn. The single
+ * back lets a draw lift one chit off the pile.
+ */
+export type ObaChitArt = 'black' | 'red' | 'back' | 'pile';
+export const obaChitImage = (art: ObaChitArt, hd = false) => assetUrl(`markers/oba-chit-${art}${hd ? '-hd' : ''}.webp`);
+
+/**
+ * The faces carry no word: the app writes "Access" / "No Access" (in the player's language) in the band
+ * under the diamond, in the chit's 48-unit coordinates: centred on `x`, on `baseline`, `size` high and
+ * squeezed to at most `maxWidth`. It matches WORD_BAND in tools/counter-art/src/chits.ts.
+ */
+export const OBA_CHIT_WORD_BAND = { x: 24, baseline: 40.6, maxWidth: 34, size: 6.4 } as const;

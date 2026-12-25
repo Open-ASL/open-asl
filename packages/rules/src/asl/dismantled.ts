@@ -7,6 +7,8 @@ import { phaseOwner, swUsedThisPhase } from '../sk1/firePhases';
 import { SETUP_DECISION, SETUP_PLACED, type SetupAction, type SetupPlacedFn } from '../sk1/scenario';
 import { T, actionIllegal, firedMarker, fireMarker, isBroken, isDismantled, isGoodOrder, mmc, pieceOf, setTags, smc } from '../sk1/status';
 import { acqClearOf } from '../sk2/status';
+import { gunBuildingIllegal } from '../sk2/guns';
+import { locOf } from '../common/location';
 import { weaponsHandled } from './swSelfDestruction';
 
 /*
@@ -85,6 +87,11 @@ export function dmConvertIllegal(env: QueryEnv, swId: PieceId, side: SideId, to:
   const bar = leaderSwBar(env, holder, env.state.phase === 'PFPh' ? 'prep' : 'final');
   if (bar) return bar;
   if (env.state.phase === 'PFPh' && fireMarker(holder)) return 'It has already fired this phase';
+  // C2.7: a dm mortar is portaged anywhere its possessor goes (C9.2), but is reassembled only where a Gun may stand: not at
+  // an upper building level (but a Fortified Building's, B23.93).
+  const at = !to && defOf(env, w).kind === 'gun' ? locOf(env.state, holder) : null;
+  const place = at ? gunBuildingIllegal(env, w, at) : null;
+  if (place) return `It may not be reassembled here (ASLRB C2.7): ${place.replace(/^[^:]*: /, '')}`;
   const limit = mmc(env, holder)?.kind === 'squad' ? 2 : 1;
   if (weaponsHandled(env, holder) + 1 > limit) return `${holder.id} may ${to ? 'dismantle' : 'reassemble'} only as many weapons as it could fire: ${limit} this phase (ASLRB A9.8)`;
   return null;

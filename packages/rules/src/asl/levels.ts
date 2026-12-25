@@ -4,9 +4,11 @@ import { defOf, statics } from '../common/pieces';
 import { acrossSide, mod6, sidePoint } from '../common/hexCorners';
 import { hexPixel } from '../common/map';
 import { heightOf } from '../sk2/elevation';
-import { ordnanceOf } from '../sk2/status';
-import { pieceOf, sw } from '../sk1/status';
+import { isMgOrdnance, ordnanceOf } from '../sk2/status';
+import { vehicle } from '../sk3/status';
+import { pieceOf, sw, vehicleIfe } from '../sk1/status';
 import { terrainOf } from '../sk1/terrain';
+import { hasLos } from '../sk1/known';
 import { hexName } from '../labels';
 
 /**
@@ -132,6 +134,19 @@ export const aslLevelsModule: RuleModule = {
         return interiorBuildingHex(env, hex) ? [levels[levels.length - 1]!] : levels;
       },
     });
+    // C3.33, C3.4 (the C6.57 EX): a Direct Fire Area Target Type hit attacks every level of the target hex in the firer's
+    // LOS ("All ... units in the target hex can be hit ... except for those immune as per 3.4": out of its LOS); a mortar's
+    // Locations are B23.32's.
+    r.contribute({
+      id: 'asl.levels.area-levels-seen',
+      query: 'fire.areaLocations',
+      ref: 'ASLRB C3.33, C3.4, C6.57',
+      apply(v, { target, from, indirect }, env) {
+        if (indirect || !v.includes(target)) return v;
+        const seen = locationsOf(env, hexOfLoc(target)).filter((l) => !parseLoc(l).sub && !v.includes(l) && hasLos(env, from, l));
+        return seen.length ? [...v, ...seen] : v;
+      },
+    });
     r.contribute({
       id: 'asl.levels.indirect-levels-above',
       query: 'fire.drm',
@@ -143,8 +158,11 @@ export const aslLevelsModule: RuleModule = {
 
     // C2.6 Gun depression/elevation: a Gun fires at a target on another level only at a range at least the difference
     // in levels [EXC: mortars and AA Guns at a higher target]; in a building hex never at a lower level of its own
-    // hex, and at a higher level of its own hex only an AA Gun of at most 40mm. The same for SW ordnance (a mortar).
-    // Guns stand at an upper level only in a fortified stone building (B23.93), which is where this comes up.
+    // hex, and at a higher level of its own hex only an AA Gun of at most 40mm. "The rules that follow are also applicable
+    // to vehicular-mounted Guns" (C2.1); "These restrictions also apply to non-AA vehicular MG and to vehicular FT, but not to
+    // SW [EXC: they do apply to MTR/INF/RCL ordnance SW]": a LATW, an ATR or an Infantry MG is free of them. A SW mortar
+    // may fire at a higher target at any range, as a mortar Gun may (Q&A [K33] to C2.6). A vehicle whose MA is AA (the
+    // PSW 234/1's 20L) is exempt as an AA Gun. Guns stand at an upper level only in a fortified stone building (B23.93).
     r.contribute({
       id: 'asl.levels.gun-elevation',
       query: 'ordnance.illegal',
@@ -154,24 +172,54 @@ export const aslLevelsModule: RuleModule = {
         const w = env.state.pieces[shot.weapon];
         const d = w ? ordnanceOf(env, w) : null;
         const from = w ? locOf(env.state, w) : null;
-        if (!w || !d || !from || defOf(env, w).kind === 'vehicle') return null;
-        const map = statics(env).map;
-        const fromHex = hexOfLoc(from);
-        const toHex = hexOfLoc(shot.target);
-        const diff = heightOf(env, shot.target) - heightOf(env, from);
-        if (diff === 0) return null;
-        const aa = d.type === 'AA' || d.type === 'MTR';
-        if (fromHex === toHex) {
-          if (diff < 0) return 'A Gun in a building hex may not fire at a lower level of its own hex (ASLRB C2.6)';
-          return d.type === 'AA' && d.caliber <= 40 ? null : 'Only an AA Gun of at most 40mm may fire at a higher level of its own hex (ASLRB C2.6)';
+        if (!w || !d || !from) return null;
+        if (d.latw || d.type === 'ATR' || isMgOrdnance(d)) return null;
+        const aa = d.type === 'AA' || (!!d.vehicle && vehicle(env, w)?.ma?.type === 'AA');
+        return elevationIllegal(env, from, shot.target, aa || d.type === 'MTR', aa && d.caliber <= 40, d.maMg ? 'A vehicular MG' : 'A Gun');
+      },
+    });
+    // The same limits for a vehicle's BMG/CMG, its FT and its MA's IFE on the IFT (an AAMG is AA: exempt, C2.6).
+    r.contribute({
+      id: 'asl.levels.vehicle-mg-elevation',
+      query: 'fire.illegal',
+      ref: 'ASLRB C2.6',
+      apply(v, { decl }, env) {
+        if (v) return v;
+        for (const id of decl.sw) {
+          const p = env.state.pieces[id];
+          if (!p) continue;
+          const holder = p.loc.kind === 'held' ? env.state.pieces[p.loc.by] : undefined;
+          const s = sw(env, p);
+          const mounted = !!holder && defOf(env, holder).kind === 'vehicle' && !!s && (s.type === 'BMG' || s.type === 'CMG' || s.type === 'RMG' || s.type === 'FT');
+          if (!mounted && !vehicleIfe(env, p)) continue;
+          const from = locOf(env.state, holder ?? p);
+          if (!from) continue;
+          // "If a vehicle's MA has AA capability, then its CMG does too" (C2.6); so does that MA's IFE.
+          const ma = vehicle(env, holder ?? p)?.ma;
+          const aa = ma?.type === 'AA' && (!mounted || s!.type === 'CMG');
+          const why = elevationIllegal(env, from, decl.target, aa, aa && (ma?.caliber ?? 99) <= 40, mounted && s!.type === 'FT' ? 'A vehicular FT' : mounted ? 'A vehicular MG' : 'A Gun');
+          if (why) return why;
         }
-        const range = map.distance(fromHex, toHex);
-        if (range >= Math.abs(diff) || (diff > 0 && aa)) return null;
-        return `A Gun may fire at a target ${Math.abs(diff)} level${Math.abs(diff) === 1 ? '' : 's'} ${diff > 0 ? 'above' : 'below'} it only at a range of at least ${Math.abs(diff)} (ASLRB C2.6)`;
+        return null;
       },
     });
   },
 };
+
+/** Why a weapon at `from` may not fire at `target` on another level (ASLRB C2.6), or null. */
+function elevationIllegal(env: QueryEnv, from: LocId, target: LocId, mayFireUp: boolean, ownHexUp: boolean, what: string): string | null {
+  const fromHex = hexOfLoc(from);
+  const toHex = hexOfLoc(target);
+  const diff = heightOf(env, target) - heightOf(env, from);
+  if (diff === 0) return null;
+  if (fromHex === toHex) {
+    if (diff < 0) return `${what} in a building hex may not fire at a lower level of its own hex (ASLRB C2.6)`;
+    return ownHexUp ? null : 'Only an AA Gun of at most 40mm may fire at a higher level of its own hex (ASLRB C2.6)';
+  }
+  const range = statics(env).map.distance(fromHex, toHex);
+  if (range >= Math.abs(diff) || (diff > 0 && mayFireUp)) return null;
+  return `${what} may fire at a target ${Math.abs(diff)} level${Math.abs(diff) === 1 ? '' : 's'} ${diff > 0 ? 'above' : 'below'} it only at a range of at least ${Math.abs(diff)} (ASLRB C2.6)`;
+}
 
 /** Non-rooftop building levels above a Location in its hex (ASLRB B23.32). */
 function levelsAbove(env: QueryEnv, loc: LocId): number {

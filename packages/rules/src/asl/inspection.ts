@@ -70,7 +70,7 @@ const isWreck = (env: QueryEnv, p: Piece) => isVehicleDef(defOf(env, p)) && p.ta
 /** The piece standing in the Location a piece is in: itself, or the unit holding or guarding it. */
 function rootOf(env: QueryEnv, p: Piece): Piece {
   let cur = p;
-  for (let k = 0; k < 8 && (cur.loc.kind === 'held' || cur.loc.kind === 'guarded'); k++) {
+  for (let k = 0; k < 8 && (cur.loc.kind === 'held' || cur.loc.kind === 'guarded' || cur.loc.kind === 'aboard'); k++) {
     const by = env.state.pieces[cur.loc.by];
     if (!by) break;
     cur = by;
@@ -276,10 +276,11 @@ function judgeStack(env: QueryEnv, owner: SideId, loc: LocId, viewer: SideId | n
     const ent = stackEntrenchment(env, loc, viewer);
     const units = members.filter((p) => p.loc.kind === 'hex' && isGroundUnit(env, p));
     const entTop = !!ent && units.length > 0 && units.every(inEntrenchment);
-    const entHidden = !!ent && !entTop && units.some(inEntrenchment);
+    // Beneath a unit outside it, empty or not: B27.1 puts every unit not in it on top of its counter.
+    const entHidden = !!ent && !entTop && units.length > 0;
     const shownRoots = new Set([...(entTop ? [] : [top.id]), ...members.filter((p) => act.has(p.id)).map((p) => p.id)]);
     const shown = new Set(members.filter((p) => shownRoots.has(p.id) || [...shownRoots].some((r) => heldUnder(env, p, r))).map((p) => p.id));
-    if (shown.size === members.length) return all;
+    if (shown.size === members.length) return entHidden ? { ...all, entHidden: true } : all;
     const counters = members.length - shown.size + (entHidden ? 1 : 0);
     const standIn: Piece = { id: `?u:${owner}:${loc}`, defId: UNKNOWN_DEF_ID, side: owner, loc: top.loc, tags: { [UNINSPECTED]: true, known: true, counters } };
     return { shown, standIn, ...(entHidden ? { entHidden: true as const } : {}) };
@@ -289,7 +290,7 @@ function judgeStack(env: QueryEnv, owner: SideId, loc: LocId, viewer: SideId | n
 /** Whether `p` is held or guarded, directly or through another piece, by `holder`. */
 function heldUnder(env: QueryEnv, p: Piece, holder: PieceId): boolean {
   let cur = p;
-  for (let k = 0; k < 8 && (cur.loc.kind === 'held' || cur.loc.kind === 'guarded'); k++) {
+  for (let k = 0; k < 8 && (cur.loc.kind === 'held' || cur.loc.kind === 'guarded' || cur.loc.kind === 'aboard'); k++) {
     if (cur.loc.by === holder) return true;
     const by = env.state.pieces[cur.loc.by];
     if (!by) return false;

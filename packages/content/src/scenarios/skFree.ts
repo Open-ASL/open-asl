@@ -433,7 +433,7 @@ export const SK_S18: ScenarioDef = {
   photo: { src: 'scenarios/sk-s18.jpg' },
   notes: ['(Only hexrows L-X are playable)'],
   // Board z upright (its letter at the bottom left), cut to hexrows L-X.
-  boards: [{ board: 'z', position: '0,0', columns: ['L', 'X'], art: { overlays: ['rubble'] } }],
+  boards: [{ board: 'z', position: '0,0', columns: ['L', 'X'], art: { overlays: ['s18'] } }],
   turns: 6,
   halfFinalTurn: false,
   month: 10,

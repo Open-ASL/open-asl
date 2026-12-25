@@ -53,14 +53,17 @@ export function deployEntries(env: QueryEnv, state: GameState, legal: Action[], 
         .map((a): DeployOption => {
           // The squad detonates a Set DC: the owner records which HS keeps the ability (Q&A [An92] to A23.7).
           const keep = a['dcKeep'] as 'first' | 'second' | undefined;
+          // A Spotter squad: the new HS may keep the designation instead (full ASL, Q&A to ASLRB A1.31 & C9.3).
+          const spot = a['spotterKeep'] === 'second' ? { spotterKeep: 'second' } : {};
+          const spotLabel = (x: string) => (spot.spotterKeep ? t('game.deployEntries.spotterKeepSecond', { option: x }) : x);
           // An unarmed squad needs no leader (ASLRB A1.31 EXC): its NTC unmodified.
           if (!a['leader']) {
-            const director = t(keep === 'first' ? 'game.deployEntries.noLeaderKeepFirst' : keep === 'second' ? 'game.deployEntries.noLeaderKeepSecond' : 'game.deployEntries.noLeader', { ntc: morale });
+            const director = spotLabel(t(keep === 'first' ? 'game.deployEntries.noLeaderKeepFirst' : keep === 'second' ? 'game.deployEntries.noLeaderKeepSecond' : 'game.deployEntries.noLeader', { ntc: morale }));
             directors.push(director);
             return {
               label: director,
               hint: t(keep === 'first' ? 'game.deployEntries.noLeaderHintKeepFirst' : keep === 'second' ? 'game.deployEntries.noLeaderHintKeepSecond' : 'game.deployEntries.noLeaderHint', { morale }),
-              action: { type: 'rally.deploy', unit: sq.id, second: (a['second'] as string[] | undefined) ?? [], ...(keep ? { dcKeep: keep } : {}) },
+              action: { type: 'rally.deploy', unit: sq.id, second: (a['second'] as string[] | undefined) ?? [], ...(keep ? { dcKeep: keep } : {}), ...spot },
               askSplit: swHeldBy(state, sq.id).length >= 2,
             };
           }
@@ -68,12 +71,12 @@ export function deployEntries(env: QueryEnv, state: GameState, legal: Action[], 
           const drm = env.query('unit.leadership', { unit: l.id, for: sq.id }, (defOf(env, l) as { leadership: number }).leadership);
           const signed = `${drm >= 0 ? '+' : ''}${drm}`;
           const leader = short(env, l);
-          const director = t(keep === 'first' ? 'game.deployEntries.directorKeepFirst' : keep === 'second' ? 'game.deployEntries.directorKeepSecond' : 'game.deployEntries.director', { leader, drm: signed, ntc: morale - drm });
+          const director = spotLabel(t(keep === 'first' ? 'game.deployEntries.directorKeepFirst' : keep === 'second' ? 'game.deployEntries.directorKeepSecond' : 'game.deployEntries.director', { leader, drm: signed, ntc: morale - drm }));
           directors.push(director);
           return {
             label: t('game.deployEntries.directedBy', { director }),
             hint: t(keep === 'first' ? 'game.deployEntries.hintKeepFirst' : keep === 'second' ? 'game.deployEntries.hintKeepSecond' : 'game.deployEntries.hint', { drm: signed, morale, leader }),
-            action: { type: 'rally.deploy', unit: sq.id, leader: l.id, second: (a['second'] as string[] | undefined) ?? [], ...(keep ? { dcKeep: keep } : {}) },
+            action: { type: 'rally.deploy', unit: sq.id, leader: l.id, second: (a['second'] as string[] | undefined) ?? [], ...(keep ? { dcKeep: keep } : {}), ...spot },
             askSplit: swHeldBy(state, sq.id).length >= 2,
           };
         });

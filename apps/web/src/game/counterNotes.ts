@@ -49,6 +49,18 @@ export function counterNotes(d: CounterDef): string[] {
     if (d.removeOnRepair6) n.push(t('game.counterNotes.removedOnRepair6'));
     return n;
   }
+  if (d.kind === 'sw' && d.type === 'RCL' && d.ordnance) {
+    // Full ASL's U.S. recoilless rifle (ASLRB C12): a SW firing on the To Hit Table, with a Backblast Zone behind it.
+    const o = d.ordnance;
+    const n = [t('game.counterNotes.rclSw', { caliber: o.caliber }), t('game.counterNotes.pp', { pp: d.pp })];
+    if (d.rof) n.push(t('game.counterNotes.rof', { rof: d.rof }));
+    for (const s of o.specialAmmo ?? []) n.push(specialAmmoNote(s));
+    n.push(t('game.counterNotes.breakdown', { b: d.b ?? 12 }));
+    if (d.repair !== undefined) n.push(repairNote(d.repair));
+    if (d.removeOnRepair6) n.push(t('game.counterNotes.removedOnRepair6'));
+    n.push(t('game.counterNotes.rclBackblast'));
+    return n;
+  }
   if (d.kind === 'sw' && d.latw) {
     // A LATW (SK4 4.4): HEAT on its own To Hit Table, only at Infantry in a building or a Gun.
     const n = [t('game.counterNotes.latwTable', { type: d.type, table: d.latw.th.map((th, r) => `${r}:${th}`).join(' ') }), t('game.counterNotes.latwInfantry', { fp: d.fp }), t('game.counterNotes.range', { range: d.range }), t('game.counterNotes.pp', { pp: d.pp })];
@@ -85,6 +97,7 @@ export function counterNotes(d: CounterDef): string[] {
     n.push(t('game.counterNotes.manhandling', { m: d.m }), d.mount === '360' ? t('game.counterNotes.mount360') : t('game.counterNotes.nonTurreted'), d.qsu ? t('game.counterNotes.qsu') : t('game.counterNotes.limbered'));
     if (d.targetSize !== 'normal') n.push(t(GUN_SIZE[d.targetSize]));
     if (d.gunshield) n.push(t('game.counterNotes.gunshield'));
+    if (d.type === 'RCL') n.push(t('game.counterNotes.rclBackblast'));
     n.push(t('game.counterNotes.breakdown', { b: d.b ?? 12 }));
     if (d.repair !== undefined) n.push(repairNote(d.repair));
     if (d.removeOnRepair6) n.push(t('game.counterNotes.removedOnRepair6'));

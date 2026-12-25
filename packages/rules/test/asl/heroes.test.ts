@@ -176,7 +176,7 @@ describe('A15.23: a hero fires a Gun as if it were captured and fired by an enem
     const [s0] = shots(t.events);
     expect(s0!.red).toBe(true);
     const labels = s0!.explain.map((x) => x.label);
-    expect(labels).toContain('+2 Non-Qualified Use');
+    expect(labels).toContain('Case H: +2 Non-Qualified Use');
     expect(labels.some((l) => /heroic/.test(l))).toBe(false);
     expect(t.state.pieces['h']!.tags['heroSw']).toBe(true);
     expect(check(engine, t.state, fire({ units: ['h'], sw: [], target: 'uJ3' }))).toMatch(/forfeits/);
@@ -189,7 +189,7 @@ describe('A15.23: a hero fires a Gun as if it were captured and fired by an enem
     expect(env.query('ordnance.rof', shotContext(env, { weapon: 'gun', target: 'uJ4', targetType: 'ITT' }, 'prep', 'ge'), 0)).toBe(0);
     expect(env.query('sw.breakdown', { sw: 'gun', user: 'h' }, 12)).toBe(8);
     const t = act(engine, state, { type: 'fire.ordnance', shot: { weapon: 'gun', target: 'uJ4', targetType: 'ITT' } });
-    expect(shots(t.events)[0]!.explain.map((x) => x.label)).toEqual(expect.arrayContaining(['+2 Non-Qualified Use', '+2 captured use']));
+    expect(shots(t.events)[0]!.explain.map((x) => x.label)).toEqual(expect.arrayContaining(['Case H: +2 Non-Qualified Use', 'Case H: +2 captured use']));
   });
 
   it('only a hero: a lone leader with the Gun may not fire it; nor may a hero in the Starter Kit (A21.13)', () => {

@@ -257,6 +257,75 @@ it.each(['foxhole', 'wire'])('changing %s cover affects only ticked squads here 
   }
 });
 
+it('leaving a foxhole clears cover only for the squad that moved, even after it returns', async () => {
+  const { host, units, drop, click } = await mountSetup({
+    ...SK_S7, ruleset: 'full-asl',
+    forces: SK_S7.forces.map(f => f.side === 'ge' ? { ...f, units: [{ def: 'ge.468', count: 2 }] } : f),
+    ssr: [{ module: 'fortifications', params: { side: 'ge', within: 'setup', foxholes: 2 }, text: 'Setup cover' }],
+  });
+  act(() => host.querySelector<HTMLButtonElement>('.fort-tile')!.click());
+  click('zK7');
+  for (const unit of units) drop('zK7', unit.id);
+  act(() => board.onHexContextMenu('zK7', { x: 300, y: 300 }));
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('.aw-item')].find(b => b.textContent?.includes('▾'))!.click());
+  const covered = () => units.map(u => {
+    const loc = board.state.pieces[u.id]!.loc;
+    return loc.kind === 'hex' && loc.pos?.ent === 'foxhole';
+  });
+  expect(covered()).toEqual([true, true]);
+  drop('zK8', units[0]!.id);
+  drop('zK7', units[0]!.id);
+  expect(covered()).toEqual([false, true]);
+  act(() => host.querySelector<HTMLElement>('.fort-row .tray-hex')!.click());
+  act(() => host.querySelector<HTMLButtonElement>('.fort-tile')!.click());
+  click('zK7');
+  expect(covered()).toEqual([false, false]);
+});
+
+it('a draft 1S pillbox accepts one ticked squad, releases it and accepts its replacement (B30.111)', async () => {
+  const { host, units, drop, click } = await mountSetup({
+    ...SK_S7, ruleset: 'full-asl',
+    forces: SK_S7.forces.map(f => f.side === 'ge' ? { ...f, units: [{ def: 'ge.468', count: 2 }] } : f),
+    ssr: [{ module: 'fortifications', params: { side: 'ge', within: 'setup', pillboxes: [{ capacity: 1, ca: 3, nca: 5 }] }, text: 'Setup pillbox' }],
+  });
+  act(() => host.querySelector<HTMLButtonElement>('.fort-tile')!.click());
+  click('zK7');
+  act(() => board.overlay.controls!.find(c => c.id === 'pb-0')!.onClick());
+  for (const unit of units) drop('zK7', unit.id);
+  const tick = (i: number) => act(() => host.querySelectorAll<HTMLButtonElement>('[data-setup-tray] .tray-counter')[i]!.click());
+  const wheel = (inside: boolean) => {
+    act(() => board.onHexContextMenu('zK7', { x: 300, y: 300 }));
+    return [...document.querySelectorAll<HTMLButtonElement>('.aw-item')].find(b => b.textContent?.includes(inside ? 'in the pillbox' : 'outside the pillbox'))!;
+  };
+  const inside = () => units.filter(u => {
+    const loc = board.state.pieces[u.id]!.loc;
+    return loc.kind === 'hex' && loc.sub === 'pb';
+  }).map(u => u.id);
+  tick(0);
+  const first = [...board.overlay.selectedPieces];
+  const enter = wheel(true);
+  expect(enter.getAttribute('aria-disabled'), enter.title).not.toBe('true');
+  act(() => enter.click());
+  expect(inside()).toEqual(first);
+  tick(1);
+  expect(wheel(true).getAttribute('aria-disabled')).toBe('true');
+  act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+  tick(1);
+  tick(0);
+  const leave = wheel(false);
+  act(() => leave.click());
+  expect(inside()).toEqual([]);
+  tick(1);
+  const second = [...board.overlay.selectedPieces];
+  const replace = wheel(true);
+  act(() => replace.click());
+  expect(inside()).toEqual(second);
+  act(() => host.querySelector<HTMLElement>('.fort-row .tray-hex')!.click());
+  expect(host.querySelector('.fort-row')).toBeNull();
+  expect(inside()).toEqual([]);
+  for (const unit of units) expect(board.state.pieces[unit.id]!.loc).toMatchObject({ kind: 'hex', hex: 'zK7' });
+});
+
 it('keeps a tray group through wheel dismissal, cancels it on the next Escape and places a new group together', async () => {
   const scenario = {
     ...SK_S7,

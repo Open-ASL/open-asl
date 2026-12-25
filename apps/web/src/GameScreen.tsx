@@ -1375,6 +1375,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [pickedFort, setPickedFort] = useState<FortSpec | null>(null);
   const [fortRingFor, setFortRingFor] = useState<number | null>(null);
   const [pendingBeneath, setPendingBeneath] = useState<Set<PieceId>>(new Set());
+  // Cover belongs to a placement. A rejected drop or a change to another unit leaves it alone.
+  function updatePlacements(next: Record<PieceId, HexId>) {
+    setPending(next);
+    if (pendingBeneath.size) setPendingBeneath(new Set([...pendingBeneath].filter((id) => next[id] && next[id] === pending[id])));
+  }
   /** Full ASL: the 8-0 and 8-1 leaders this draft makes Commissars (ASLRB A25.22), exchanged as the setup is confirmed. */
   const [pendingCommissars, setPendingCommissars] = useState<PieceId[]>([]);
   /** Known minefield belts laid in this draft (ASLRB B28.46), and the belt tool: its first hex, then (off a Hex Grain) the zigzag to choose. */
@@ -1441,7 +1446,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   };
   // A placement of a counter that is no longer there (a squad deployment undone) is dropped.
   useEffect(() => {
-    if (Object.keys(pending).some((id) => !state.pieces[id])) setPending(Object.fromEntries(Object.entries(pending).filter(([id]) => !!state.pieces[id])));
+    if (Object.keys(pending).some((id) => !state.pieces[id])) updatePlacements(Object.fromEntries(Object.entries(pending).filter(([id]) => !!state.pieces[id])));
   }, [state.pieces, pending]);
   const isGunPiece = (id: PieceId) => !!state.pieces[id] && !!gunDef(env, state.pieces[id]!);
   const isVehiclePiece = (id: PieceId) => !!state.pieces[id] && !!vehicleDef(env, state.pieces[id]!);
@@ -1559,7 +1564,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!placing || !pending[holder]) return;
     const next = { ...swAssign, [swId]: holder };
     // The card's constraints bind the weapon where it now stands (a Gun beside a building), as they bind a unit placed.
-    const err = setupWeaponIllegal(env, placing.owner, todo, pending, swAssign, swId, holder);
+    const err = setupWeaponIllegal(setupEnv, placing.owner, todo, pending, swAssign, swId, holder);
     setError(plain(err));
     if (!err) {
       setSwAssign(next);
@@ -1767,6 +1772,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   }, [placing, pending, swAssign, swTodo, vehicleTodo, pendingCe, pendingConcealed, theirDraft, theirSwTodo, theirTrayPending, state, statics, pendingCa, pendingTca, env, viewer, seeAll, fortDraft, pendingBeneath, pendingBelts, pendingDummies, pendingDummies58, pendingBig, pendingBigCa]);
   /** The visible state as a query environment, for everything that lists or inspects what is on the board. */
   const shownEnv: QueryEnv = useMemo(() => engine.env(shown), [engine, shown]);
+  // A draft pillbox creates a Location before confirmation. Validate with that terrain but
+  // keep the original pieces so moving a Gun or crew still uses the setup assignments.
+  const setupEnv = useMemo(() => fortDraft.length
+    ? engine.env({ ...state, ext: { ...state.ext, 'asl.fortifications': shown.ext['asl.fortifications'] } })
+    : env, [engine, state, env, fortDraft, shown.ext]);
   /** The stack card is drawn: it is up, nothing hides it (T held, counters hidden, a wheel or facing ring) and the hex has something to list. */
   const peekDrawn = !!peek && stackCard && !unitsHidden && !peekTerrain && !wheel && !caFor && !ring && hasPeek(shownEnv, peek.hex);
   // Esc closes the card while it is up (the keyboard handler above is installed once, so it reads this ref).
@@ -1837,7 +1847,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     : { selected, selectable: (p: Piece) => p.side === owner, onToggle: togglePiece };
 
   function planMove(ids: ReadonlySet<PieceId>, hex: HexId) {
-    return planSetupMove({ env, side: placing!.owner, units: todo, weapons: swTodo, placed: pending, assigned: swAssign }, ids, hex);
+    return planSetupMove({ env: setupEnv, side: placing!.owner, units: todo, weapons: swTodo, placed: pending, assigned: swAssign }, ids, hex);
   }
   function moveError(plan: ReturnType<typeof planMove>) {
     return plan.missing ? t('screen.setup.missingCarrier', { weapon: pieceLabel(env, state.pieces[plan.missing]!), hex: hexLabel(hexOfLoc(plan.at)) }) : plain(plan.error ?? null);
@@ -1848,7 +1858,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const plan = planMove(ids, hex);
     setError(moveError(plan));
     if (!plan.placements) return;
-    setPending(plan.placements);
+    updatePlacements(plan.placements);
     setSelectedHex(hexOfLoc(hex));
     setSwAssign(plan.assignments);
     pickSetupCounter(null);
@@ -1872,7 +1882,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     for (const [sw, holder] of Object.entries(assigned)) {
       if (holder !== id) continue;
       if (placing && pickup.has(id) && !pickup.has(sw)) {
-        const recipient = setupRecipients(env, placing.owner, todo, pending, assigned, sw)[0];
+        const recipient = setupRecipients(setupEnv, placing.owner, todo, pending, assigned, sw)[0];
         if (!recipient) {
           setError(t('screen.setup.noOtherCarrier'));
           return;
@@ -1880,7 +1890,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         assigned[sw] = recipient.id;
       } else delete assigned[sw];
     }
-    setPending(rest);
+    updatePlacements(rest);
     setSwAssign(assigned);
     setPicked(pick ? id : null);
     setError(null);
@@ -1930,6 +1940,28 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       setFortRingFor(null);
       setError(null);
       return;
+    }
+    const fort = pendingForts[i];
+    if (!fort) return;
+    if (fort.kind === 'pillbox') {
+      // Removing the counter removes its Location. Keep it if the occupants cannot stack outside.
+      const inside = pillboxLoc(fort.hex);
+      if (Object.values(pending).includes(inside) && placing) {
+        const next = { ...pending };
+        for (const id of Object.keys(next)) if (next[id] === inside) next[id] = fort.hex;
+        const why = placementIllegal(setupEnv, placing.owner, todo, next, true, swWhere);
+        if (why) {
+          setError(plain(why));
+          return;
+        }
+        updatePlacements(next);
+      }
+    } else {
+      // Wire and an entrenchment can share a hex and the same beneath choice.
+      const cover = (c: FortPlacement) => c.hex === fort.hex && ['foxhole', 'trench', 'ditch', 'wire'].includes(c.kind);
+      if (cover(fort) && !pendingForts.some((c, k) => k !== i && cover(c))) {
+        setPendingBeneath(new Set([...pendingBeneath].filter((id) => pending[id] !== fort.hex)));
+      }
     }
     setPendingForts(pendingForts.filter((_, k) => k !== i));
     if (fortRingFor === i) setFortRingFor(null);
@@ -1989,13 +2021,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // Weapons not yet given out go to their card's carriers (or, where the player swapped them, to the unit left without one),
     // and the units are placed with the weapons where they will stand.
     const assign = defaultSwAssignment(env, todo, swAssign);
-    const next = defaultPlacement(env, placing.owner, todo, pending, assign);
+    const next = defaultPlacement(setupEnv, placing.owner, todo, pending, assign);
     if (!next) {
-      const why = placementIllegal(env, placing.owner, todo, pending, true, assign);
+      const why = placementIllegal(setupEnv, placing.owner, todo, pending, true, assign);
       setError(why ? t('screen.setup.autoPlaceRefused', { why: plain(why)! }) : t('screen.setup.autoPlaceNoFit'));
       return;
     }
-    setPending(next);
+    updatePlacements(next);
     setSwAssign(assign);
     // Guns without a Covered Arc yet face the middle of the map (the player can turn them before confirming).
     const hexes = [...statics.map.hexes()];
@@ -4196,6 +4228,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
       const candidates = todo.filter((p) => picked ? pickup.has(p.id) : !pending[p.id]);
       // Check a complete selection once per destination, including the carriers left behind.
+      // Green = where that counter may legally go now (area, per-hex limits, stacking); with none picked up, where
+      // some counter may, so a hex already green is not checked again for the next one (S26 has ~760 setup hexes).
       if (picked) {
         const destinations = candidates.length ? placementHexes(env, candidates[0]!) : new Set(Object.values(pending).map((loc) => hexOfLoc(loc)));
         for (const h of destinations) if (planMove(pickup, h).placements) highlights.set(h, GREEN);
@@ -5926,7 +5960,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const cave = isCaveLoc(loc);
           items.push(
             action(cave ? t('screen.setupLevel.cave') : pb ? t('screen.setupLevel.pillbox', { count: pbCap }) : lv ? t('screen.setupLevel.level', { level: lv }) : levels.some(isCaveLoc) ? t('screen.setupLevel.hill') : levels.some(isPillboxLoc) ? t('screen.setupLevel.outsidePillbox') : t('screen.setupLevel.ground'), () => {
-              setPending(next);
+              updatePlacements(next);
               setSwAssign(assigned);
               // The wheel acts locally, but the next board click must not move picks from any hex.
               setPicked(null);
@@ -7902,7 +7936,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       items.push(action(checked ? t('screen.chit.deselect') : t('screen.chit.select'), () => stackSelection.onToggle(p.id), { icon: checked ? '☐' : '☑' }));
     }
     if (placing && mine && swAssign[p.id]) {
-      const recipients = setupRecipients(env, owner, todo, pending, swAssign, p.id);
+      const recipients = setupRecipients(setupEnv, owner, todo, pending, swAssign, p.id);
       const label = t('screen.chit.passTo');
       if (!recipients.length) items.push(action(label, () => {}, { icon: '⇄', disabled: true, hint: t('screen.setup.noOtherCarrier') }));
       else items.push(group(label, recipients.map((u) => {
@@ -9731,7 +9765,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     onUnplace={(id) => unplace(id, false)}
                   />
                   <SetupWeaponAssignments
-                    env={env}
+                    env={setupEnv}
                     side={placing.owner}
                     units={todo}
                     weapons={swTodo}

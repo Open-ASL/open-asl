@@ -5,7 +5,8 @@
 //     grouped as the card groups it, each placed counter with its hex) before they confirm;
 //   - movement: the moving stack's MF left is a badge on the map for both players;
 //   - ending a move gives the defender a last Defensive First Fire chance there (SK1 3.3.1), with
-//     the "Move over" wording.
+//     the "Move over" wording;
+//   - on phones, the defender can reach Pass and both seats can switch between Orders and chat.
 // Needs `pnpm dev` up and `pnpm seed alice@example.com carol@example.com`, like ping.mjs.
 // Options: SHOTS=<dir> saves screenshots, WEB=<url> for another dev server.
 import { spawn, spawnSync } from 'node:child_process';
@@ -87,9 +88,7 @@ async function launch(name, port, email) {
     await d.send('Page.navigate', { url: `${WEB}/app/match/${matchId}` });
     await d.waitFor(`window.aslGame && window.aslBoard && document.querySelector('canvas') && window.aslBoard.stats().builds >= 1`, 'the match');
     await sleep(800);
-    // Click the phase wheel away so it does not cover the hex.
-    await d.evaluate(`document.querySelector('.pw-overlay')?.click()`);
-    await sleep(400);
+    await d.waitFor("!document.querySelector('.pw-overlay')", 'opening splash to finish');
   };
   return d;
 }
@@ -124,7 +123,7 @@ const G = (d) => d.evaluate(`JSON.stringify({ phase: aslGame.phase, owner: aslGa
 /** The device seated as the side whose decision it is (both screens agree on the decision). */
 const actor = async () => { for (let i = 0; i < 60; i++) { for (const d of both) { const g = await G(d); if (g.owner && g.owner === g.decOwner) return d; } await sleep(300); } return null; };
 const other = (d) => (d === alice ? carol : alice);
-const settled = (d) => d.waitFor(`!aslGame.resolving`, 'dice revealed', 30000);
+const settled = (d) => d.waitFor(`!aslGame.resolving && !document.querySelector('.pw-overlay')`, 'dice and phase splash to finish', 30000);
 const act = async (d, a) => { await settled(d); const r = await d.evaluate(`aslGame.act(${JSON.stringify(a)})`); if (r) fail(`${d.name}: act ${a.type} refused: ${r}`); await sleep(300); };
 for (const d of both) d.rightHex = async (hex) => { const c = await d.hexClient(hex); await d.evaluate(`document.querySelector('.board canvas, canvas').dispatchEvent(new MouseEvent('contextmenu', { clientX: ${c.x}, clientY: ${c.y}, bubbles: true, cancelable: true, button: 2 }))`); await sleep(350); };
 const wheel = (d, label) => d.evaluate(`(() => { const items = [...document.querySelectorAll('.aw-item')].map((b) => ({ b, t: b.querySelector('.aw-label')?.textContent.trim() ?? '' })); const hit = items.find((i) => i.t === ${JSON.stringify(label)}) ?? items.find((i) => i.t.startsWith(${JSON.stringify(label)})); if (!hit) return 'missing (' + items.map((i) => i.t).join(' | ') + ')'; if (hit.b.disabled) return 'disabled'; hit.b.click(); return 'ok'; })()`);
@@ -138,6 +137,7 @@ for (let round = 0; round < 6; round++) {
   if (!d) fail('nobody owns the decision');
   const g = await G(d);
   if (!/set ?up/i.test(g.title)) break;
+  await settled(d);
   const w = other(d);
   await w.shot(`setup-${round}-their-tray-empty`);
   const trayBefore = await w.evaluate(`document.querySelectorAll('.tray.readonly .tray-counter').length`);
@@ -207,9 +207,54 @@ const g2 = await G(watcher);
 console.log(`move.end: ${watcher.name} sees "${g2.title}" (ending=${g2.ending})`);
 await watcher.shot('first-fire-ending');
 await mover.shot('mover-waiting-ending');
-await act(watcher, { type: 'defPass' });
+for (const d of both) {
+  await d.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
+  await d.waitFor("innerWidth === 320 && document.querySelector('.hud-toggle')?.offsetWidth", 'phone layout');
+}
+await watcher.waitFor(`(() => {
+  const rect = (s) => document.querySelector(s)?.getBoundingClientRect();
+  const box = rect('.your-call');
+  const pass = rect('.your-call .primary');
+  const close = rect('.yc-close');
+  const hud = rect('.hud .end-btn');
+  const phase = rect('.hud .ph.now');
+  return box?.left >= 0 && box.right <= innerWidth && box.top >= rect('.hud').bottom &&
+    box.bottom <= rect('.board-pane').bottom && pass?.width > 0 && pass.right <= close?.left &&
+    close.right <= box.right && rect('.yc-body').height > 0 && hud?.right <= innerWidth &&
+    hud.top <= phase.top && hud.bottom >= phase.bottom;
+})()`, 'Your Call and its controls inside the board');
+for (const selector of ['.hud .end-btn', '.your-call .primary']) {
+  expect(await watcher.evaluate(`document.querySelector('${selector}').textContent.trim() === 'Pass'`),
+    `expected Pass on ${selector} during Defensive First Fire`);
+}
+await watcher.shot('mobile-your-call');
+await watcher.evaluate("document.querySelector('.your-call .primary').click()");
 await mover.waitFor(`aslGame.decision?.kind === 'phase' && aslGame.owner === aslGame.decision?.owner`, 'the move to be over');
 console.log('stack finished:', await mover.evaluate(`JSON.stringify(aslGame.state.pieces[${JSON.stringify(pick.unit)}].tags)`));
+// Chat takes over the lower pane, then returns it to the same Orders state.
+for (const d of both) {
+  const press = (selector) => d.evaluate(`document.querySelector('${selector}').click()`);
+  const clearOfTimer = `(() => {
+    const strip = document.querySelector('.online-strip').getBoundingClientRect();
+    const side = document.querySelector('.side').getBoundingClientRect();
+    return side.height > 0 && strip.height > 0 && side.bottom <= strip.top && strip.bottom <= innerHeight &&
+      strip.left >= 0 && strip.right <= innerWidth;
+  })()`;
+  await d.waitFor(clearOfTimer, 'timer below Orders and the log');
+  await d.shot('mobile-orders');
+  await press('.side-collapse');
+  const collapsed = `${clearOfTimer} && document.querySelector('.side-expand').offsetWidth > 0 &&
+    document.querySelector('.side').offsetHeight <= 48`;
+  await d.waitFor(collapsed, 'collapsed Orders beside Table chat');
+  await press('.chat-dock.rail .chat-dock-bar');
+  await d.waitFor(`document.querySelector('.chat-dock.rail.open')?.offsetWidth === innerWidth &&
+    document.querySelector('.chat-dock-body').offsetHeight > 48`, 'open chat across the lower pane');
+  await d.shot('mobile-chat');
+  await press('.chat-dock.rail .chat-dock-bar');
+  await d.waitFor(collapsed, 'Orders still collapsed after closing chat');
+  await press('.side-expand');
+  await d.waitFor(`${clearOfTimer} && document.querySelector('.side .log').offsetHeight > 0`, 'log restored');
+}
 for (const d of both) if (d.errors.length) console.log(`${d.name} page errors:`, d.errors.slice(0, 5));
 console.log('leave:', JSON.stringify(await alice.api('leaveMatch', { matchId })));
 console.log('FEEDBACK CHECK PASS');

@@ -816,7 +816,18 @@ button.scenario-link:active:not(:disabled) { transform: none; box-shadow: none; 
 .chat-dock.rail .chat-dock-body { width: 320px; height: 100%; border: 0; border-left: 1px solid var(--line); background: linear-gradient(180deg, var(--panel), var(--bg-2)); }
 .chat-dock.rail .chat-dock-body[hidden] { display: none; }
 .chat-dock.rail.open { border-left-color: var(--line-hi); }
-@media (max-width: 900px) { .chat-dock.rail .chat-dock-body { width: min(320px, 70vw); } }
+@media (max-width: 900px) {
+  /* Chat borrows the lower pane. Closing it restores the previous Orders state. */
+  .game > .chat-dock.rail.open { grid-column: 1 / -1; min-width: 0; }
+  .chat-dock.rail.open + .side { display: none; }
+  .chat-dock.rail .chat-dock-body { flex: 1; min-width: 0; }
+  .chat-dock.rail .chat-dock-bar { padding: 4px 0; gap: 4px; }
+  .side-collapsed .chat-dock.rail:not(.open) .chat-dock-bar {
+    width: auto; flex-direction: row; padding: 0 10px; gap: 6px;
+  }
+  .side-collapsed .chat-dock.rail:not(.open) .chat-dock-bar b { writing-mode: horizontal-tb; transform: none; }
+  .side-collapsed .chat-dock.rail:not(.open) .chat-dock-caret { margin: 0; transform: rotate(90deg); }
+}
 
 /* Decorations on the service record: supreme medals, the ribbon rack, what comes next. */
 .decorations { display: grid; gap: 16px; }

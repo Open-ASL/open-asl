@@ -278,23 +278,6 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
   const ref = useRef<HTMLDivElement>(null);
   const codeRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const label = codeRef.current;
-    if (!label || typeof ResizeObserver === 'undefined') return;
-    // Measure the code at its normal size against the space left by the other HUD controls.
-    const observer = new ResizeObserver(() => {
-      label.style.removeProperty('--code-size');
-      const width = label.scrollWidth;
-      const available = label.clientWidth;
-      if (width > available) {
-        const size = parseFloat(getComputedStyle(label).fontSize);
-        label.style.setProperty('--code-size', `${size * available / (width + 1)}px`);
-      }
-    });
-    observer.observe(label);
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [code, expanded]);
-  useEffect(() => {
     const el = ref.current;
     const pane = el?.parentElement;
     if (!el || !pane || typeof ResizeObserver === 'undefined') return;
@@ -309,7 +292,7 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
           {expanded ? '▲' : '▼'}
         </button>
         <button className="title-block" onClick={onBriefing} title={t('hud.hud.briefingTitle')}>
-          <span className="scenario-code" ref={codeRef}>{code}</span>
+          <span className="scenario-code">{code}</span>
           <span className="scenario-name">{rest.join(' ')}</span>
           <span className="briefing-tag">{t('hud.hud.briefing')}</span>
         </button>
@@ -334,11 +317,6 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
             ))}
           </div>
         </div>
-        {!setup && acting && (
-          <span className={`turn-role side-${acting}`} title={`${sideName(acting)} ${acting === attacker ? 'attacking' : 'defending'}`}>
-            {acting === attacker ? 'Attacking' : 'Defending'}
-          </span>
-        )}
         <div className="sides">
           {scenario.sides.map((s) => (
             <span key={s.side} className={`side-chip side-${s.side} ${acting === s.side ? 'acting' : ''}`}>

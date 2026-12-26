@@ -32,6 +32,32 @@ describe('a side with no units left ends the game where the VC are then settled'
     expect(t.state.result).toBeNull();
   });
 
+  // The Germans win at game end if no Good Order American unit is in a hex. With the Germans gone nothing can break or
+  // eliminate the Americans there: only their own leaving could meet the German condition.
+  const germanHold = (hexes: string[]) => ({ forces, victory: [{ kind: 'noGoodOrderEnemyIn' as const, side: 'ge', hexes }] });
+
+  it('ends the game when the wiped-out side’s "no enemy in" condition is unmet: the survivors standing there hold it', () => {
+    const { engine, state } = makeEngine({ scenario: germanHold(['yN5']), pieces, dice: [1, 1] });
+    const t = act(engine, state, fire);
+    expect(t.state.pieces['g1']!.loc.kind).toBe('eliminated');
+    expect(t.state.result).toEqual({ winner: 'am', reason: 'annihilation' });
+  });
+
+  it('plays on when the wiped-out side’s "no enemy in" condition is met as things stand: the survivors may still go there', () => {
+    const { engine, state } = makeEngine({ scenario: germanHold(['yN4']), pieces, dice: [1, 1] });
+    const t = act(engine, state, fire);
+    expect(t.state.pieces['g1']!.loc.kind).toBe('eliminated');
+    expect(t.state.result).toBeNull();
+  });
+
+  it('ends the game when one part of the wiped-out side’s "all" condition is unmet for good', () => {
+    // Met in N4 (nobody there), unmet in N5 (the 7-4-7 holds it): the whole can never be met.
+    const both = { forces, victory: [{ kind: 'all' as const, side: 'ge', of: [germanHold(['yN4']).victory[0]!, germanHold(['yN5']).victory[0]!] }] };
+    const { engine, state } = makeEngine({ scenario: both, pieces, dice: [1, 1] });
+    const t = act(engine, state, fire);
+    expect(t.state.result).toEqual({ winner: 'am', reason: 'annihilation' });
+  });
+
   it('plays on when the survivors could still meet their VC: wiping out the enemy is no win where the card asks for an exit', () => {
     // The Americans win only by exiting ≥ 4 VP off the north edge: with the Germans gone that is still to be done.
     const exitVc = { forces, victory: [{ kind: 'exitVp' as const, side: 'am', edge: 'N' as const, hexes: ['yN1'], vp: 4 }] };

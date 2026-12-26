@@ -1,13 +1,28 @@
 import type { Piece, PieceId, QueryEnv } from '@asl/engine';
-import { statics } from '../common/pieces';
-import type { AmmoKind, GunDef, SpecialAmmoDef } from '../common/statics';
+import { defOf, statics } from '../common/pieces';
+import { scenarioRuleset, type AmmoKind, type GunDef, type SpecialAmmoDef } from '../common/statics';
 
 declare module '@asl/engine' {
   interface QueryCatalog {
     /** Why a Gun may not fire an ammo kind under the scenario's rules ("no Smoke can be placed"), or null. */
     'ammo.denied': { ctx: { gun: PieceId; kind: AmmoKind }; value: string | null };
+    /**
+     * Whether a LATW fires the Special Ammo its counter prints besides HEAT (full ASL: the BAZ 45's WP, ASLRB C13.46). False in
+     * the Starter Kit: "BAZ ... fire HEAT" only (SK4 4.4).
+     */
+    'ammo.latwSpecial': { ctx: { gun: PieceId; kind: AmmoKind }; value: boolean };
     /** A Gun's Depletion Number for a limited ammo kind: the counter's at this date (SK4 6.2); full ASL lowers it by one under an Ammunition Shortage (ASLRB A19.131). */
     'ammo.depletion': { ctx: { gun: PieceId; kind: AmmoKind }; value: number };
+    /**
+     * Whether a Gun fires a kind its counter lists with a Depletion Number without limit: never in the Starter Kit. Full ASL:
+     * the German 28LL and 40LL "are not subject to APCR Depletion Numbers" (ASLRB C4.3, C8.11).
+     */
+    'ammo.unlimited': { ctx: { gun: PieceId; kind: AmmoKind }; value: boolean };
+    /**
+     * The IFT column an ordnance hit with this ammunition attacks on (`ammoColumn`'s answer, SK4 6.2). Full ASL adds the HE
+     * Equivalency rows the Starter Kit has no counter for (ASLRB C8.31: H#[9] 12 FP; the 28LL/40LL round 1 FP).
+     */
+    'ordnance.ammoColumn': { ctx: { def: GunDef; kind: AmmoKind; targetType: 'ITT' | 'ATT'; ch: boolean }; value: number | null };
   }
 }
 
@@ -27,6 +42,7 @@ export const AMMO_NAME: Record<AmmoKind, string> = {
   APDS: 'APDS',
   SMOKE: 'Smoke',
   WP: 'WP',
+  CANISTER: 'Canister',
 };
 
 /** Tag on a Gun: the limited ammo it has run out of, as a comma list of kinds. */
@@ -66,6 +82,28 @@ export function stepAt(env: QueryEnv, steps: SpecialAmmoDef['steps']): number | 
   return n;
 }
 
+/**
+ * SK4 6.2: "HEAT is only available to the Germans beginning on 5/42, the Italians on 9/42, and all others on 1/43." The
+ * sentence closes the Special Ammo rule: it dates the 'H' a Gun or vehicle counter lists, not the HEAT of a LATW, whose
+ * dates are its own (SK4 4.4: BAZ from 11/42, PIAT 4/43, PSK 9/43, PF 10/43). The nationality is the weapon counter's.
+ * Starter Kit only: full ASL dates ordnance HEAT by ASLRB C8.3, which words it differently.
+ */
+export const SK_HEAT_FROM: Record<string, { year: number; month: number }> = {
+  ge: { year: 1942, month: 5 },
+  it: { year: 1942, month: 9 },
+};
+const SK_HEAT_OTHERS = { year: 1943, month: 1 };
+
+/** Why ordnance HEAT of this nationality is not yet available at the scenario date (SK4 6.2), or null. */
+export function skHeatDateDenied(env: QueryEnv, nationality: string): string | null {
+  if (scenarioRuleset(statics(env).scenario) !== 'starter-kit') return null;
+  const from = SK_HEAT_FROM[nationality] ?? SK_HEAT_OTHERS;
+  const { year, month } = scenarioDate(env);
+  if (year === undefined) return null;
+  if (year > from.year || (year === from.year && month >= from.month)) return null;
+  return `No HEAT before ${from.month}/${String(from.year).slice(2)} for this nationality (SK4 6.2)`;
+}
+
 /** The counter's limitation entry for an ammo kind, if it lists one. */
 export const specialAmmoOf = (def: GunDef, kind: AmmoKind): SpecialAmmoDef | undefined => def.specialAmmo?.find((s) => s.kind === kind);
 
@@ -83,10 +121,16 @@ export interface AmmoStatus {
 export function ammoStatus(env: QueryEnv, g: Piece, def: GunDef, kind: AmmoKind): AmmoStatus {
   const denied = env.query('ammo.denied', { gun: g.id, kind }, null);
   if (denied) return { kind, available: false, why: denied };
+  if (kind === 'HEAT' && !def.latw) {
+    const early = skHeatDateDenied(env, defOf(env, g).nationality);
+    if (early) return { kind, available: false, why: early };
+  }
   const listed = specialAmmoOf(def, kind);
+  if (listed && def.latw && !env.query('ammo.latwSpecial', { gun: g.id, kind }, false)) return { kind, available: false, why: `The ${def.type} fires HEAT only (SK4 4.4)` };
   if (listed) {
     const at = depletionAt(env, listed);
     if (at === null) return { kind, available: false, why: `No ${AMMO_NAME[kind]} at this date` };
+    if (env.query('ammo.unlimited', { gun: g.id, kind }, false)) return { kind, available: true };
     const n = env.query('ammo.depletion', { gun: g.id, kind }, at);
     if (ammoOut(g).includes(kind)) return { kind, available: false, depletion: n, why: `Out of ${AMMO_NAME[kind]}` };
     return { kind, available: true, depletion: n };
@@ -100,7 +144,7 @@ export function ammoStatus(env: QueryEnv, g: Piece, def: GunDef, kind: AmmoKind)
 
 /** Every ammo kind a Gun's counter allows (available now or not), HE and AP first. */
 export function ammoKinds(def: GunDef): AmmoKind[] {
-  if (def.latw) return ['HEAT'];
+  if (def.latw) return ['HEAT', ...(def.specialAmmo ?? []).map((s) => s.kind).filter((k) => k !== 'HEAT')];
   const out: AmmoKind[] = [];
   if (def.ammo.he || specialAmmoOf(def, 'HE')) out.push('HE');
   if ((def.ammo.ap && def.type !== 'MTR') || specialAmmoOf(def, 'AP')) out.push('AP');
@@ -134,12 +178,19 @@ export const leavesResidual = (kind: AmmoKind) => kind === 'HE' || kind === 'HEA
  * Hit doubles the ammo's FP (6.1; the chart's CH column for HE), with no halving for the ATT.
  */
 export function ammoColumn(env: QueryEnv, def: GunDef, kind: AmmoKind, targetType: 'ITT' | 'ATT', ch: boolean): number | null {
+  return env.query('ordnance.ammoColumn', { def, kind, targetType, ch }, baseAmmoColumn(env, def, kind, targetType, ch));
+}
+
+/** A FP doubled for a Critical Hit, as an IFT column (SK4 6.1): the highest column up to twice the FP. */
+export function doubledColumn(env: QueryEnv, fp: number): number {
+  const want = fp * 2;
+  return statics(env).tables.iftColumns.filter((c) => c <= want).pop() ?? fp;
+}
+
+function baseAmmoColumn(env: QueryEnv, def: GunDef, kind: AmmoKind, targetType: 'ITT' | 'ATT', ch: boolean): number | null {
   const tables = statics(env).tables;
   const cols = tables.iftColumns;
-  const doubled = (fp: number) => {
-    const want = fp * 2;
-    return cols.filter((c) => c <= want).pop() ?? fp;
-  };
+  const doubled = (fp: number) => doubledColumn(env, fp);
   switch (kind) {
     case 'HE':
       return tables.gunColumn(def, ch ? 'CH' : targetType);

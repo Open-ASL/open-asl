@@ -1,5 +1,6 @@
 import type { Action, Ctx, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { byId, defOf, isVehicleDef, otherSide, statics, swHeldBy } from '../common/pieces';
+import { limberFireBar } from './limber';
 import { hexOfLoc, locOf, type LocId } from '../common/location';
 import { PHASE_DECISION } from '../common/turn';
 import { directorsOf, firedOwnFpThisPhase } from '../sk1/fire';
@@ -88,6 +89,9 @@ export function oppIllegal(env: QueryEnv, side: SideId, unit: PieceId): string |
   if (isBroken(p)) return `${unit} is broken: only Good Order Infantry may be designated (ASLRB A7.25)`;
   if (!isGoodOrder(env, p)) return `${unit} is in Melee: only Good Order Infantry may be designated (ASLRB A7.25)`;
   if (isTi(p)) return `${unit} is TI this Player Turn (ASLRB A7.25)`;
+  // A crew that (un)limbered its Gun this Player Turn may not fire in it, the AFPh included (C10.21).
+  const limbered = [unit, ...swHeldBy(env.state, unit).map((w) => w.id)].map((id) => limberFireBar(env, id)).find(Boolean);
+  if (limbered) return limbered;
   if (hasFired(env, p)) return `${unit} has fired this Player Turn (ASLRB A7.25)`;
   // `firedSw` marks a SW fired or destroyed (A9.73) this Player Turn: a destruction gives its own reason.
   const used = swUsedReason(env, p);

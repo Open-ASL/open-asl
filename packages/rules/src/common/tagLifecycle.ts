@@ -43,6 +43,8 @@ export const TAG_LIFECYCLE: Record<string, 'playerTurn' | 'lasting'> = {
   gunHelped: 'playerTurn',
   /** Full ASL (asl/smcGuns): a mortar a lone SMC fired as a light mortar, a SW: no Intensive Fire or shot as a hero (ASLRB C5.6, A21.13, C9.2); off as a phase ends once its fire counter is off. */
   firedLight: 'playerTurn',
+  // Full ASL (asl/rcl): the RCL two SMC fired without penalty (ASLRB C12.21); off at the CCPh end.
+  rclPair: 'playerTurn',
   /** Full ASL (asl/humanWave): a Human Wave participant ('active' a HW Unit, 'ended' no longer one; ASLRB A25.23, A25.234); its +1 Morale and Lax last the Player Turn, off as its CCPh ends. */
   humanWave: 'playerTurn',
   /** Full ASL (asl/humanWave): the Range counter (ASLRB A25.2321); off when the unit takes its range to the HW Hex Grain back down, or as the MPh ends. */
@@ -93,6 +95,16 @@ export const TAG_LIFECYCLE: Record<string, 'playerTurn' | 'lasting'> = {
   /** Full ASL: the entrenchment an eliminated unit stood beneath, for the weapons it drops (ASLRB B27.13). */
   lastEnt: 'playerTurn',
   lastWire: 'playerTurn',
+  /** Full ASL: the vehicle an eliminated Passenger rode in, where its SW stay (ASLRB D6.31); only on eliminated pieces. */
+  lastAboard: 'playerTurn',
+  /** Full ASL (asl/passengers): the MP a vehicle keeps this MPh after Infantry boarded it (ASLRB D6.4); off as the MPh ends. */
+  boardMp: 'playerTurn',
+  /** Full ASL (asl/passengers): the MF a Passenger spent this MPh before it boarded, counted if it unloads in the same MPh (ASLRB D6.5); off as the MPh ends. */
+  boardMf: 'playerTurn',
+  /** Full ASL (asl/passengers): MF an unloaded unit has spent while it may still move on (ASLRB D6.5); off when it or another unit moves, or as the MPh ends. */
+  unloadMf: 'playerTurn',
+  /** Full ASL (asl/passengers): the vehicle a unit unloaded from this MPh (ASLRB D6.5); off as the MPh ends. */
+  unloadedFrom: 'playerTurn',
   /** Full ASL: whether the enemy was told which counter an eliminated unit was (ASLRB A12.16). */
   elimShown: 'lasting',
   /** Full ASL: Wall Advantage claimed, with the Location it was claimed in (ASLRB B9.32; lost on leaving it, B9.41). */
@@ -149,8 +161,16 @@ export const TAG_LIFECYCLE: Record<string, 'playerTurn' | 'lasting'> = {
   stunRecall: 'lasting',
   recall: 'lasting',
   wreck: 'lasting',
-  /** Full ASL (asl/mgVehicles): a wreck a MG's To Kill DR at most half the Final Kill Number left burning (ASLRB A9.61). */
+  /** Full ASL (asl/vehicleKills): a burning wreck (ASLRB C7.6, A9.61, B25.14); gone with the wreck. */
   burning: 'lasting',
+  /** Full ASL (asl/wreckBlaze): the Player Turn a wreck began burning, for its Spreading Fire (ASLRB B25.6); gone with the wreck. */
+  burningSince: 'lasting',
+  /** Full ASL (asl/vehicleKills): the crew failed its Immobilization TC and left the vehicle (ASLRB D5.5, D5.41); never cleared (re-entry, D5.42, is not built). */
+  abandoned: 'lasting',
+  /** Full ASL (asl/vehicleKills): an Immobilization TC is due once the attack has resolved (ASLRB D5.5); set and cleared within one action. */
+  immobTcDue: 'playerTurn',
+  /** Full ASL (asl/vehicleKills): a crew out of its vehicle this phase, in Hazardous Movement (ASLRB D5.5, D5.6); off as the phase ends or when pinned. */
+  bailedOut: 'playerTurn',
   // A Placed DC's record (SK4 4.3; sk1/movement): set on placement, kept on the counter until its AFPh attack uses it up.
   dcPlaced: 'lasting',
   dcPlacer: 'lasting',
@@ -227,6 +247,34 @@ export const TAG_LIFECYCLE: Record<string, 'playerTurn' | 'lasting'> = {
   scroungeReady: 'playerTurn',
   /** Full ASL (asl/escape): a prisoner set in its Guard's Location to try to escape (ASLRB A20.55); off as the CCPh ends. */
   escapeFrom: 'playerTurn',
+  /** Full ASL (asl/oba): the phase in which an Observer used a radio or Field Phone (ASLRB C1.6); off as the next Player Turn begins. */
+  obaUsed: 'playerTurn',
+  /** Full ASL (asl/limber): a limbered Gun (ASLRB C10.2); off when it is unlimbered. */
+  limbered: 'lasting',
+  /** Full ASL (asl/limber): a Gun and its crew (un)limbered this Player Turn, so neither fires (ASLRB C10.21); off at the CCPh end. */
+  limberTurn: 'playerTurn',
+  /** Full ASL (asl/towing): a Gun in tow, lying in its vehicle (ASLRB C10.1); off when unhooked or eliminated. */
+  inTow: 'lasting',
+  /** Full ASL (asl/towing): a declared hook-up or unhooking waiting for the DEFENDER's fire (ASLRB D5.43); resolved before the mover goes on, the MPh end clears a leftover. */
+  towHook: 'playerTurn',
+  towUnhook: 'playerTurn',
+  /** Full ASL (asl/towing): the MF a unit has spent this MPh (ASLRB C10.11: "> half its MF allotment"); off at the MPh end. */
+  mphMf: 'playerTurn',
+  /** Full ASL (asl/towing): whether the Gun's pushers could push it another hex this MPh (ASLRB C10.31); off at the MPh end. */
+  pushOn: 'playerTurn',
+  /** Full ASL (asl/towing): a Gun unhooked this Player Turn may not be pushed (ASLRB C10.3); off at the CCPh end. */
+  unhooked: 'playerTurn',
+  /** Full ASL (asl/towing): the vehicle carrying the Gun en portee (ASLRB C10.5), and whether its CA is the rear VCA (C10.53); off when it is unloaded. */
+  portee: 'lasting',
+  porteeRear: 'lasting',
+  /** Full ASL (asl/towing): a crew's declared portee (un)loading, finished with its move (ASLRB C10.51); the MPh end clears a leftover. */
+  porteeTry: 'playerTurn',
+  /** Full ASL (asl/towing): a vehicle whose crew abandoned it this Player Turn may not be entered (ASLRB D5.42); off at the CCPh end. */
+  abandonedTurn: 'playerTurn',
+  /** Full ASL (asl/towing): a crew entering an Abandoned vehicle (ASLRB D5.42), finished with its move; the MPh end clears a leftover. */
+  reenter: 'playerTurn',
+  /** Full ASL (asl/towing): a crew counter that became its vehicle's Inherent crew (ASLRB D5.42); out of play. */
+  crewedVehicle: 'lasting',
 };
 
 /** A tag's lifecycle; per-weapon variants such as `repairTried_ma` take their stem's. Undefined when unlisted. */

@@ -3,6 +3,16 @@ import { defOf, hexOf, swHeldBy } from '../common/pieces';
 import type { GunDef, GunType } from '../common/statics';
 import { gun, pieceOf } from '../sk1/status';
 
+declare module '@asl/engine' {
+  interface QueryCatalog {
+    /** Full ASL: a limbered Gun as it fires (ASLRB C10.24, Limbered Fire); asked only for a Gun carrying the `limbered` tag. */
+    'gun.limberedView': { ctx: { gun: PieceId }; value: GunDef };
+  }
+}
+
+/** Full ASL: the tag on a limbered Gun (ASLRB C10.2); the Starter Kit never sets it. */
+export const LIMBERED_TAG = 'limbered';
+
 /** Tag keys used by the SK2 rules (on Gun pieces unless noted). */
 export const T2 = {
   /** Covered Arc: the hexspine the Gun points at, 0–5 (see `arc.ts`). */
@@ -78,7 +88,8 @@ export const gunById = (env: QueryEnv, id: PieceId): Piece => {
  */
 export function ordnanceOf(env: QueryEnv, p: Piece): GunDef | null {
   const g = gun(env, p);
-  if (g) return g;
+  // Full ASL: a limbered Gun fires (if at all) as its limbered side prints it (ASLRB C10.24); no Starter Kit Gun is limbered.
+  if (g) return p.tags[LIMBERED_TAG] !== undefined ? env.query('gun.limberedView', { gun: p.id }, g) : g;
   const d = defOf(env, p);
   if (d.kind === 'vehicle') {
     // A vehicle's Main Armament (SK4 7.2) seen as a Gun: the vehicle piece is the weapon, its turret type the mount.
@@ -123,6 +134,8 @@ export function ordnanceOf(env: QueryEnv, p: Piece): GunDef | null {
       noIntensive: true,
       light: true,
       latw: { th: d.latw.th, fp: d.fp, ...(d.x !== undefined ? { x: d.x } : {}), ...(d.latw.tk !== undefined ? { tk: d.latw.tk } : {}) },
+      // Its Special Ammo (the BAZ 45's WP, ASLRB C13.46), with a Depletion Number as a Gun's (C8.9).
+      ...(d.latw.specialAmmo ? { specialAmmo: d.latw.specialAmmo } : {}),
       // A PIAT has a B# instead of an X#: it malfunctions and is repaired like a MG (SK4 4.4.5).
       ...(d.b !== undefined ? { b: d.b } : {}),
       ...(d.repair !== undefined ? { repair: d.repair } : {}),
@@ -153,13 +166,14 @@ export function ordnanceOf(env: QueryEnv, p: Piece): GunDef | null {
       ...(d.removeOnRepair6 ? { removeOnRepair6: true } : {}),
     };
   }
-  if (d.kind !== 'sw' || d.type !== 'MTR' || !d.ordnance) return null;
+  // A Light Mortar (SK4 4.5), or full ASL's U.S. recoilless rifle, a SW on the C3 To Hit Table (ASLRB C12.1).
+  if (d.kind !== 'sw' || (d.type !== 'MTR' && d.type !== 'RCL') || !d.ordnance) return null;
   const o = d.ordnance;
   return {
     id: d.id,
     nationality: d.nationality,
     kind: 'gun',
-    type: 'MTR',
+    type: d.type,
     caliber: o.caliber,
     ...(o.barrel ? { barrel: o.barrel } : {}),
     ...(d.rof ? { rof: d.rof } : {}),
@@ -179,6 +193,13 @@ export function ordnanceOf(env: QueryEnv, p: Piece): GunDef | null {
     light: true,
   };
 }
+
+/**
+ * Whether a piece fires through the To Hit process at all (a Gun, a vehicle's Main Armament, a Light Mortar, a LATW), asked
+ * without the views a query applies (a limbered Gun's limbered side, ASLRB C10.24): for callers that hold only the state
+ * and the statics, as the board does when it letters a side's Guns.
+ */
+export const isOrdnance = (env: QueryEnv, p: Piece): boolean => !!gun(env, p) || !!ordnanceOf(env, p);
 
 /**
  * An Infantry MG seen as ordnance for a shot at an AFV (SK4 4.1): "a non-vehicular MG ... can attack an AFV as
@@ -282,7 +303,7 @@ export function gunIdents(state: { pieces: Record<string, Piece> }, env: { stati
   const out = new Map<PieceId, string>();
   const bySide = new Map<string, Piece[]>();
   for (const p of Object.values(state.pieces)) {
-    if (!ordnanceOf(env as QueryEnv, p)) continue;
+    if (!isOrdnance(env as QueryEnv, p)) continue;
     const list = bySide.get(p.side) ?? [];
     list.push(p);
     bySide.set(p.side, list);

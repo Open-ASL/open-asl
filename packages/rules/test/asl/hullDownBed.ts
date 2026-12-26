@@ -1,5 +1,5 @@
 import type { Action, Engine, GameState, RuleModule } from '@asl/engine';
-import { aslCoreModules, fortCounters, piecesModule, turnModule, type FortPlacement, type HexTerrainSpec } from '../../src';
+import { aslCoreModules, fortCounters, type CounterDef, piecesModule, turnModule, type FortPlacement, type HexTerrainSpec } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -44,7 +44,7 @@ export const t34 = (hex = 'uN5'): PieceSpec => ({ id: 't34', def: 'ru.T34M43', s
 export const pz = (hex = 'uN9'): PieceSpec => ({ id: 'pz', def: 'ge.pzivf2', side: 'ge', hex, tags: { vca: 0, ca: 0 } });
 
 /** The T-34 in `hex` (beneath the Russian trench there unless `onTop`), the German PzKpfw IVF2 in N9, German PFPh. */
-export function bed(opts: { hex?: string; onTop?: boolean; noTrench?: boolean; dice?: number[]; pieces?: PieceSpec[]; phase?: string; first?: 'ge' | 'ru'; hidden?: boolean } = {}) {
+export function bed(opts: { hex?: string; onTop?: boolean; noTrench?: boolean; dice?: number[]; pieces?: PieceSpec[]; phase?: string; first?: 'ge' | 'ru'; hidden?: boolean; counters?: Record<string, CounterDef> } = {}) {
   const hex = opts.hex ?? 'uN5';
   const scenario = {
     firstSide: opts.first ?? 'ge',
@@ -54,7 +54,7 @@ export function bed(opts: { hex?: string; onTop?: boolean; noTrench?: boolean; d
     ],
     forces: [],
   };
-  const g = makeEngine({ board: 'u', terrain: GROUND, scenario, modules: ASL, extra: [testModule], pieces: [t34(hex), pz(), ...(opts.pieces ?? []), ...far], startPhase: opts.phase ?? 'PFPh', dice: opts.dice ?? [] });
+  const g = makeEngine({ board: 'u', terrain: GROUND, scenario, modules: ASL, extra: [testModule], pieces: [t34(hex), pz(), ...(opts.pieces ?? []), ...far], ...(opts.counters ? { counters: opts.counters } : {}), startPhase: opts.phase ?? 'PFPh', dice: opts.dice ?? [] });
   let s = g.state;
   // The tank goes beneath first, so no reveal sweep (A12.33) runs between the hidden counter's placement and the shot.
   if (!opts.noTrench && !opts.onTop) s = act(g.engine, s, { type: 'test.teleport', id: 't34', hex, ent: 'trench' }).state;

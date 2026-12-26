@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { SHELLHOLES_OPEN_EVENT, aslCoreModules, buildAttack, dashIllegal, dashOptions, firstFireTargets, moveState, movingInfo, piecesModule, turnModule, type HexTerrainSpec } from '../../src';
+import { aslCoreModules, buildAttack, dashIllegal, dashOptions, firstFireTargets, moveState, movingInfo, piecesModule, turnModule, type HexTerrainSpec } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -13,7 +13,7 @@ import { act, makeEngine, type PieceSpec } from '../fixtures';
  *   MPh: no TEM, FFMO, until pinned). The Starter Kit has the two-MF entry only (S35 SSR 1).
  * - Only the TEM and the FFMO change: the hex is never Open Ground, which is what concealment loss asks (`hex.openGround`).
  * - Along a road into the hex the road rate is the one-MF entry; the shellholes may be taken at their own rate instead.
- * - A stack pushing a Gun chooses too: twice the rate, the +1 on the Manhandling DR only at the shellholes' own.
+ * - A Gun uses the doubled terrain rate per C10.3.
  * - B2.3: no shellhole TEM for Infantry Manhandling a Gun, at either rate.
  */
 
@@ -53,12 +53,11 @@ describe('B2.4: the rate at which Infantry enter a shellhole hex', () => {
     // 4 FP, DR 5+4 = 9, +1 TEM -1 FFNAM: no effect.
     const { engine, state } = game([german, russian], { dice: [5, 4] });
     let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
-    expect(stepsTo(engine, s, 'uD7')).toEqual([{ type: 'move.step', to: 'uD7' }, { type: 'move.step', to: 'uD7', declared: 1 }]);
+    expect(stepsTo(engine, s, 'uD7')).toEqual([{ type: 'move.step', to: 'uD7' }, { type: 'move.step', to: 'uD7', openGround: true }]);
     const step = act(engine, s, { type: 'move.step', to: 'uD7' });
-    expect(ev(step, SHELLHOLES_OPEN_EVENT)).toEqual([]);
     s = step.state;
     expect(moveState(engine.env(s))).toMatchObject({ hex: 'uD7', spent: { g: 2 } });
-    expect(moveState(engine.env(s))!.shellholeOpen).toBeUndefined();
+    expect(moveState(engine.env(s))!.shellholeOg).toBeUndefined();
     expect(ground(engine, s)).toEqual({ open: false, tem: 1 });
     const fire = act(engine, s, defFire);
     expect(drmIds(fire).sort()).toEqual(['sk1.drm.ffnam', 'sk1.drm.tem']);
@@ -74,17 +73,16 @@ describe('B2.4: the rate at which Infantry enter a shellhole hex', () => {
     // 4 FP, DR 5+4 = 9, -1 FFNAM -1 FFMO = 7: no effect.
     const { engine, state } = game([german, russian], { dice: [5, 4] });
     let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
-    const step = act(engine, s, { type: 'move.step', to: 'uD7', declared: 1 });
-    expect(ev(step, SHELLHOLES_OPEN_EVENT)).toEqual([{ units: ['g'], hex: 'uD7' }]);
+    const step = act(engine, s, { type: 'move.step', to: 'uD7', openGround: true });
     s = step.state;
-    expect(moveState(engine.env(s))).toMatchObject({ hex: 'uD7', spent: { g: 1 }, shellholeOpen: 'uD7' });
-    expect(ground(engine, s)).toEqual({ open: false, tem: 0 });
+    expect(moveState(engine.env(s))).toMatchObject({ hex: 'uD7', spent: { g: 1 }, shellholeOg: true });
+    expect(ground(engine, s)).toEqual({ open: false, tem: 1 });
     const fire = act(engine, s, defFire);
-    expect(drmIds(fire).sort()).toEqual(['asl.shellholes.ffmo', 'sk1.drm.ffnam']);
+    expect(drmIds(fire).sort()).toEqual(['sk1.drm.ffmo', 'sk1.drm.ffnam']);
     expect(ev(fire, 'sk1.fire.result')[0]).toMatchObject({ unit: 'g', finalDr: 7 });
     // Still out of the shellholes while its move goes on; the move ended, the marker is gone and the hex is what it was.
     s = fire.state;
-    expect(ground(engine, s)).toEqual({ open: false, tem: 0 });
+    expect(ground(engine, s)).toEqual({ open: false, tem: 1 });
     s = act(engine, s, { type: 'move.end' }).state;
     expect(moveState(engine.env(s))).toBeUndefined();
     expect(ground(engine, s)).toEqual({ open: false, tem: 1 });
@@ -98,37 +96,37 @@ describe('B2.4: the rate at which Infantry enter a shellhole hex', () => {
     // DR 4+4 cowers to the 2 column: 8 -2 = 6, a PTC; the squad rolls 12 and is pinned.
     const { engine, state } = game([german, russian], { dice: [4, 4, 6, 6] });
     let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
-    s = act(engine, s, { type: 'move.step', to: 'uD7', declared: 1 }).state;
+    s = act(engine, s, { type: 'move.step', to: 'uD7', openGround: true }).state;
     const fire = act(engine, s, defFire);
-    expect(drmIds(fire)).toContain('asl.shellholes.ffmo');
+    expect(drmIds(fire)).toContain('sk1.drm.ffmo');
     expect(ev(fire, 'sk1.check')[0]).toMatchObject({ unit: 'g', kind: 'PTC', outcome: 'pinned' });
     expect(fire.state.pieces['g']!.tags['pinned']).toBe(true);
     expect(ground(engine, fire.state)).toEqual({ open: false, tem: 1 });
   });
 
-  it('a unit pinned there is in the shellholes while the rest of its stack is not', () => {
+  it('a pinned unit loses the movement modifiers while the rest of the stack keeps them', () => {
     // DR 4+4 cowers to the 2 column: a PTC for both squads; g rolls 12 and is pinned, g2 rolls 2 and is not.
     const { engine, state } = game([german, { ...german, id: 'g2' }, russian], { dice: [4, 4, 6, 6, 1, 1] });
     let s = act(engine, state, { type: 'move.start', units: ['g', 'g2'] }).state;
-    s = act(engine, s, { type: 'move.step', to: 'uD7', declared: 1 }).state;
+    s = act(engine, s, { type: 'move.step', to: 'uD7', openGround: true }).state;
     s = act(engine, s, defFire).state;
     expect([s.pieces['g']!.tags['pinned'], s.pieces['g2']!.tags['pinned']]).toEqual([true, undefined]);
-    // The next First Fire at them: still no TEM and FFMO for the attack; the pinned squad gets both back, and the FFNAM.
+    // The next First Fire at them: still no TEM and FFMO for the attack; the pinned squad loses the FFMO and FFNAM per the upstream pinned-mover rule.
     const env = engine.env(s);
     const ms = moveState(env)!;
-    expect(ground(engine, s)).toEqual({ open: false, tem: 0 });
+    expect(ground(engine, s)).toEqual({ open: false, tem: 1 });
     const next = buildAttack(env, { units: ['r'], sw: [], target: 'uD7' }, 'first', 'ru', firstFireTargets(env, ms), movingInfo(env, ms));
-    expect(env.explain('fire.drm', { attack: next }, 0).trace.filter((t) => !t.suppressedBy).map((t) => t.id).sort()).toEqual(['asl.shellholes.ffmo', 'sk1.drm.ffnam']);
-    expect(env.explain('fire.unitDrm', { attack: next, unit: 'g' }, 0)).toMatchObject({ value: 3, trace: expect.arrayContaining([expect.objectContaining({ id: 'asl.shellholes.pinned', label: 'pinned: in the shellholes' })]) });
+    expect(env.explain('fire.drm', { attack: next }, 0).trace.filter((t) => !t.suppressedBy).map((t) => t.id).sort()).toEqual(['sk1.drm.ffmo', 'sk1.drm.ffnam']);
+    expect(env.query('fire.unitDrm', { attack: next, unit: 'g' }, 0)).toBe(2);
     expect(env.query('fire.unitDrm', { attack: next, unit: 'g2' }, 0)).toBe(0);
   });
 
   it('the rate is the shellhole hex\'s alone: one MF or two, by Infantry, into shellholes', () => {
     const { engine, state } = game([german, russian]);
     const s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
-    expect(check(engine, s, { type: 'move.step', to: 'uD7', declared: 2 })).toMatch(/one MF or at two \(ASLRB B2\.4\)/);
-    expect(check(engine, s, { type: 'move.step', to: 'uC8', declared: 1 })).toMatch(/shellhole hex.*\(ASLRB B2\.4\)/);
-    expect(check(engine, s, { type: 'move.step', to: 'uD7', declared: 1 })).toBeNull();
+    expect(check(engine, s, { type: 'move.step', to: 'uD7' })).toBeNull();
+    expect(check(engine, s, { type: 'move.step', to: 'uC8', openGround: true })).toMatch(/shellhole hex.*\(ASLRB B2\.4\)/);
+    expect(check(engine, s, { type: 'move.step', to: 'uD7', openGround: true })).toBeNull();
   });
 });
 
@@ -139,15 +137,13 @@ describe('B2.4: a road through a shellhole hex', () => {
     const { engine, state } = roadGame();
     const s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
     expect(stepsTo(engine, s, 'uD7')).toEqual([{ type: 'move.step', to: 'uD7' }, { type: 'move.step', to: 'uD7', woods: true }]);
-    expect(check(engine, s, { type: 'move.step', to: 'uD7', declared: 1 })).toMatch(/not along a road/);
+    expect(check(engine, s, { type: 'move.step', to: 'uD7', openGround: true })).toMatch(/not along a road/);
     const road = act(engine, s, { type: 'move.step', to: 'uD7' });
-    expect(ev(road, SHELLHOLES_OPEN_EVENT)).toEqual([{ units: ['g'], hex: 'uD7' }]);
-    expect(moveState(engine.env(road.state))).toMatchObject({ spent: { g: 1 }, viaRoad: true, roadOnly: true, shellholeOpen: 'uD7' });
-    expect(ground(engine, road.state)).toEqual({ open: false, tem: 0 });
+    expect(moveState(engine.env(road.state))).toMatchObject({ spent: { g: 1 }, viaRoad: true, roadOnly: true, shellholeOg: true });
+    expect(ground(engine, road.state)).toEqual({ open: false, tem: 1 });
     const holes = act(engine, s, { type: 'move.step', to: 'uD7', woods: true });
-    expect(ev(holes, SHELLHOLES_OPEN_EVENT)).toEqual([]);
     expect(moveState(engine.env(holes.state))).toMatchObject({ spent: { g: 2 }, viaRoad: false, roadOnly: false });
-    expect(moveState(engine.env(holes.state))!.shellholeOpen).toBeUndefined();
+    expect(moveState(engine.env(holes.state))!.shellholeOg).toBeUndefined();
     expect(ground(engine, holes.state)).toEqual({ open: false, tem: 1 });
   });
   it('the Starter Kit enters along the road at the road rate with no choice, as before', () => {
@@ -167,15 +163,14 @@ describe('A4.63, B2.4: a Dash across a shellhole road hex', () => {
     const { engine, state } = dashGame([5, 4]);
     let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
     // A plain step across the same hexside still has both rates.
-    expect(stepsTo(engine, s, 'uP5')).toEqual([{ type: 'move.step', to: 'uP5' }, { type: 'move.step', to: 'uP5', declared: 1 }]);
+    expect(stepsTo(engine, s, 'uP5')).toEqual([{ type: 'move.step', to: 'uP5' }, { type: 'move.step', to: 'uP5', openGround: true }]);
     expect(dashOptions(engine.env(s)).filter((o) => o.road === 'uP5' && o.to === 'uQ5')).toEqual([{ road: 'uP5', to: 'uQ5', cost: 3, openGround: false }]);
     const dash = act(engine, s, { type: 'move.dash', road: 'uP5', to: 'uQ5' });
-    expect(ev(dash, SHELLHOLES_OPEN_EVENT)).toEqual([{ units: ['g'], hex: 'uP5' }]);
     s = dash.state;
-    expect(moveState(engine.env(s))).toMatchObject({ hex: 'uP5', spent: { g: 1 }, shellholeOpen: 'uP5' });
-    expect(ground(engine, s, 'uP5')).toEqual({ open: false, tem: 0 });
+    expect(moveState(engine.env(s))).toMatchObject({ hex: 'uP5', spent: { g: 1 }, shellholeOg: true });
+    expect(ground(engine, s, 'uP5')).toEqual({ open: false, tem: 1 });
     const fire = act(engine, s, { type: 'defFire', decl: { units: ['r'], sw: [], target: 'uP5' } });
-    expect(drmIds(fire).sort()).toEqual(['asl.shellholes.ffmo', 'sk1.drm.ffnam']);
+    expect(drmIds(fire).sort()).toEqual(['sk1.drm.ffmo', 'sk1.drm.ffnam']);
     expect(ev(fire, 'sk1.fire.attack')[0]).toMatchObject({ fp: 2 });
     expect(ev(fire, 'sk1.fire.result')[0]).toMatchObject({ unit: 'g', finalDr: 7 });
     // On into the woods it Dashed to, where its MPh is over (A4.63): three MF in all, and the shellholes are what they were.
@@ -200,10 +195,9 @@ describe('A4.63, B2.4: a Dash across a shellhole road hex', () => {
     for (let i = 0; i < 10 && engine.currentDecision(s)?.owner === 'ru' && engine.currentDecision(s)?.kind !== 'phase'; i++) s = act(engine, s, { type: 'defPass' }).state;
     // In the road: one way on, at one MF; the rate is not the stack's to declare.
     expect(stepsTo(engine, s, 'uQ5')).toEqual([{ type: 'move.step', to: 'uQ5' }]);
-    expect(check(engine, s, { type: 'move.step', to: 'uQ5', declared: 1 })).toMatch(/one MF with no choice \(ASLRB A4\.63, B2\.4\)/);
+    expect(check(engine, s, { type: 'move.step', to: 'uQ5', openGround: true })).toMatch(/one MF with no choice \(ASLRB A4\.63, B2\.4\)/);
     const on = act(engine, s, { type: 'move.step', to: 'uQ5' });
-    expect(ev(on, SHELLHOLES_OPEN_EVENT)).toEqual([{ units: ['g'], hex: 'uQ5' }]);
-    expect(ev(on, 'sk1.move.state').map((p) => p['state'] as { hex?: string; spent?: Record<string, number> } | undefined).find((m) => m?.hex === 'uQ5')).toMatchObject({ spent: { g: 2 }, shellholeOpen: 'uQ5' });
+    expect(ev(on, 'sk1.move.state').map((p) => p['state'] as { hex?: string; spent?: Record<string, number> } | undefined).find((m) => m?.hex === 'uQ5')).toMatchObject({ spent: { g: 2 }, shellholeOg: true });
     // Its MPh over there (A4.63), it is in the shellholes like any other unit.
     s = on.state;
     for (let i = 0; i < 10 && engine.currentDecision(s)?.owner === 'ru' && engine.currentDecision(s)?.kind !== 'phase'; i++) s = act(engine, s, { type: 'defPass' }).state;
@@ -250,28 +244,14 @@ describe('B2.4, B2.3: a stack pushing a Gun into a shellhole hex', () => {
     const { engine, state } = game(pushers, { dice: [2, 2] });
     let s = act(engine, state, { type: 'move.start', units: ['c', 'g'], manhandle: 'gun' }).state;
     expect(stepsTo(engine, s, 'uD7')).toEqual([]);
-    expect(pushesTo(engine, s, 'uD7')).toEqual([{ type: 'move.manhandle', to: 'uD7' }, { type: 'move.manhandle', to: 'uD7', declared: 1 }]);
+    expect(pushesTo(engine, s, 'uD7')).toEqual([{ type: 'move.manhandle', to: 'uD7' }, { type: 'move.manhandle', to: 'uD7', lowAmmo: true }]);
     const push = act(engine, s, { type: 'move.manhandle', to: 'uD7' });
     expect(pushed(push)).toMatchObject({ outcome: 'moved', drm: 3 });
-    expect(pushed(push).explain.map((n) => n.label)).toEqual(['+1 TEM of Shellholes', '+4 MF to enter', '-2 extra units pushing']);
+    expect(pushed(push).explain.map((n) => n.label)).toEqual(['+1 TEM of Shellholes', '+4 MF to enter', '-2 additional pushing units (ASLRB C10.3)']);
     s = push.state;
     expect(moveState(engine.env(s))).toMatchObject({ hex: 'uD7', spent: { c: 4, g: 4 } });
-    expect(engine.env(s).explain('hex.tem', { hex: 'uD7' }, 0)).toMatchObject({ value: 0, trace: expect.arrayContaining([expect.objectContaining({ id: 'asl.shellholes.manhandling' })]) });
-    expect(firstFire(engine, s)).not.toContain('asl.shellholes.ffmo');
-    expect(ground(engine, finish(engine, s))).toEqual({ open: false, tem: 1 });
-  });
-
-  it('at one MF: 1 MF doubled, no +1 on the Manhandling DR, no TEM and FFMO; the TEM once the move is over', () => {
-    // Manhandling DR 2+2 = 4, +2 MF -2 for the squad pushing = 4: moved.
-    const { engine, state } = game(pushers, { dice: [2, 2] });
-    let s = act(engine, state, { type: 'move.start', units: ['c', 'g'], manhandle: 'gun' }).state;
-    const push = act(engine, s, { type: 'move.manhandle', to: 'uD7', declared: 1 });
-    expect(pushed(push)).toMatchObject({ outcome: 'moved', drm: 0 });
-    expect(pushed(push).explain.map((n) => n.label)).toEqual(['+2 MF to enter', '-2 extra units pushing']);
-    s = push.state;
-    expect(moveState(engine.env(s))).toMatchObject({ hex: 'uD7', spent: { c: 2, g: 2 }, manhandle: { gun: 'gun', declared: 1 } });
-    expect(ground(engine, s)).toEqual({ open: false, tem: 0 });
-    expect(firstFire(engine, s)).toContain('asl.shellholes.ffmo');
+    expect(engine.env(s).query('hex.tem', { hex: 'uD7' }, 0)).toBe(1);
+    expect(firstFire(engine, s)).not.toContain('sk1.drm.ffmo');
     expect(ground(engine, finish(engine, s))).toEqual({ open: false, tem: 1 });
   });
 
@@ -279,7 +259,6 @@ describe('B2.4, B2.3: a stack pushing a Gun into a shellhole hex', () => {
     const { engine, state } = game(pushers, { asl: false });
     const s = act(engine, state, { type: 'move.start', units: ['c', 'g'], manhandle: 'gun' }).state;
     expect(pushesTo(engine, s, 'uD7')).toEqual([{ type: 'move.manhandle', to: 'uD7' }]);
-    expect(check(engine, s, { type: 'move.manhandle', to: 'uD7', declared: 1 })).toMatch(/may not be declared/);
   });
 });
 

@@ -22,7 +22,7 @@ import { SPINES, arcNeighbours, inCoveredArc, spineChange } from '../sk2/arc';
 import { levelOf } from '../sk2/elevation';
 import { T2 } from '../sk2/status';
 import { OP, simpleShots, type OrdnanceFireFn, type OrdnancePauseFn, type OrdnanceResumeFn, type OrdnanceShot } from '../sk2/ordnance';
-import { T3, crewCanAct, inMotion, isBogged, isCe, isImmobile, isMobile, isWreck, moverDef, moverVca, smokeDispenser, stunWord, tcaOf, vcaOf, vehicle } from './status';
+import { T3, abandonedReason, crewCanAct, inMotion, isBogged, isCe, isImmobile, isMobile, isAbandoned, isWreck, moverDef, moverVca, smokeDispenser, stunWord, tcaOf, vcaOf, vehicle } from './status';
 import { applyVehicleEffect } from './vehicleStatus';
 import { installRecall } from './recall';
 
@@ -37,6 +37,8 @@ import { installRecall } from './recall';
 
 declare module '@asl/engine' {
   interface QueryCatalog {
+    /** Why a vehicle may never be Crew Exposed (full ASL: an unarmored vehicle, ASLRB D5.3), or null; never in the Starter Kit. */
+    'vehicle.cannotCe': { ctx: { vehicle: PieceId }; value: string | null };
     /** Why a vehicle may not start (or restart) moving now, or null. */
     'vehicle.cannotStart': { ctx: { vehicle: PieceId }; value: string | null };
     /** Why a vehicle may never change its VCA, whatever the phase (a dug-in AFV by SSR), or null. Immobilization is checked apart. */
@@ -85,7 +87,8 @@ const MOVING_TARGET_EVENT = 'sk3.vehicle.move';
 /** The moving vehicle, when a vehicle is what moves. */
 export const movingVehicle = (env: QueryEnv): { ms: MoveState & { vehicle: VehicleMoveState }; p: Piece } | null => {
   const ms = moveState(env);
-  if (!ms?.vehicle) return null;
+  // A concealed vehicle coming on is hidden in the other side's redacted view (A12.2, SK4 8.3): no mover there.
+  if (!ms?.vehicle || !env.state.pieces[ms.units[0]!]) return null;
   return { ms: ms as MoveState & { vehicle: VehicleMoveState }, p: pieceOf(env, ms.units[0]!) };
 };
 const remaining = (ms: MoveState) => moveInternals.remaining(ms, ms.units[0]!);
@@ -205,6 +208,9 @@ function vehicleStepCost(env: QueryEnv, ms: MoveState & { vehicle: VehicleMoveSt
   return cost;
 }
 
+/** A vehicle that is not Fully Tracked, by its movement type (ASLRB D1.14, D1.15): an Armored Car in the Starter Kit. */
+const nonTrackedName = (d: { movementType?: 'halftrack' | 'truck' }): string => (d.movementType === 'truck' ? 'A truck' : d.movementType === 'halftrack' ? 'A halftrack' : 'An Armored Car');
+
 /** Why the moving vehicle may not step into `to` (SK4 3.3.2, 1.1.1). */
 function vehicleStepIllegal(env: QueryEnv, ms: MoveState & { vehicle: VehicleMoveState }, to: HexId, declared?: number): string | null {
   const p = pieceOf(env, ms.units[0]!);
@@ -223,13 +229,14 @@ function vehicleStepIllegal(env: QueryEnv, ms: MoveState & { vehicle: VehicleMov
   if (map.hex(to)) {
     // A building hex rubbled at ground level (full ASL) is rubble, which a CE vehicle may enter (ASLRB B24.4).
     if (isBuildingHex(env, to) && !isHutHex(env, to) && !isRubbleHex(env, to)) {
-      if (!d.tracked) return 'An Armored Car may not enter a building';
+      // Only a Fully Tracked vehicle enters a building (SK4 1.1.1; ASLRB B23.41): named by its own movement type.
+      if (!d.tracked) return `${nonTrackedName(d)} may not enter a building: only a Fully Tracked vehicle may`;
       if (isCe(p)) return 'A Crew Exposed AFV may not enter a building: Button Up first';
     }
   }
   const cost = vehicleStepCost(env, ms, to, declared);
   const woods = vehicleEntryTerrain(env, ms, to) === 'woods';
-  if (woods && !d.tracked && !allMpOpen(ms)) return 'An Armored Car enters woods only at all its MP, as its one hex of the MPh: it has already moved (SK4 1.1.1; ASLRB B13.41, D2.7)';
+  if (woods && !d.tracked && !allMpOpen(ms)) return `${nonTrackedName(d)} enters woods only at all its MP, as its one hex of the MPh: it has already moved (SK4 1.1.1; ASLRB B13.41, D2.7)`;
   if (!Number.isFinite(cost)) return 'The vehicle cannot enter that terrain';
   const left = remaining(ms);
   // A declared expenditure above the terrain's rate (SK4 3.3.2) is not open in woods or a building: the Bog Check DRM
@@ -353,7 +360,7 @@ export function vehicleCannotStart(env: QueryEnv, id: PieceId, as?: VehicleDef):
   if (isWreck(p)) return 'A wreck does not move';
   if (p.tags[T3.immob]) return 'The vehicle is Immobilized';
   if (p.tags[T3.dugIn]) return 'A dug-in vehicle never moves';
-  if (!crewCanAct(p)) return p.tags[T3.shock] ? 'A Shocked vehicle may not move' : `A ${stunWord(p, 'Stunned')} vehicle may not move this Player Turn`;
+  if (!crewCanAct(p)) return isAbandoned(p) ? abandonedReason('move it') : p.tags[T3.shock] ? 'A Shocked vehicle may not move' : `A ${stunWord(p, 'Stunned')} vehicle may not move this Player Turn`;
   const ms = moveState(env);
   if (ms) {
     if (ms.units[0] !== id) return 'Finish moving the current stack first';
@@ -393,7 +400,7 @@ export function vehicleCannotBegin(env: QueryEnv, id: PieceId): string | null {
   if (p.loc.kind !== 'hex') return 'Only a vehicle on the map stays where it is';
   if (inMotion(p)) return 'In Motion it carries on without a start MP';
   if (p.tags[T.moved]) return 'The vehicle has already moved this phase';
-  if (!crewCanAct(p)) return p.tags[T3.shock] ? 'A Shocked crew does nothing' : `A ${stunWord(p, 'Stunned')} crew does nothing this Player Turn`;
+  if (!crewCanAct(p)) return isAbandoned(p) ? abandonedReason('act') : p.tags[T3.shock] ? 'A Shocked crew does nothing' : `A ${stunWord(p, 'Stunned')} crew does nothing this Player Turn`;
   if (fireMarker(p) || swHeldBy(env.state, id).some((w) => fireMarker(w))) return 'The vehicle fired in the PFPh';
   if (p.tags[T2.caLocked]) return 'It turned without MP at the end of the PFPh (ASLRB C3.22)';
   return null;
@@ -587,7 +594,8 @@ export const vehicleMoveModule: RuleModule = {
       id: 'sk3.vehicle.stepIllegal.base',
       query: 'vehicle.stepIllegal',
       layer: 0,
-      apply: (_v, { ms, to, declared }, env) => vehicleStepIllegal(env, ms as MoveState & { vehicle: VehicleMoveState }, to, declared),
+      // A concealed vehicle coming on is hidden in the other side's redacted view (A12.2, SK4 8.3): no step of it to judge.
+      apply: (_v, { ms, to, declared }, env) => (env.state.pieces[ms.units[0]!] ? vehicleStepIllegal(env, ms as MoveState & { vehicle: VehicleMoveState }, to, declared) : 'The moving vehicle is not in view'),
     });
     // Bog Check DRM (ASLSK chart p.3): ground pressure, entering woods/a building at half MP, higher terrain.
     const bog = (id: string, label: string | ((c: { vehicle: PieceId; hex: HexId; halfMp: boolean }, env: QueryEnv) => string), when: (c: { vehicle: PieceId; hex: HexId; halfMp: boolean }, env: QueryEnv) => boolean, drm: (c: { vehicle: PieceId; hex: HexId; halfMp: boolean }, env: QueryEnv) => number) =>
@@ -1274,7 +1282,9 @@ function ceIllegal(env: QueryEnv, id: PieceId, ce: boolean): string | null {
   if (p.side !== env.state.attacker) return 'Not your vehicle';
   if (env.state.phase !== 'MPh' && env.state.phase !== 'APh') return 'CE/BU changes in your Movement or Advance Phase';
   if (isWreck(p)) return 'A wreck has no crew';
-  if (!crewCanAct(p)) return p.tags[T3.shock] ? 'A Shocked crew stays Buttoned Up' : `A ${stunWord(p, 'Stunned')} crew stays Buttoned Up`;
+  const never = ce ? env.query('vehicle.cannotCe', { vehicle: id }, null) : null;
+  if (never) return never;
+  if (!crewCanAct(p)) return isAbandoned(p) ? abandonedReason('change its CE status') : p.tags[T3.shock] ? 'A Shocked crew stays Buttoned Up' : `A ${stunWord(p, 'Stunned')} crew stays Buttoned Up`;
   if (isCe(p) === ce) return ce ? 'Already Crew Exposed' : 'Already Buttoned Up';
   if (p.tags[T3.ceChanged] === `${env.state.turn}:${env.state.attacker}:${env.state.phase}`) return 'CE/BU may change once per phase';
   if (env.state.phase === 'MPh' && (fireMarker(p) === 'prep' || swHeldBy(env.state, id).some((w) => fireMarker(w) === 'prep'))) return 'No CE/BU change in the MPh after Prep Fire';

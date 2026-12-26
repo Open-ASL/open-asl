@@ -87,6 +87,12 @@ export const board = {
   /** A hover card cut to the playing area; `setting` is the Settings entry that makes the card stay and scroll. */
   'board.stackPeek.moreBelow': 'More below: turn on “{setting}” in Settings to scroll this card',
   'board.stackPeek.wreck': 'wreck',
+  /** Full ASL (ASLRB B25.14). */
+  'board.stackPeek.burningWreck': 'burning wreck: +2 smoke, +1 MF/MP to enter',
+  /** Full ASL: the crew left the vehicle (ASLRB D5.5, D5.41). */
+  'board.stackPeek.abandoned': 'Abandoned: no crew aboard, may not move or fire',
+  /** Full ASL: a vehicle's crew placed beneath it this phase (ASLRB D5.5, D5.6). */
+  'board.stackPeek.bailedOut': 'out of its vehicle: Hazardous Movement (-2) this phase',
   'board.stackPeek.broken': 'broken',
   /** DM: Desperation Morale. */
   'board.stackPeek.dmRemove': 'DM (comes off at the end of the Rally Phase)',
@@ -137,6 +143,10 @@ export const board = {
   'board.stackPeek.caLocked': 'turned (cannot move)',
   'board.stackPeek.hazardous': 'hazardous movement',
   'board.stackPeek.manhandled': 'manhandled',
+  /** Full ASL Gun movement (ASLRB C10.2, C10.1, C10.5). */
+  'board.stackPeek.limbered': 'limbered: fires only if it has Limbered Fire (ASLRB C10.2, C10.24)',
+  'board.stackPeek.inTow': 'in tow: moves and dies with its vehicle, no fire (ASLRB C10.1)',
+  'board.stackPeek.enPortee': 'en portee: its CA turns with the vehicle (ASLRB C10.5, C10.53)',
   'board.stackPeek.preparedPosition': 'dug in (+TEM)',
   'board.stackPeek.inMotion': 'in Motion',
   'board.stackPeek.movingTarget': 'moving target',
@@ -177,6 +187,14 @@ export const board = {
   'board.stackPeek.mpRed': '{mp} MP (red: Mech. Reliability)',
   'board.stackPeek.fullyTracked': 'Fully Tracked',
   'board.stackPeek.armoredCar': 'Armored Car',
+  'board.stackPeek.truck': 'Truck',
+  'board.stackPeek.halftrack': 'Halftrack',
+  /** Passenger capacity in Portage Points (ASLRB D6.1). */
+  'board.stackPeek.pp': 'carries {pp} PP',
+  /** Towing Number: the heaviest Gun it may tow (ASLRB D1.7). */
+  'board.stackPeek.tow': 'tows T{tow}',
+  /** An unarmored vehicle: no Armor Factors (ASLRB D1.21). */
+  'board.stackPeek.unarmored': 'Unarmored',
   /** Ground Pressure; {gp} is "high" or "low". */
   'board.stackPeek.groundPressure': '{gp} GP',
   'board.stackPeek.rowArmor': 'Armor',

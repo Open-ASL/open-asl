@@ -17,7 +17,8 @@ import { VOL_BREAK_REFUSED_EVENT, volBreakEnabler, volBreakStepPending, type Vol
 import { blazeAt } from './fire';
 import { adjacent } from './disruption';
 import { T2, isEmplaced, isHidden } from '../sk2/status';
-import { T3, inMotion, vehicle as vehicleDef } from '../sk3/status';
+import { T3, inMotion, isAbandoned, vehicle as vehicleDef } from '../sk3/status';
+import { passengersOf } from './passengers';
 import { T4, isConcealed, standInDoneTags } from '../sk4/status';
 import { CZ_CASE_G, CZ_UNSEEN_LOSS, concealmentActive, type CaseGFn, dropConcealment, gainConcealment, type UnseenLossFn } from '../sk4/concealment';
 import { hiddenUnitsParams } from '../sk2/hiddenUnits';
@@ -323,13 +324,17 @@ export function removeDummies(ctx: Ctx, loc: LocId, side: SideId, reason: string
 // ---------------------------------------------------------------- the Concealment Table's ranges
 
 /**
- * A Good Order ground unit for "?" loss (A12.1, A12.14): Good Order Infantry, or a vehicle with an inherent crew. "A vehicle
- * that has neither an inherent crew, nor Passenger(s), nor Rider(s), is considered 'broken' for '?' gain/loss purposes",
- * so a crewed vehicle forces the loss. A wreck has no crew; no other vehicle is crewless while Abandonment (D5.4) is not in
- * play.
+ * A12.1: "A vehicle that has neither an inherent crew, nor Passenger(s), nor Rider(s), is considered 'broken' for '?'
+ * gain/loss purposes (i.e., such a vehicle can neither force loss of '?' nor block placement of '?')": a wreck, or an
+ * Abandoned vehicle (D5.41: its crew has left) with no Personnel aboard.
  */
-const isLossWatcher = (env: QueryEnv, e: Piece): boolean =>
-  isInfantry(env, e) ? !isBroken(e) && isGoodOrder(env, e) : isVehicleDef(defOf(env, e)) && e.tags['wreck'] !== true;
+const emptyVehicle = (env: QueryEnv, v: Piece): boolean => v.tags['wreck'] === true || (isAbandoned(v) && passengersOf(env, v.id).length === 0);
+
+/**
+ * A Good Order ground unit for "?" loss (A12.1, A12.14): Good Order Infantry, or a vehicle with an inherent crew (or
+ * Personnel aboard), which forces the loss (`emptyVehicle`).
+ */
+const isLossWatcher = (env: QueryEnv, e: Piece): boolean => (isInfantry(env, e) ? !isBroken(e) && isGoodOrder(env, e) : isVehicleDef(defOf(env, e)) && !emptyVehicle(env, e));
 
 /** Whether a unit in `from` sees the activity of `units` at `loc` (A12.14): the LOS to the Location, or as `'concealment.watcherSees'` has it. */
 const watcherSees = (env: QueryEnv, from: LocId, loc: LocId, units?: PieceId[]): boolean => {
@@ -352,7 +357,7 @@ export function goodOrderWatchers(env: QueryEnv, loc: LocId, side: SideId, units
 }
 
 /** Whether `reason` is a cause that costs the "?" at any range in a Good Order LOS (Case A/E: a PTC or worse, A12.14; attacked by a Sniper dr, A14.3). */
-const ANY_RANGE = new Set(['hit', 'sniper', 'berserk', 'overstacked', 'ife', 'range0', 'caseH', 'motion', 'vehicleHit', 'immobilized', 'smokeDispenser', 'pushed', 'wpNmc']);
+const ANY_RANGE = new Set(['hit', 'sniper', 'berserk', 'overstacked', 'ife', 'range0', 'caseH', 'motion', 'vehicleHit', 'immobilized', 'smokeDispenser', 'pushed', 'wpNmc', 'rcl']);
 /**
  * The vehicle row's causes that need a Good Order LOS within 16 hexes (A12.121: "≤ 16 ... ABCD", "≥ 17 ... AB"): Case C
  * (any other action) and Case D (an Opportunity Firer designation, a CA change). Every other cause (moving, Motion, firing,
@@ -706,7 +711,7 @@ function deniers(env: QueryEnv, loc: LocId, side: SideId): { range: number; los:
   const seen = new Set<string>();
   for (const e of Object.values(env.state.pieces)) {
     if (e.side !== enemy || e.loc.kind !== 'hex' || isHidden(e) || e.tags['prisoner'] !== undefined) continue;
-    const ground = isInfantry(env, e) ? !isBroken(e) : isCz(e) ? true : isVehicleDef(defOf(env, e)) && e.tags['wreck'] !== true;
+    const ground = isInfantry(env, e) ? !isBroken(e) : isCz(e) ? true : isVehicleDef(defOf(env, e)) && !emptyVehicle(env, e);
     if (!ground) continue;
     const from = locKey(e.loc);
     if (seen.has(from)) continue;
@@ -784,10 +789,25 @@ export function gainCase(env: QueryEnv, p: Piece): 'na' | 'dr' | 'free' {
   return 'free'; // Case J
 }
 
-/** The units of `side` that may gain "?" at the end of its Player Turn, before any Concealment dr (A12.12). */
+/**
+ * The units of `side` that may gain "?" at the end of its Player Turn, before any Concealment dr (A12.12). An Abandoned
+ * vehicle never does: with nothing aboard it counts as broken (A12.1; A12.12 "A unit can never gain '?' while broken"),
+ * and one that has lost its "?" "cannot regain a '?' while abandoned" (Q&A to A12.2).
+ */
 const gainCandidates = (env: QueryEnv, side: SideId) =>
   Object.values(env.state.pieces)
-    .filter((p) => p.side === side && p.loc.kind === 'hex' && isCzUnit(env, p) && !isConcealed(p) && !isHidden(p) && isGoodOrder(env, p) && !isBroken(p) && p.tags['berserk'] !== true)
+    .filter(
+      (p) =>
+        p.side === side &&
+        p.loc.kind === 'hex' &&
+        isCzUnit(env, p) &&
+        !isConcealed(p) &&
+        !isHidden(p) &&
+        isGoodOrder(env, p) &&
+        !isBroken(p) &&
+        p.tags['berserk'] !== true &&
+        !(isVehicleDef(defOf(env, p)) && isAbandoned(p)),
+    )
     .sort(byId);
 
 /**
@@ -1074,7 +1094,7 @@ export function hiddenBeneathCz(ctx: Ctx, loc: LocId, side: SideId) {
 }
 
 function bounce(ctx: Ctx, ms: MoveState, to: LocId, cost: number) {
-  ctx.emit('sk4.concealment.bounce', { units: ms.units, hex: hexOfLoc(to), side: ctx.state.attacker });
+  ctx.emit('sk4.concealment.bounce', { units: ms.units, hex: hexOfLoc(to), side: ctx.state.attacker, loc: to });
   // Entering from offboard: bumped back offboard, its MPh over, no Defensive First Fire at all (it may enter in the APh;
   // Q&A [K33-ML] to A12.15).
   if (!ms.hex || !statics(ctx).map.hex(hexOfLoc(ms.hex))) {

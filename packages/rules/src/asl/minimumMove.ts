@@ -4,6 +4,7 @@ import { statics, swHeldBy } from '../common/pieces';
 import { MOVE_ENTER, MOVE_ENTERED, MOVE_FINISH, moveInternals, moveState, type MoveEnterFn, type MoveEnteredFn, type MoveFinishFn, type MoveState } from '../sk1/movement';
 import { T, isBroken, pieceOf, setTags } from '../sk1/status';
 import { inSmoke } from '../sk1/terrain';
+import { UNLOADED_FROM } from './passengers';
 
 /*
  * Minimum Move (ASLRB A4.134). Full ASL only: the Starter Kit moves units "up to the limit of their Movement Factor (MF)
@@ -15,8 +16,9 @@ import { inSmoke } from '../sk1/terrain';
  *   is offered only as the stack's first expenditure; the unit's move ends on entry. A unit that can pay enters normally.
  *   A stack's members are judged one by one (A4.2: units moving as a stack "need not spend MF for the same purpose"): those
  *   short of MF make the Minimum Move and stay, the rest may go on (without the leader's bonus if he stays, A4.12).
- * - "Infantry pushing a Gun or loading/unloading may never Minimum Move" (C10.3 too); "a Minimum Move cannot be made to
- *   enter terrain whose entrance cost is listed as NA"; never to get beneath Wire (B26.4: the unit stays on top).
+ * - "Infantry pushing a Gun or loading/unloading may never Minimum Move" (C10.3 too; so neither may a unit moving on after
+ *   it unloaded, D6.5); "a Minimum Move cannot be made to enter terrain whose entrance cost is listed as NA"; never to get
+ *   beneath Wire (B26.4: the unit stays on top).
  * - "After a unit has entered a hex by Minimum Move and undergone all First Fire, all unbroken survivors become both pinned
  *   and CX (even if CX previously)": when the stack's move is over (every First Fire at it has been made), set directly,
  *   not through the Pin procedure's once-per-Player-Turn guard. "In any case, the unit is considered to have spent the
@@ -44,6 +46,8 @@ export function minimumMoveIllegal(env: QueryEnv, ms: MoveState, to: LocId, unit
   if (ms.vehicle) return 'Only Infantry make a Minimum Move (ASLRB A4.134)';
   if (env.state.phase !== 'MPh') return 'A Minimum Move is made in the MPh (ASLRB A4.134)';
   if (ms.manhandle) return 'Infantry pushing a Gun may never Minimum Move (ASLRB A4.134, C10.3)';
+  // A unit moving on after it unloaded this MPh (D6.5) is "unloading" for this purpose.
+  if (env.state.pieces[unit]?.tags[UNLOADED_FROM] !== undefined) return 'Infantry unloading may never Minimum Move (ASLRB A4.134, D6.5)';
   if (!noMfSpent(ms)) return 'Already spent MF this MPh: a Minimum Move is the whole of the unit\'s MPh (ASLRB A4.134)';
   if (!Number.isFinite(cost)) return 'A Minimum Move cannot enter terrain whose entry cost is NA (ASLRB A4.134)';
   if (!isGroundLoc(to) && hexOfLoc(to) === ms.hex) return 'A Minimum Move is a move of one hex (ASLRB A4.134)';

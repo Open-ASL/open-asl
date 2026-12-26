@@ -23,20 +23,24 @@ const endsItsFire = (what: string) => t('game.vehicleEntries.endsItsFire', { wha
  * opens onto them. Three entries side by side, each carrying the "(ends its fire)" wording, were too tall for the
  * wheel; inside the group each names only its part and keeps the consequence. A lone turn (no turret) stays as it is.
  */
-export function turnEntries(turns: { part: string; item: WheelItem }[], label: string, after: string): WheelItem[] {
+export function turnEntries(turns: { part: string; item: WheelItem }[], label: string, after: string, fullAsl = false): WheelItem[] {
   if (turns.length < 2) return turns.map((t) => t.item);
   const children = turns.map(({ part, item }) => ({ ...item, label: endsItsFire(part.charAt(0).toUpperCase() + part.slice(1)) }));
-  return [group(label, children, { icon: '◎', hint: t('game.vehicleEntries.turnHint', { after }) })];
+  return [group(label, children, { icon: '◎', hint: t('game.vehicleEntries.turnHint', { after, rule: vehicleTurnRule(fullAsl) }) })];
 }
+
+/** The rule a vehicle's turn without firing goes by: SK4 3.3.2, or in full ASL C3.22 (a vehicular Gun is a Gun). */
+export const vehicleTurnRule = (fullAsl: boolean): string => (fullAsl ? 'ASLRB C3.22' : 'SK4 3.3.2');
 
 /**
  * Where to go to turn and fire: a shot at a target outside the Covered Arc turns the weapon as part of the shot,
  * with the CA-change To Hit DRM (SK4 3.2.4, Case 8). `fireEntry` is the label of the weapon's Fire entry, or null
  * when it cannot fire now (then there is nothing to point to).
  */
-export function turnAndFireHint(fireEntry: string | null): string {
+export function turnAndFireHint(fireEntry: string | null, fullAsl = false): string {
+  // Full ASL cites Case A (ASLRB C5.1) for the change's DRM; the Starter Kit its chart rule (SK4 3.2.4).
   return fireEntry
-    ? ` ${t('game.vehicleEntries.turnAndFire', { entry: fireEntry })}`
+    ? ` ${t(fullAsl ? 'game.vehicleEntries.turnAndFireFull' : 'game.vehicleEntries.turnAndFire', { entry: fireEntry })}`
     : '';
 }
 

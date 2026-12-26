@@ -259,6 +259,8 @@ export interface PieceSpec {
   /** A level above ground in `hex` (full ASL Locations, ASLRB A2.8). */
   level?: number;
   heldBy?: string;
+  /** Full ASL: aboard a vehicle (a Passenger, or a Gun in tow or en portee, ASLRB D6.1, C10.1). */
+  aboard?: string;
   tags?: Piece['tags'];
   /** A position within the Location: beneath an entrenchment or Wire counter (ASLRB B27.1, B26.4). */
   pos?: { ent?: 'foxhole' | 'trench' | 'ditch'; wire?: 'on' | 'beneath' };
@@ -278,7 +280,7 @@ export function harness(pieces: PieceSpec[], startPhase = 'PFPh', hexMarkers: Re
                 id: p.id,
                 defId: p.def,
                 side: p.side,
-                loc: p.heldBy ? { kind: 'held', by: p.heldBy } : p.hex ? { kind: 'hex', hex: p.hex, ...(p.level ? { level: p.level } : {}), ...(p.pos ? { pos: p.pos } : {}) } : { kind: 'offboard' },
+                loc: p.heldBy ? { kind: 'held', by: p.heldBy } : p.aboard ? { kind: 'aboard', by: p.aboard } : p.hex ? { kind: 'hex', hex: p.hex, ...(p.level ? { level: p.level } : {}), ...(p.pos ? { pos: p.pos } : {}) } : { kind: 'offboard' },
                 tags: p.tags ?? {},
               },
             });

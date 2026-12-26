@@ -6,7 +6,7 @@ import type { IftResult } from '../common/statics';
 import { moveState } from '../sk1/movement';
 import { P as MP, type CheckGroupFn } from '../sk1/morale';
 import { pieceOf, setTags } from '../sk1/status';
-import { T3, isCe, isWreck, vehicle } from './status';
+import { T3, abandonedReason, isAbandoned, isCe, isWreck, vehicle } from './status';
 import { noteOriginalDr } from '../common/dice';
 
 /*
@@ -33,7 +33,29 @@ export function stunOutcome(env: QueryEnv, p: Piece): 'stun' | 'STUN' {
   return p.tags[T3.stun] !== undefined || vehicle(env, p)?.turret === '1MT' ? 'STUN' : 'stun';
 }
 
-/** Apply an effect to a vehicle and say so (`by`: what caused it). */
+declare module '@asl/engine' {
+  interface QueryCatalog {
+    /** Whether Shock and UK roll for recuperation as the RPh ends (full ASL, ASLRB C7.42) instead of as it begins (SK4 3.1 g). */
+    'vehicle.recuperationAtRphEnd': { ctx: Record<string, never>; value: boolean };
+  }
+}
+
+/**
+ * What a rule after the effect needs to know of its cause: full ASL, a Close Combat attack gives no Immobilization TC and no
+ * Crew Survival (ASLRB D5.5, D5.6), nor does an Unconfirmed Kill a Crew Survival DR (C7.42).
+ */
+export interface VehicleEffectOpts {
+  cc?: boolean;
+  noSurvival?: boolean;
+}
+/** Procedures of the vehicle status rules. */
+export const VS = { effectApplied: 'sk3.vehicleStatus.effectApplied' } as const;
+/**
+ * Called once a vehicle is wrecked or Immobilized (`before`: the piece as it was). Nothing in the Starter Kit; full ASL hangs
+ * the Burning Wreck, Crew Survival and the Immobilization TC on it (ASLRB C7.6, D5.5, D5.6).
+ */
+export type EffectAppliedFn = (ctx: Ctx, vehicleId: PieceId, effect: 'wreck' | 'immobilized', before: Piece, opts: VehicleEffectOpts) => void;
+
 /**
  * A Stunned, Shocked or Immobilized vehicle "immediately Stops ... if moving/in Motion" (SK4 7.10). A DEFENDER's vehicle
  * was a Moving Target only by being in Motion (glossary: "moved into a new hex this Player Turn, or that is in Motion, or
@@ -41,7 +63,8 @@ export function stunOutcome(env: QueryEnv, p: Piece): 'stun' | 'STUN' {
  */
 const stopped = (ctx: Ctx, p: Piece): Record<string, null> => ({ [T3.motion]: null, ...(p.side !== ctx.state.attacker && p.tags[T3.movingTarget] ? { [T3.movingTarget]: null } : {}) });
 
-export function applyVehicleEffect(ctx: Ctx, vehicleId: PieceId, effect: VehicleEffect, by: string) {
+/** Apply an effect to a vehicle and say so (`by`: what caused it). */
+export function applyVehicleEffect(ctx: Ctx, vehicleId: PieceId, effect: VehicleEffect, by: string, opts: VehicleEffectOpts = {}) {
   const p = pieceOf(ctx, vehicleId);
   if (isWreck(p)) return;
   const d = vehicle(ctx, p)!;
@@ -52,12 +75,14 @@ export function applyVehicleEffect(ctx: Ctx, vehicleId: PieceId, effect: Vehicle
       ctx.emit('sk3.vehicle.wrecked', { vehicle: vehicleId, by });
       ctx.emit('sk1.casualty', { unit: vehicleId, side: p.side, kind: 'eliminated', defId: p.defId, vp, turn: ctx.state.turn, phase: ctx.state.phase, reason: by });
       haltMover(ctx, vehicleId);
+      ctx.proc<EffectAppliedFn>(VS.effectApplied)(ctx, vehicleId, 'wreck', p, opts);
       break;
     }
     case 'immobilized':
       setTags(ctx, vehicleId, { [T3.immob]: true, ...stopped(ctx, p), [T3.bog]: null });
       ctx.emit('sk3.vehicle.status', { vehicle: vehicleId, status: 'immobilized', by });
       haltMover(ctx, vehicleId);
+      ctx.proc<EffectAppliedFn>(VS.effectApplied)(ctx, vehicleId, 'immobilized', p, opts);
       break;
     case 'shock':
       // A Shocked AFV's crew can do nothing; if CE they Button Up at once (7.10). Shocked again: a UK counter flips back to Shock.
@@ -148,6 +173,32 @@ export function possibleShock(ctx: Ctx, vehicleId: PieceId, reason: string): boo
   return !passed;
 }
 
+/**
+ * Shock recuperation (SK4 7.10; ASLRB C7.42): every Shocked AFV of both sides rolls a dr: Shock 1-2 recovers, 3-6 flips to
+ * UK; UK 1-3 recovers, 4-6 is a wreck (with "no DR for Crew Survival", C7.42).
+ */
+export function shockRecuperation(ctx: Ctx) {
+  for (const p of Object.values(ctx.state.pieces).filter((x) => x.tags[T3.shock] !== undefined && !isWreck(x)).sort(byId)) {
+    const from = p.tags[T3.shock] as 'shock' | 'uk';
+    const dr = ctx.roll(`Shock recuperation for ${p.id}`, 1).dice[0]!;
+    if (from === 'shock') {
+      if (dr <= 2) {
+        setTags(ctx, p.id, { [T3.shock]: null });
+        ctx.emit('sk3.vehicle.recuperation', { vehicle: p.id, dr, from, result: 'recovered' });
+      } else {
+        setTags(ctx, p.id, { [T3.shock]: 'uk' });
+        ctx.emit('sk3.vehicle.recuperation', { vehicle: p.id, dr, from, result: 'uk' });
+      }
+    } else if (dr <= 3) {
+      setTags(ctx, p.id, { [T3.shock]: null });
+      ctx.emit('sk3.vehicle.recuperation', { vehicle: p.id, dr, from, result: 'recovered' });
+    } else {
+      ctx.emit('sk3.vehicle.recuperation', { vehicle: p.id, dr, from, result: 'wreck' });
+      applyVehicleEffect(ctx, p.id, 'wreck', 'Unconfirmed Kill', { noSurvival: true });
+    }
+  }
+}
+
 /** Why a vehicle may not try to repair a weapon now (SK4 3.1 c, 7.2, 7.8), or null. `weapon`: 'ma' or a MG piece id. */
 export function repairIllegal(env: QueryEnv, vehicleId: PieceId, weapon: PieceId | 'ma', side: string): string | null {
   const p = env.state.pieces[vehicleId];
@@ -158,6 +209,7 @@ export function repairIllegal(env: QueryEnv, vehicleId: PieceId, weapon: PieceId
   if (isWreck(p)) return 'A wreck repairs nothing';
   // Not while Shocked or Unconfirmed Kill (7.2).
   if (p.tags[T3.shock] !== undefined) return 'A Shocked crew cannot repair';
+  if (isAbandoned(p)) return abandonedReason('repair');
   if (weapon === 'ma') {
     if (!d.ma) return 'The vehicle has no Main Armament';
     if (p.tags[T3.maDisabled]) return 'The Main Armament is disabled for good';
@@ -185,36 +237,28 @@ export const vehicleStatusModule: RuleModule = {
   requires: ['sk1.rally', 'sk3.vehicles'],
   install(r) {
     r.event<{ vehicle: PieceId; by: string }>({ type: 'sk3.vehicle.wrecked', apply() {} });
+    r.procedure<EffectAppliedFn>(VS.effectApplied, () => () => {});
     r.event<{ vehicle: PieceId; status: 'immobilized' | 'shock' | 'stun' | 'STUN' | 'bu' | 'uk' | 'recovered'; by: string }>({ type: 'sk3.vehicle.status', apply() {} });
     r.event<{ vehicle: PieceId; kind: 'MC' | 'PTC' | 'NTC'; dr: [number, number]; mod?: number; morale: number; passed: boolean; reason: string }>({ type: 'sk3.vehicle.check', apply() {} });
     r.event<{ vehicle: PieceId; dr: number; from: 'shock' | 'uk'; result: 'recovered' | 'uk' | 'wreck' }>({ type: 'sk3.vehicle.recuperation', apply() {} });
 
-    // RPh step g (SK4 3.1): every Shocked AFV rolls for recuperation, both sides.
+    // RPh step g (SK4 3.1): every Shocked AFV rolls for recuperation, both sides; full ASL at the end of the RPh instead
+    // (ASLRB C7.42: "At the end of the next RPh"), by `vehicle.recuperationAtRphEnd`.
     r.on<{ phase: string }>({
       id: 'sk3.vehicleStatus.recuperation',
       event: 'turn.phaseStarted',
       priority: 5,
       handler(ctx, ev) {
-        if (ev.payload.phase !== 'RPh') return;
-        for (const p of Object.values(ctx.state.pieces).filter((x) => x.tags[T3.shock] !== undefined && !isWreck(x)).sort(byId)) {
-          const from = p.tags[T3.shock] as 'shock' | 'uk';
-          const dr = ctx.roll(`Shock recuperation for ${p.id}`, 1).dice[0]!;
-          if (from === 'shock') {
-            if (dr <= 2) {
-              setTags(ctx, p.id, { [T3.shock]: null });
-              ctx.emit('sk3.vehicle.recuperation', { vehicle: p.id, dr, from, result: 'recovered' });
-            } else {
-              setTags(ctx, p.id, { [T3.shock]: 'uk' });
-              ctx.emit('sk3.vehicle.recuperation', { vehicle: p.id, dr, from, result: 'uk' });
-            }
-          } else if (dr <= 3) {
-            setTags(ctx, p.id, { [T3.shock]: null });
-            ctx.emit('sk3.vehicle.recuperation', { vehicle: p.id, dr, from, result: 'recovered' });
-          } else {
-            ctx.emit('sk3.vehicle.recuperation', { vehicle: p.id, dr, from, result: 'wreck' });
-            applyVehicleEffect(ctx, p.id, 'wreck', 'Unconfirmed Kill');
-          }
-        }
+        if (ev.payload.phase !== 'RPh' || ctx.query('vehicle.recuperationAtRphEnd', {}, false)) return;
+        shockRecuperation(ctx);
+      },
+    });
+    r.on<{ phase: string }>({
+      id: 'sk3.vehicleStatus.recuperationAtEnd',
+      event: 'turn.phaseEnded',
+      priority: 5,
+      handler(ctx, ev) {
+        if (ev.payload.phase === 'RPh' && ctx.query('vehicle.recuperationAtRphEnd', {}, false)) shockRecuperation(ctx);
       },
     });
     // End of the Player Turn: a Stun counter flips to its +1 side (7.10).

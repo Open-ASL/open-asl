@@ -119,7 +119,8 @@ export interface ShotFirer {
 
 /** The weapons that fire on the IFT; mortars and the launchers fire on the To Hit Table, Panzerfausts and DCs on their own. */
 const IFT_SW = new Set(['LMG', 'MMG', 'HMG', 'FT', 'ATR']);
-const TO_HIT_SW = new Set(['MTR', 'BAZ', 'PSK', 'PIAT']);
+// Full ASL's U.S. recoilless rifle SW fires on the C3 To Hit Table too (ASLRB C12.1).
+const TO_HIT_SW = new Set(['MTR', 'BAZ', 'PSK', 'PIAT', 'RCL']);
 
 /** The pieces in the firing hexes that could take part in an IFT attack, each with why not where it cannot. */
 export function shotFirers(env: QueryEnv, state: GameState, hexes: HexId[]): ShotFirer[] {

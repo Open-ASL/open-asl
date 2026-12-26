@@ -87,9 +87,10 @@ export const secretSwModule: RuleModule = {
       }
     });
     // Firing it: as an ordnance SW (a Bazooka's To Hit) or on the IFT.
-    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos'])
+    // A Canister shot too (full ASL, ASLRB C8.4).
+    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos', 'sk2.ordnance.canister'])
       r.on<{ weapon: PieceId }>({
-        id: event === 'sk2.ordnance.shot' ? 'ssr.secret-sw.shot' : 'ssr.secret-sw.shot-noLos',
+        id: event === 'sk2.ordnance.shot' ? 'ssr.secret-sw.shot' : event === 'sk2.ordnance.noLos' ? 'ssr.secret-sw.shot-noLos' : 'ssr.secret-sw.canister',
         event,
         handler(ctx, ev) {
           const w = ctx.state.pieces[ev.payload.weapon];

@@ -11,7 +11,7 @@ import { heightOf, levelOf } from '../sk2/elevation';
 import { isEntrenched } from './entrenchments';
 import { fortCounters, removeFortification, revealFortification, roadblockExtensionAt, roadblocks, shownCounter, type FortRecord } from './fortifications';
 import { ammoColumn } from '../sk2/ammo';
-import { OP, shotContext, toHitNumber, type ResolveHitFn, type ShotCtx } from '../sk2/ordnance';
+import { OP, ordnanceLos, shotContext, shotLosFrom, toHitNumber, type ResolveHitFn, type ShotCtx } from '../sk2/ordnance';
 import { acrossObstacle, hasWa, hasWaOver } from './wallAdvantage';
 import { drNeeded, noteOriginalDr } from '../common/dice';
 import { hexName } from '../labels';
@@ -217,6 +217,25 @@ export function vehicleWallTem(env: QueryEnv, vehicleId: PieceId, from: LocId, f
     if (tem > 0 && (!best || tem > best.tem)) best = { tem, o };
   }
   return best;
+}
+
+/**
+ * Whether any of `units` in `target` would receive a wall's TEM against `firer` (ASLRB C8.31: HEAT "may only be fired at a
+ * vehicle or Gun, or at Infantry/Cavalry receiving a wall/building/rubble/pillbox TEM"): a wall or a roadblock the firing
+ * side knows of (a roadblock is a wall for shaped-charge weapons, B29.3; Q&A [VFTT #13] to B29.3 & C8.31), an extension
+ * Location included when the LOF crosses the extension (the B29.4 EX). A hedge is not a wall (B9.1); bocage, NA by errata to
+ * B9.5, is not in play.
+ */
+export function heatWallCover(env: QueryEnv, firer: PieceId, target: LocId, units: PieceId[]): boolean {
+  const side = pieceOf(env, firer).side;
+  const attack = { target, parts: [{ firer }], mode: 'prep', side, hindrance: 0 } as unknown as FireAttackCtx;
+  return units.some((u) =>
+    wallTems(env, attack, pieceOf(env, u)).some((w) => {
+      if (w.o.kind === 'hedge') return false;
+      const rec = recordOf(env, w.o.id);
+      return w.tem > 0 && (!rec || knownTo(rec, side));
+    }),
+  );
 }
 
 /** The DRM the wall (or extension) changes for `unit` against this attack, relative to the hex TEM already applied (B9.31). */
@@ -632,17 +651,7 @@ export const aslRoadblocksModule: RuleModule = {
       id: 'asl.roadblock.heat',
       query: 'pf.infantryCover',
       ref: 'ASLRB C8.31, B29.3',
-      apply(v, { firer, target, units }, env) {
-        if (v) return v;
-        const side = pieceOf(env, firer).side;
-        const attack = { target, parts: [{ firer }], mode: 'prep', side, hindrance: 0 } as unknown as FireAttackCtx;
-        return units.some((u) =>
-          wallTems(env, attack, pieceOf(env, u)).some((w) => {
-            const rec = recordOf(env, w.o.id);
-            return w.tem > 0 && (!rec || knownTo(rec, side));
-          }),
-        );
-      },
+      apply: (v, { firer, target, units }, env) => v || heatWallCover(env, firer, target, units),
     });
 
     // ---------------------------------------------------------------- movement (B29.4, B9.4)
@@ -859,7 +868,7 @@ export const aslRoadblocksModule: RuleModule = {
       const rbs = heRoadblocks(ctx, sc);
       if (!rbs.length) return next!(ctx, sc, h, kept, results);
       const extraDie = ctx.query('ordnance.thExtra', { sc, dice: h.dice }, 0);
-      const losClear = ctx.query('los.trace', { from: sc.loc ?? sc.hex, to: sc.target }, { clear: true, hindrance: 0, parts: [] }).clear;
+      const losClear = ordnanceLos(ctx, shotLosFrom(sc), sc.shot).clear;
       const rbDrm = rbs.some((x) => !x.indirect) ? roadblockThDrm(ctx, sc) : 0;
       const stash: { loc: LocId; dr?: number } = { loc: sc.target };
       heIft = stash;

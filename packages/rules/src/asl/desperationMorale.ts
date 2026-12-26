@@ -15,7 +15,9 @@ import { T2 } from '../sk2/status';
  *   NMC causes DM status"), from a grenade or ordnance (`asl.wp.nmc`, `asl/wp.ts`). A unit the NMC breaks is DM as any is.
  * A Sniper's DM ("An effective Sniper attack causes DM to all broken enemy units in the same Location") is the Sniper
  * resolution's (`asl/sniperResolve.ts`, A14.3).
- * Not in play: a non-Smoke FFE (C1); the RtPh-start Open Ground clause is A10.5's.
+ * - A non-Smoke FFE resolved in the hex, or attacking a unit entering it (C1.51), with FP that could inflict a NMC: the
+ *   OBA module sets the DM (`asl/obaFfe.ts`).
+ * Not here: the RtPh-start Open Ground clause is A10.5's.
  */
 export const aslDesperationMoraleModule: RuleModule = {
   id: 'asl.dm',

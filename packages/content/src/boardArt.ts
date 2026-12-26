@@ -29,6 +29,10 @@ function redrawnTo(sc: ArtScenario, terrain: string): string | undefined {
  * map shows the terrain the game plays:
  * - PTO Terrain (SK4 8.2) draws the board's PTO art: woods as jungle, brush as bamboo, orchards as palm trees, grain as
  *   kunai, no roads. Where roads exist by SSR ("Roads exist normally") the ETO art is kept, as the PTO art has none.
+ *   Where any jungle is Light the ETO art is kept too, unless the board entry names its own art: the PTO art fills
+ *   every jungle hex, as Dense jungle (Inherent Terrain) is, but Light jungle "is treated as woods" (SK4 8.2.1), so
+ *   only its printed woods outline blocks LOS, and a LOS through a gap in that outline must be seen to be clear. A
+ *   scenario overlay laid on the PTO art draws its Light jungle by that outline.
  * - Snow on the ground (the scenario's starting weather) draws the winter art: grain gone, orchards bare.
  * - Otherwise grain out of season (SK1: Open Ground outside June–September, or by SSR), or grain an SSR makes open
  *   ground, is covered by the grain overlay; orchards out of season (April–October, or by SSR) by the orchard overlay.
@@ -42,7 +46,10 @@ export function boardArtLayers(sc: ArtScenario, entry: Pick<BoardEntry, 'board' 
   const have = new Set(BOARD_ART_LAYERS[entry.board] ?? []);
   const at = (layer: string) => base.replace(/\.webp$/, `/${layer}.webp`);
   const pto = sc.ssr.find((s) => s.module === PTO_TERRAIN_MODULE);
-  const ruled = pto && !(pto.params as { roads?: boolean } | undefined)?.roads ? 'pto' : !pto && sc.weather?.ground === 'snow' ? 'winter' : undefined;
+  const ptoParams = pto?.params as { roads?: boolean; light?: boolean; interiorDense?: boolean } | undefined;
+  // `interiorDense`: "Interior jungle hexes are Dense jungle; all other jungle hexes are Light jungle".
+  const ptoArt = !!pto && !ptoParams?.roads && !ptoParams?.light && !ptoParams?.interiorDense;
+  const ruled = ptoArt ? 'pto' : !pto && sc.weather?.ground === 'snow' ? 'winter' : undefined;
   const variant = [entry.art?.base, ruled].find((v) => v && have.has(v));
   const out = [variant ? at(variant) : base];
   if (!variant && !pto) {

@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, GameState } from '@asl/engine';
-import { ASL_TESTBED_BOARD3_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, fixtureActions, newGame } from '@asl/content';
+import { ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_SHELLHOLES_SCENARIO, fixtureActions, newGame, ASL_TESTBED_BOARD3_SCENARIO } from '@asl/content';
 import { aslCoreModules, sk2CoreModules, sk3CoreModules, moveState } from '@asl/rules';
 import { act, makeEngine, RU_VS_GE } from '../../../packages/rules/test/fixtures';
 import { describeEvents } from '../src/game/describe';
-import { previewMovingSelection, climbEntry, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveGoesOn, moveIntoEntry, ovrStep, tpbfPanel, dashBypassLine } from '../src/game/movementEntries';
+import { previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveGoesOn, moveIntoEntry, ovrStep, shellholeOgEntry, tpbfPanel, climbEntry } from '../src/game/movementEntries';
 import { EXIT_ENTRY, EXIT_HINT } from '../src/game/movementEntries';
 
 /*
  * The full ASL movement options as the app offers them (ASLRB A4.134, A4.5, A4.63, A4.15, A4.151, A8.312), on the
  * movement test bed fixtures: the labels, the costs and the reasons a greyed entry shows.
  */
-function load(id: string, seed = 'movement-entries') {
-  const g = newGame(ASL_TESTBED_MOVEMENT_SCENARIO, seed);
+function load(id: string, seed = 'movement-entries', scenario = ASL_TESTBED_MOVEMENT_SCENARIO) {
+  const g = newGame(scenario, seed);
   let state = g.state;
   for (const a of fixtureActions(g.engine, state, id)) state = g.engine.submit(state, a).state;
   const submit = (s: GameState, a: Record<string, unknown>) => {
@@ -338,5 +338,19 @@ describe('the Climb entry of a moving stack (ASLRB B11.4)', () => {
     expect(climbEntry(g.engine.env(top))).toMatchObject({ label: 'Climb…', disabled: null });
     const moved = submit(top, { type: 'move.step', to: '3E3' });
     expect(climbEntry(g.engine.env(moved))).toBeNull();
+  });
+});
+
+describe('the shellhole hex\'s Open Ground entry on the wheel (ASLRB B2.4, B1.13)', () => {
+  it('beside the two-MF step into Q4: "Move into Q4 (as Open Ground) · 1 MF"; none for the open hex R3', () => {
+    const { g, state, check } = load('shellhole-entry', 'movement-entries', ASL_TESTBED_SHELLHOLES_SCENARIO);
+    const env = g.engine.env(state);
+    const ms = moveState(env)!;
+    const legal = g.engine.legalActions(state, 'ge');
+    expect(moveIntoEntry(env, ms, 'uQ4', true, legal, check(state))).toMatchObject({ label: 'Move into Q4 · 2 MF', disabled: null });
+    expect(shellholeOgEntry(env, ms, 'uQ4', true, legal, check(state))).toMatchObject({ label: 'Move into Q4 (as Open Ground) · 1 MF', disabled: null });
+    expect(shellholeOgEntry(env, ms, 'uQ4', true, legal, check(state))!.hint).toMatch(/FFMO/);
+    expect(shellholeOgEntry(env, ms, 'uR3', true, legal, check(state))).toBeNull();
+    expect(shellholeOgEntry(env, ms, 'uR4', true, legal, check(state))).toBeNull();
   });
 });

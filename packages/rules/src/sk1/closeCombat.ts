@@ -88,6 +88,8 @@ export interface CcAttack {
    * "A heroic leader may not combine his heroic DRM with his leadership DRM"); never set in the Starter Kit.
    */
   heroic?: PieceId[];
+  /** Full ASL: the attackers of a CC attack on a vehicle making an ATMM Check before it (ASLRB C13.7); never set in the Starter Kit. */
+  atmm?: PieceId[];
 }
 
 export const CCP = {
@@ -894,7 +896,10 @@ export function resolveAttackBatch(ctx: Ctx, items: { side: SideId; at: CcAttack
   const hex = ccState(ctx)!.hex!;
   const rolled: CcAttackRoll[] = items.map((it) => ({ ...it, roll: ctx.roll(`CC ${it.side} in ${hex}`) }));
   for (const r of rolled) ccFieldPromotion(ctx, r, rolled);
-  return rolled.map((r) => ({ dice: r.roll.dice, kill: applyAttack(ctx, r) }));
+  // Each kill number is read off its chart before any result is applied, as the attacks are simultaneous: one that
+  // eliminates the enemy does not change the chart the enemy's own attack uses (SK4 8.1.8.4 Hand-to-Hand).
+  const kills = rolled.map((r) => killFor(ctx, hex, r.side, r.plan));
+  return rolled.map((r, i) => ({ dice: r.roll.dice, kill: applyAttack(ctx, r, kills[i]) }));
 }
 
 /**
@@ -933,15 +938,18 @@ export function applyCcAttack(ctx: Ctx, r: { side: SideId; plan: CcAttackPlan; r
   return applyAttack(ctx, r);
 }
 
-function applyAttack(ctx: Ctx, { side, plan, roll }: { side: SideId; plan: CcAttackPlan; roll: { total: number } }): number | undefined {
+/** One attack's kill number, and the chart it comes from where not the Close Combat Chart ("Hand-to-Hand", SK4 8.1.8.4), for the log. */
+function killFor(env: QueryEnv, hex: HexId, side: SideId, { attackers, targets, odds }: CcAttackPlan): { kill: number; killLabels: string[] } {
+  const res = env.explain('cc.kill', { hex, side, attackers, targets, odds }, statics(env).tables.ccKill(odds));
+  return { kill: res.value, killLabels: drmNotes(res).flatMap((n) => (n.label ? [n.label] : [])) };
+}
+
+function applyAttack(ctx: Ctx, { side, plan, roll }: { side: SideId; plan: CcAttackPlan; roll: { total: number } }, given?: { kill: number; killLabels: string[] }): number | undefined {
   const hex = ccState(ctx)!.hex!;
   const { attackers, odds, drm } = plan;
   const targets = plan.targets.filter((t) => ctx.state.pieces[t]?.loc.kind === 'hex');
   if (targets.length === 0) return undefined;
-  // The chart the kill number comes from, where not the Close Combat Chart ("Hand-to-Hand", SK4 8.1.8.4), for the log.
-  const killRes = ctx.explain('cc.kill', { hex, side, attackers, targets, odds }, statics(ctx).tables.ccKill(odds));
-  const kill = killRes.value;
-  const killLabels = drmNotes(killRes).flatMap((n) => (n.label ? [n.label] : []));
+  const { kill, killLabels } = given ?? killFor(ctx, hex, side, { ...plan, targets });
   const extra = { ...(plan.fp ? { fp: plan.fp } : {}), ...(plan.drmLabels ? { drmLabels: plan.drmLabels } : {}), ...(killLabels.length ? { killLabels } : {}) };
   const final = roll.total + drm;
   if (plan.targetDrm) {

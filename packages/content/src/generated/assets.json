@@ -869,6 +869,14 @@
       "front": "counters/gePF.webp",
       "back": "counters/gePFb.webp"
     },
+    "ge.PFk": {
+      "front": "counters/gePFk.webp",
+      "back": "counters/gePFKb.webp"
+    },
+    "ru.MOLP": {
+      "front": "counters/ruMOL.webp",
+      "back": "counters/ruMOLb.webp"
+    },
     "ge.PSK": {
       "front": "counters/gePSK.webp",
       "back": "counters/gePSKb.webp"
@@ -1469,6 +1477,126 @@
     "ge.468.s": {
       "front": "counters/ge468Ss.webp",
       "back": "counters/ges9b.webp"
+    },
+    "ge.Radio": {
+      "front": "counters/geradio.webp",
+      "back": "counters/geradiob.webp"
+    },
+    "ge.Phone": {
+      "front": "counters/gephone.webp",
+      "back": "counters/gephoneb.webp"
+    },
+    "ru.Radio": {
+      "front": "counters/ruradio.webp",
+      "back": "counters/ruradiob.webp"
+    },
+    "ru.Phone": {
+      "front": "counters/ruphone.webp",
+      "back": "counters/ruphoneb.webp"
+    },
+    "am.Radio": {
+      "front": "counters/amradio.webp",
+      "back": "counters/amradiob.webp"
+    },
+    "am.Phone": {
+      "front": "counters/amphone.webp",
+      "back": "counters/amphoneb.webp"
+    },
+    "br.Radio": {
+      "front": "counters/brradio.webp",
+      "back": "counters/brradiob.webp"
+    },
+    "br.Phone": {
+      "front": "counters/brphone.webp",
+      "back": "counters/brphoneb.webp"
+    },
+    "it.Radio": {
+      "front": "counters/itradio.webp",
+      "back": "counters/itradiob.webp"
+    },
+    "it.Phone": {
+      "front": "counters/itphone.webp",
+      "back": "counters/itphoneb.webp"
+    },
+    "fr.Radio": {
+      "front": "counters/frradio.webp",
+      "back": "counters/frradiob.webp"
+    },
+    "fr.Phone": {
+      "front": "counters/frphone.webp",
+      "back": "counters/frphoneb.webp"
+    },
+    "fi.Radio": {
+      "front": "counters/firadio.webp",
+      "back": "counters/firadiob.webp"
+    },
+    "fi.Phone": {
+      "front": "counters/fiphone.webp",
+      "back": "counters/fiphoneb.webp"
+    },
+    "ax.Radio": {
+      "front": "counters/axradio.webp",
+      "back": "counters/axradiob.webp"
+    },
+    "ax.Phone": {
+      "front": "counters/axphone.webp",
+      "back": "counters/axphoneb.webp"
+    },
+    "al.Radio": {
+      "front": "counters/alradio.webp",
+      "back": "counters/alradiob.webp"
+    },
+    "al.Phone": {
+      "front": "counters/alphone.webp",
+      "back": "counters/alphoneb.webp"
+    },
+    "ja.Radio": {
+      "front": "counters/jaradio.webp",
+      "back": "counters/jaradiob.webp"
+    },
+    "ja.Phone": {
+      "front": "counters/japhone.webp",
+      "back": "counters/japhoneb.webp"
+    },
+    "ge.RCL75s": {
+      "front": "counters/geRCL75s.webp",
+      "back": "counters/geRCL75sb.webp"
+    },
+    "ge.RCL105": {
+      "front": "counters/geRCL105.webp",
+      "back": "counters/geRCL105b.webp"
+    },
+    "am.RCL57": {
+      "front": "counters/amRCLa.webp",
+      "back": "counters/amRCLab.webp"
+    },
+    "am.RCL75": {
+      "front": "counters/amRCL.webp",
+      "back": "counters/amRCLb.webp"
+    },
+    "ge.opel": {
+      "front": "counters/opel.webp",
+      "back": "counters/opelb.webp"
+    },
+    "ge.sdkfz7": {
+      "front": "counters/sdkfz7.webp",
+      "back": "counters/sdkfz7b.webp"
+    },
+    "ge.sdkfz11": {
+      "front": "counters/sdkfz11.webp",
+      "back": "counters/sdkfz11b.webp"
+    },
+    "ru.ZIS5": {
+      "front": "counters/ZIS5.webp",
+      "back": "counters/ZIS5b.webp"
+    },
+    "am.ton212": {
+      "front": "counters/ton212.webp",
+      "back": "counters/ton212b.webp"
+    },
+    "br.cwt15": {
+      "front": "counters/cwt15.webp",
+      "back": "counters/cwt15b.webp"
     }
   },
   "markers": {
@@ -1641,7 +1769,74 @@
     "Hexgrain": "markers/Hexgrain.webp",
     "Lax": "markers/Lax.webp",
     "H2HCC": "markers/H2HCC.webp",
-    "H2H": "markers/H2H.webp"
+    "H2H": "markers/H2H.webp",
+    "ObaWar": "markers/ObaWar.webp",
+    "ObaWsr": "markers/ObaWsr.webp",
+    "ObaWffe1": "markers/ObaWffe1.webp",
+    "ObaWffe2": "markers/ObaWffe2.webp",
+    "ObaWffeC": "markers/ObaWffeC.webp",
+    "ObaTar": "markers/ObaTar.webp",
+    "ObaTsr": "markers/ObaTsr.webp",
+    "ObaTffe1": "markers/ObaTffe1.webp",
+    "ObaTffe2": "markers/ObaTffe2.webp",
+    "ObaTffeC": "markers/ObaTffeC.webp",
+    "OBAcon": "markers/OBAcon.webp",
+    "OBAconN": "markers/OBAconN.webp",
+    "OBAacc": "markers/OBAacc.webp",
+    "OBAaccN": "markers/OBAaccN.webp",
+    "ObsOff": "markers/ObsOff.webp",
+    "ObsOffTrain": "markers/ObsOffTrain.webp",
+    "ObsReg": "markers/ObsReg.webp",
+    "ObsBar": "markers/ObsBar.webp",
+    "ObsAir": "markers/ObsAir.webp",
+    "ObsNav": "markers/ObsNav.webp",
+    "ObsAim": "markers/ObsAim.webp",
+    "BarMrk": "markers/BarMrk.webp",
+    "BarMrkAlt": "markers/BarMrkAlt.webp",
+    "FFER": "markers/FFER.webp",
+    "FFEG": "markers/FFEG.webp",
+    "FFEB": "markers/FFEB.webp",
+    "FFERhar": "markers/FFERhar.webp",
+    "FFEGhar": "markers/FFEGhar.webp",
+    "FFEBhar": "markers/FFEBhar.webp",
+    "FFEmark1": "markers/FFEmark1.webp",
+    "FFEmark2": "markers/FFEmark2.webp",
+    "FFEmarkC": "markers/FFEmarkC.webp",
+    "FFEmark-": "markers/FFEmark-.webp",
+    "BarR1": "markers/BarR1.webp",
+    "BarR2": "markers/BarR2.webp",
+    "BarR2a": "markers/BarR2a.webp",
+    "BarR3": "markers/BarR3.webp",
+    "BarR4": "markers/BarR4.webp",
+    "BarR4a": "markers/BarR4a.webp",
+    "BarR5": "markers/BarR5.webp",
+    "BarR6": "markers/BarR6.webp",
+    "BarR6a": "markers/BarR6a.webp",
+    "PassTrail": "markers/PassTrail.webp",
+    "Portee": "markers/Portee.webp",
+    "Abandon": "markers/Abandon.webp",
+    "Shellhole": "markers/Shellhole.webp",
+    "IRred": "markers/IRred.webp",
+    "IRgrn": "markers/IRgrn.webp",
+    "IRblu": "markers/IRblu.webp",
+    "IRback": "markers/IRback.webp",
+    "Gunflash": "markers/Gunflash.webp",
+    "NVR": "markers/NVR.webp",
+    "NVRb": "markers/NVRb.webp",
+    "NVR0": "markers/NVR0.webp",
+    "NVR1": "markers/NVR1.webp",
+    "NVR2": "markers/NVR2.webp",
+    "NVR3": "markers/NVR3.webp",
+    "NVR4": "markers/NVR4.webp",
+    "NVR5": "markers/NVR5.webp",
+    "NVR6": "markers/NVR6.webp",
+    "NVR7": "markers/NVR7.webp",
+    "NVR8": "markers/NVR8.webp",
+    "NVR9": "markers/NVR9.webp",
+    "StarR": "markers/StarR.webp",
+    "StarG": "markers/StarG.webp",
+    "StarB": "markers/StarB.webp",
+    "StarBack": "markers/StarBack.webp"
   },
   "boards": {
     "3": {

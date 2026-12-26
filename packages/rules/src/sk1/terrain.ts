@@ -5,6 +5,8 @@ import { hexOfLoc, levelOfLoc, type LocId } from '../common/location';
 
 declare module '@asl/engine' {
   interface QueryCatalog {
+    /** Full ASL accounts for Infantry-only terrain separately for each target, including Passengers. */
+    'terrain.unitTem': { ctx: Record<string, never>; value: boolean };
     /** Effective terrain id of a hex (e.g. grain out of season becomes open ground). */
     /** The terrain of a hex; `loc` names a Location of it other than ground level (a cave, S70 SSR 2), when asked for one. */
     'hex.terrain': { ctx: { hex: HexId; loc?: LocId }; value: string };
@@ -15,7 +17,7 @@ declare module '@asl/engine' {
     /** Infantry MF to enter `to` from `from`. */
     /** `loc`: the Location entered in `to` when it is not the ground level (an upper floor, a cave). */
     /** `off`: the offboard hex a step onto the map comes from (`from` is null then), for terrain that extends offboard (a path). */
-    'move.cost': { ctx: { unit: PieceId; from: HexId | null; to: HexId; viaRoad: boolean; loc?: LocId; off?: HexId; /** Full ASL: the MF rate declared for a push into the hex (a shellhole hex at one MF, ASLRB B2.4). */ declared?: number; /** Full ASL: decline a Trail Break's reduced cost (ASLRB B13.4212). */ noTb?: boolean; /** Full ASL: the cost without what SMOKE adds (ASLRB A4.72 "MF cost (excluding SMOKE)"). */ noSmoke?: boolean }; value: number };
+    'move.cost': { ctx: { unit: PieceId; from: HexId | null; to: HexId; viaRoad: boolean; loc?: LocId; off?: HexId; /** Full ASL: decline a Trail Break's reduced cost (ASLRB B13.4212). */ noTb?: boolean; /** Full ASL: the cost without what SMOKE adds (ASLRB A4.72 "MF cost (excluding SMOKE)"). */ noSmoke?: boolean; /** Full ASL: a shellhole hex entered at the Open Ground rate (ASLRB B2.4). */ openGround?: boolean }; value: number };
     /**
      * Whether roads give their road movement rate (the Infantry road bonus, a vehicle's road MP): true unless a rule
      * treats them as Open Ground (LMA5 SSR 3: snow-covered roads).
@@ -30,9 +32,10 @@ declare module '@asl/engine' {
      * `fromAt`/`toAt` (full ASL only): a corner or hexside point of that end's hex instead of its centre dot (Bypass,
      * ASLRB A4.34; the A4.132 road point). The Starter Kit never sets them. `noBlind` (full ASL, a Snap Shot): Blind Hex
      * rules off (ASLRB A8.15). `noTargetSmoke` (full ASL, a Snap Shot): Smoke in the target hex does not count, only Smoke
-     * the LOF crosses on its way (A8.15).
+     * the LOF crosses on its way (A8.15). `ignoreNvr` (full ASL, at night): an Observer's LOS to a SR/FFE Blast Height, seen
+     * regardless of NVR (ASLRB E1.87).
      */
-    'los.trace': { ctx: { from: LocId; to: LocId; noSmoke?: boolean; fromAt?: LosPoint; toAt?: LosPoint; noBlind?: boolean; noTargetSmoke?: boolean }; value: LosTrace };
+    'los.trace': { ctx: { from: LocId; to: LocId; noSmoke?: boolean; fromAt?: LosPoint; toAt?: LosPoint; noBlind?: boolean; noTargetSmoke?: boolean; ignoreNvr?: boolean }; value: LosTrace };
     /**
      * The SMOKE counters' Hindrance in `hex` on a LOS between `from` and `to`, where a rule gives SMOKE heights (full ASL,
      * ASLRB A24.4: each counter two levels above its Location, WP four): null when none of them is on the LOS there. The

@@ -3,19 +3,27 @@
     "grain-oos",
     "orchard-oos",
     "pto",
+    "s68",
+    "s69",
+    "s70",
     "winter"
   ],
   "n": [
     "grain-oos",
     "orchard-oos",
     "pto",
+    "pto-s66",
     "river",
+    "s70",
     "winter"
   ],
   "o": [
     "grain-oos",
     "orchard-oos",
     "pto",
+    "s65",
+    "s67",
+    "s68",
     "winter"
   ],
   "t": [
@@ -27,12 +35,14 @@
   "u": [
     "orchard-oos",
     "pto",
+    "s20",
     "winter"
   ],
   "v": [
     "grain-oos",
     "orchard-oos",
     "pto",
+    "s20",
     "winter"
   ],
   "w": [
@@ -57,7 +67,7 @@
   "z": [
     "orchard-oos",
     "pto",
-    "rubble",
+    "s18",
     "winter"
   ]
 }

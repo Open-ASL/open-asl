@@ -1,17 +1,17 @@
 import { hexOfLoc } from '../common/location';
 import { isFireTargetFor } from '../sk1/known';
-import type { Action, Ctx, HexId, Piece, PieceId, QueryEnv, RuleModule } from '@asl/engine';
+import type { Action, Ctx, DiceRoll, HexId, Piece, PieceId, QueryEnv, RuleModule } from '@asl/engine';
 import { defOf, hexOf, statics, swHeldBy } from '../common/pieces';
 import { PHASE_DECISION } from '../common/turn';
-import { FP, firedAt, isRofShot, type FireAttackCtx, type FireDeclaration, type FireMode, type FirePart, type ResolveFireFn } from '../sk1/fire';
+import { FP, firedAt, isRofShot, type FireAttackCtx, type FireDeclaration, type FireMode, type FireOutcome, type FirePart, type ResolveFireFn } from '../sk1/fire';
 import { moveState, movingInfo, moveInternals } from '../sk1/movement';
 import { T, fireMarker, inMelee, pieceOf, setTags, sw, vehicleIfe } from '../sk1/status';
 import { isWoodsRoad, terrainOf } from '../sk1/terrain';
 import { SPINES, caChangeDrm, inCoveredArc, nearestSpine, spineChange } from '../sk2/arc';
-import { OP, woodsBuildingOrRubble, type OrdnanceFireFn, type ShotCtx } from '../sk2/ordnance';
+import { OP, woodsBuildingOrRubble, type OrdnanceFireFn, type OrdnancePauseFn, type OrdnanceResumeFn, type ShotCtx } from '../sk2/ordnance';
 import { ACQ_CLEAR, acqClearOf, T2, caTurnedIllegal, coveredArc, ordnanceOf } from '../sk2/status';
 import type { VehicleDef } from '../common/statics';
-import { BOW_TURN, FIRED_PHASE, T3, crewCanAct, firePhaseKeyOf, firedThisPhase, inMotion, isCe, isWreck, stunWord, tcaOf, vcaOf, vehicle, vehicleMgs, type VehicleMgKind } from './status';
+import { BOW_TURN, FIRED_PHASE, T3, abandonedReason, crewCanAct, firePhaseKeyOf, firedThisPhase, inMotion, isCe, isAbandoned, isWreck, stunWord, tcaOf, vcaOf, vehicle, vehicleMgs, type VehicleMgKind } from './status';
 import { recallPrepRefusal } from './recall';
 import { hullTurnRefusal, movingVehicle, turnRiskingBog, closeTerrain } from './vehicleMove';
 import { firerNonStoppedVehicle, maRmgRefusal } from './vehicleFire';
@@ -248,7 +248,7 @@ export function vehicleMgUnavailable(env: QueryEnv, id: PieceId): string | null 
  */
 export function vehicleCrewFireRefusal(v: Piece): string | null {
   if (crewCanAct(v)) return null;
-  return v.tags[T3.shock] ? 'A Shocked crew cannot fire' : `A ${stunWord(v, 'Stunned')} crew cannot fire this Player Turn`;
+  return isAbandoned(v) ? abandonedReason('fire') : v.tags[T3.shock] ? 'A Shocked crew cannot fire' : `A ${stunWord(v, 'Stunned')} crew cannot fire this Player Turn`;
 }
 
 /** Why a vehicle's MGs (and its MA's IFE with them) may not fire this declaration, or null. */
@@ -378,6 +378,18 @@ export function vehicleMayInterdict(env: QueryEnv, id: PieceId, hex: HexId): boo
     if (kind === 'aamg' || bears(kind === 'bmg' ? vcaOf(v) : kind === 'rmg' ? rmgSpine(d, tca) : tca)) return true;
   }
   return !!d.ma && isCe(v) && !v.tags[T.malf] && !v.tags[T3.maDisabled] && dist < 17 && bears(tca);
+}
+
+/** The moving vehicle's Bounding First Fire with its MGs (3.3.2.2), `roll` its Original DR when made beforehand. */
+export function fireBffMg(ctx: Ctx, decl: FireDeclaration, opts: { roll?: DiceRoll } = {}): FireOutcome {
+  const out = ctx.proc<ResolveFireFn>(FP.resolve)(ctx, decl, 'bounding', opts);
+  const m = movingVehicle(ctx);
+  // Firing anything but the MA in the MPh forfeits the AFPh (3.3.2.2): the BFF tag without ROF kept records it.
+  if (m) {
+    ctx.emit('sk1.move.state', { state: { ...m.ms, vehicle: { ...m.ms.vehicle, bffFrom: m.ms.vehicle.bffFrom ?? m.ms.hex ?? undefined } } });
+    ctx.emit('piece.tagged', { id: m.p.id, tags: { [T3.bff]: true, [T3.bffRof]: null } });
+  }
+  return out;
 }
 
 export const vehicleMgModule: RuleModule = {
@@ -674,17 +686,17 @@ export const vehicleMgModule: RuleModule = {
         if (!a.decl.sw.every((id) => vehicleMgOf(env, id)?.vehicle === m.p.id)) return 'Only the moving vehicle fires Bounding First Fire';
         return env.query('fire.illegal', { decl: a.decl, mode: 'bounding', side: m.p.side }, null);
       },
-      resolve(ctx, a) {
-        ctx.proc<ResolveFireFn>(FP.resolve)(ctx, a.decl, 'bounding');
-        const m = movingVehicle(ctx);
-        // Firing anything but the MA in the MPh forfeits the AFPh (3.3.2.2): the BFF tag without ROF kept records it.
-        if (m) {
-          ctx.emit('sk1.move.state', { state: { ...m.ms, vehicle: { ...m.ms.vehicle, bffFrom: m.ms.vehicle.bffFrom ?? m.ms.hex ?? undefined } } });
-          ctx.emit('piece.tagged', { id: m.p.id, tags: { [T3.bff]: true, [T3.bffRof]: null } });
-        }
-        if (!ctx.state.result) moveInternals.reAskMover(ctx);
+      resolve(ctx, a, d) {
+        // A module may hold the attack for a decision of its own (full ASL: the DEFENDER's Gun Duel, ASLRB C5.33).
+        if (ctx.proc<OrdnancePauseFn>(OP.pause)(ctx, a, d)) return;
+        resolveBffMg(ctx, a);
       },
     });
+    const resolveBffMg = (ctx: Ctx, a: { decl: FireDeclaration }) => {
+      fireBffMg(ctx, a.decl);
+      if (!ctx.state.result) moveInternals.reAskMover(ctx);
+    };
+    r.procedure<OrdnanceResumeFn>(OP.resume, (next) => (ctx, a, d) => (a.type === 'vmove.bffMg' ? resolveBffMg(ctx, a as Action & { decl: FireDeclaration }) : next?.(ctx, a, d)));
     void moveState;
     void movingInfo;
   },

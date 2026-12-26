@@ -1134,7 +1134,8 @@ p.cc-hint { margin: 0; text-transform: none; letter-spacing: 0.02em; font-size: 
 .aw-chits { display: inline-flex; gap: 2px; }
 .aw-chit { width: 26px; height: 26px; border-radius: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
 .aw-more { color: var(--brass); font-size: 10px; }
-.aw-label { max-width: 76px; }
+/* A word longer than the tile (a hex list, a counter name) breaks rather than running out of its tile, unmeasured. */
+.aw-label { max-width: 76px; overflow-wrap: anywhere; }
 /* Pushed in from an edge: a line back to what was right-clicked. */
 .aw-tether { position: absolute; height: 2px; margin-top: -1px; transform-origin: 0 50%; background: var(--brass); opacity: 0.55; pointer-events: none; }
 .aw-anchor {

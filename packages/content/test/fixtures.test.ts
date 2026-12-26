@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ASL_TESTBED_SCENARIO, BPV, COUNTERS, DEV_FIXTURES, SK1_COUNTER_IDS, SK2_COUNTER_IDS, SK3_COUNTER_IDS, TESTBED_FORTIFIED, TESTBED_HILL_HEXES, TESTBED_VC_BUILDINGS, buildingAt, fixtureActions, fixturesFor, newGame, scenarioById, staticsFor } from '../src';
 import type { Action } from '@asl/engine';
-import { hasWa, hullDownToFirer, breachIllegal, ccHexes, controlState, fortificationView, mineTbThrough, redactState, routRequirement, shotContext, trailBreaksAt, fortifiableBuildings, fortifiableLocations, fortifiedKnownTo, fortifiedState, fortifyIllegal, moveState, ordnanceWeaponIllegal, taskDrm } from '@asl/rules';
+import { hasWa, hullDownToFirer, breachIllegal, ccHexes, controlState, fortificationView, mineTbThrough, redactState, routRequirement, shotContext, trailBreaksAt, fortifiableBuildings, fortifiableLocations, fortifiedKnownTo, fortifiedState, fortifyIllegal, moveState, ordnanceWeaponIllegal, taskDrm, ordnanceLos } from '@asl/rules';
 import { slow } from '../../../testing/slow';
 import { withoutSnipers } from './snipers';
 
@@ -178,6 +178,18 @@ describe('Dev fixtures', () => {
     expect(hexOf(state, l.id)).toBe('uQ4');
     const s = engine.submit(state, { side: 'ge', decisionId: engine.currentDecision(state)!.id, type: 'move.start', units: [l.id] } as Action).state;
     expect(engine.legalActions(s, 'ge').some((a) => a.type === 'move.step' && a['to'] === 'uP3')).toBe(true);
+  });
+
+  it('fortified-hidden: Detection turns the stack back from P3, and the attempt reveals the Fortified Location (A12.15, B23.911)', () => {
+    const { engine, state } = load('fortified-hidden');
+    const l = Object.values(state.pieces).find((p) => p.defId === 'ge.L80')!;
+    const movers = Object.values(state.pieces).filter((p) => p.side === 'ge' && p.loc.kind === 'hex' && p.loc.hex === 'uQ4').map((p) => p.id);
+    let s = engine.submit(state, { side: 'ge', decisionId: engine.currentDecision(state)!.id, type: 'move.start', units: movers } as Action).state;
+    const t = engine.submit(s, { side: 'ge', decisionId: engine.currentDecision(s)!.id, type: 'move.step', to: 'uP3' } as Action);
+    s = t.state;
+    expect(hexOf(s, l.id)).toBe('uQ4');
+    expect(t.events.map((e) => e.type)).toEqual(expect.arrayContaining(['sk4.concealment.bounce', 'sk1.fortified.revealed']));
+    expect((s.ext['sk1.fortified'] as { revealedLocs: string[] }).revealedLocs).toContain('uP3');
   });
 
   it('two-story-house: Russians on both levels of P3, the Germans beside it in Q3, German Turn 2 PFPh', () => {
@@ -584,7 +596,28 @@ describe('vehicle and fortification fixtures (ASLRB B27.43, B27.52, B9.36, C10.3
   const legalOf = (engine: ReturnType<typeof loadOn>['engine'], s: ReturnType<typeof loadOn>['state'], type: string) => engine.legalActions(s, engine.currentDecision(s)!.owner).filter((a) => a.type === type);
 
   it('lists the T5 fixtures', () => {
-    expect(fixturesFor('asl-testbed-vehicles').map((f) => f.id)).toEqual(['trench-tank', 'trench-tank-woods', 'trench-tank-hidden', 'foxhole-car', 'roadblock-armor', 'roadblock-ce', 'gun-push', 'wire-armor', 'mortar-armor', 'overstack-vehicles', 'opp-fire-gun', 'spray-ife', 'mg-to-kill', 'dm-mortar', 'street-fight', 'street-reaction', 'reaction-pair']);
+    expect(fixturesFor('asl-testbed-vehicles').map((f) => f.id)).toEqual(['trench-tank', 'trench-tank-woods', 'trench-tank-hidden', 'foxhole-car', 'roadblock-armor', 'roadblock-ce', 'gun-push', 'wire-armor', 'mortar-armor', 'overstack-vehicles', 'opp-fire-gun', 'gun-duel', 'gun-duel-squad', 'spray-ife', 'mg-to-kill', 'dm-mortar', 'street-fight', 'street-reaction', 'reaction-pair', 'ord-vertex']);
+  });
+
+  it('ord-vertex: the stack goes round R3; the Russian Gun in P5 fires at R3 traced to a corner it bypassed (C.5, A4.34)', () => {
+    const { engine, state } = loadOn('ord-vertex', false);
+    expect([state.phase, state.turn, state.attacker]).toEqual(['MPh', 2, 'ge']);
+    const stack = Object.values(state.pieces).filter((p) => p.side === 'ge' && p.loc.kind === 'hex' && p.loc.hex === 'uQ4');
+    const sub = (s: typeof state, a: Record<string, unknown>) => engine.submit(s, { side: engine.currentDecision(s)!.owner, decisionId: engine.currentDecision(s)!.id, ...a } as never).state;
+    let s = sub(state, { type: 'move.start', units: stack.map((p) => p.id) });
+    s = sub(s, { type: 'move.step', to: 'uR3', bypass: ['uR4', 'uS4'] });
+    expect(engine.currentDecision(s)).toMatchObject({ kind: 'firstFire', owner: 'ru' });
+    const env = engine.env(s);
+    const gun = unitAt(s, 'ru.AT45L');
+    expect(env.query('fire.targetPoints', { target: 'uR3' }, [])).toEqual(expect.arrayContaining([['uR4', 'uS4'], ['uQ4', 'uR4']]));
+    const shot = (at?: [string, string]) => ({ weapon: gun, target: 'uR3', targetType: 'ITT', ...(at ? { at } : {}) });
+    const refused = (at?: [string, string]) => engine.validate(s, { side: 'ru', decisionId: engine.currentDecision(s)!.id, type: 'defFire.ordnance', shot: shot(at) } as never);
+    // The centre of R3 is blocked by its own building; the corner R4-S4 is clear (A4.34).
+    expect(ordnanceLos(env, 'uP5', shot() as never).clear).toBe(false);
+    expect(ordnanceLos(env, 'uP5', shot(['uR4', 'uS4']) as never).clear).toBe(true);
+    expect(refused(['uR4', 'uS4'])).toBeNull();
+    // A corner of a hexside the stack did not bypass is refused with the reason.
+    expect(refused(['uR2', 'uS2'])).toMatch(/A4.34/);
   });
 
   it('trench-tank: the T-34 and a 4-5-8 beneath the P6 trench, HD to the PzKpfw IVF2 in T6; it may not start, turn or fire its BMG at it', () => {

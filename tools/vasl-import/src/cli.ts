@@ -45,12 +45,18 @@ const keepGun = (def: import('@asl/rules').GunDef) => {
 /** Light Mortar SW (SK4 4.5) with a row on the ASLSK To Hit Chart: German and Russian 50*, American 60*, British 51, Italian 45*, Allied Minor 46*. */
 const MORTARS = ['geMTR', 'ruMTR', 'amMTR', 'brMTR', 'itMTR', 'alMTR46', 'jaMTR'];
 /** Light Anti-Tank Weapons (SK4 4.4) with their own To Hit Table on the counter back: the American Bazookas and the German Panzerschreck. */
-const LATW = ['amBAZ43', 'amBAZ44', 'amBAZ45', 'gePSK', 'brPIAT', 'gePF'];
+const LATW = ['amBAZ43', 'amBAZ44', 'amBAZ45', 'gePSK', 'brPIAT', 'gePF', 'gePFk', 'ruMOL'];
+/** Full ASL's U.S. recoilless rifle SW (ASLRB C12.1), VASL image → def id: the M18 57mm and the M20 75mm. */
+const RCL = { amRCLa: 'am.RCL57', amRCL: 'am.RCL75' };
+/** Radios and Field Phones (ASLRB C1.2, C1.23) of the ETO armies: German, Russian, American, British, Italian, French, Finnish, Axis and Allied Minor, Japanese. */
+const RADIOS = ['ge', 'ru', 'am', 'br', 'it', 'fr', 'fi', 'ax', 'al', 'ja'].flatMap((n) => [`${n}radio`, `${n}phone`]);
 /** Vehicles to import (SK3), by VASL piece name; add a card's vehicles here as scenarios are encoded. */
 /** Boards whose committed art is the asl-players.net high-resolution redraw, not VASL's: the import leaves it alone. */
 const REDRAWN_BOARDS = new Set(['3', 'm', 'n', 'o', 't', 'u', 'v', 'w', 'x', 'y', 'z']);
 
-const VEHICLES = ['T-34 M43', 'T-34 M41', 'PzKw VIE', 'PzKw IVF2', 'PzKw IVH', 'PSW 234/1', 'StuH 42', 'StuG IIIG (L)', 'PzKw IIIN', 'Sherman III(a)@ru', 'PzKw VIE (L)', 'PzKw IVD', 'PzKw 35t', 'PzKw IIF', 'KV-2', 'BT-7 M37', 'IS-2', 'T-34/85', 'PzKw VG', 'PzKw VIB', 'PzKw IVJ', 'Mark VIB', 'JgdPz 38(t)', 'M4A2(L)@am', 'M4A3@am', 'M4A3E2@am', 'PzKw IIA', 'M5A1@am', 'PzKw IIIG', 'KV-1 M41', 'StuG IIIG', 'PSW 234/2', 'Cromwell IV', 'Sherman IIA(a)@br', 'Daimler AC', 'Type 97B CHI-HA', 'Type 89B CHI-RO', 'Type 95 HA-GO', 'M8 AC@am'];
+const VEHICLES = ['T-34 M43', 'T-34 M41', 'PzKw VIE', 'PzKw IVF2', 'PzKw IVH', 'PSW 234/1', 'StuH 42', 'StuG IIIG (L)', 'PzKw IIIN', 'Sherman III(a)@ru', 'PzKw VIE (L)', 'PzKw IVD', 'PzKw 35t', 'PzKw IIF', 'KV-2', 'BT-7 M37', 'IS-2', 'T-34/85', 'PzKw VG', 'PzKw VIB', 'PzKw IVJ', 'Mark VIB', 'JgdPz 38(t)', 'M4A2(L)@am', 'M4A3@am', 'M4A3E2@am', 'PzKw IIA', 'M5A1@am', 'PzKw IIIG', 'KV-1 M41', 'StuG IIIG', 'PSW 234/2', 'Cromwell IV', 'Sherman IIA(a)@br', 'Daimler AC', 'Type 97B CHI-HA', 'Type 89B CHI-RO', 'Type 95 HA-GO', 'M8 AC@am',
+  // Full ASL towing and transport vehicles (ASLRB D1.5, D6.7, C10.1): trucks and unarmored halftrack tractors.
+  'Opel 6700@ge', 'SdKfz 7@ge', 'SdKfz 11@ge', 'ZIS-5@ru', '2-1/2 ton truck@am', '15-cwt Truck@br'];
 const MARKERS = [
   'MS/pin', 'MS/dm', 'MS/cx', 'MS/FirePrep', 'MS/FireAdv', 'MS/First', 'MS/Final', 'MS/Melee', 'MS/CC', 'MS/Wound',
   'MS/RFP01', 'MS/RFP02', 'MS/RFP04', 'MS/RFP06', 'MS/RFP08', 'MS/RFP12', 'ML/Smk2', 'ML/Smk3', 'ML/WP1', 'ML/WP2',
@@ -74,6 +80,8 @@ const MARKERS = [
   // its force faces, the Gust/Change face, TI and Labor (B24.7, B24.8), grey drifting Smoke.
   'MS/Flame', 'MS/Blaze', 'ML/Rubble', 'ML/Wind1', 'ML/Wind2', 'ML/Wind3', 'ML/Wind4', 'ML/Wind5', 'ML/Wind6', 'ML/WindNo', 'ML/WindMB', 'ML/WindHW', 'ML/WindB',
   'MS/ti=TI', 'MS/Labor1', 'MS/Labor2', 'ML/Smk2gr',
+  // Full ASL shellholes (ASLRB B2.1, C1.823): left by a 150+mm HE FFE's Original KIA or a Bombardment's Original 12.
+  'DO/Shellhole',
   // The ½" Smoke grenade counter (SK4 3.3.1; ASLRB A24.1): +2, gone at the end of the Player Turn.
   'MS/Smk12',
   // Full ASL WP: the ½" WP grenade counter (+1, ASLRB A24.3) and the gray drifting WP counter (+1, A24.61).
@@ -91,10 +99,30 @@ const MARKERS = [
   'MS/Motion', 'MS/Bog', 'MS/Mired', 'MS/Immob', 'MS/Shock', 'MS/UK', 'MS/stun=Stun', 'MS/StunB=StunPlus1', 'MS/STUNR', 'MS/STUNRB=Recall',
   'MS/LowAmmo', 'MS/acq1tr', 'MS/acq2tr', 'MS/FireBnd', 'MS/MalfMA', 'MS/DisMA', 'MS/MalfBMG', 'MS/MalfCMG', 'MS/MalfAAMG', 'MS/MalfRMG',
   'MS/DisBMG', 'MS/DisCMG', 'MS/DisAAMG', 'MS/DisRMG',
+  // Full ASL: an Abandoned vehicle (ASLRB D5.41, D5.5), its crew bailed out.
+  'MS/Abandon',
   // Full ASL Snipers (ASLRB A14.2, A14.31): each army's Sniper counter (numbered 1-6 around its hexsides, its own Directional
   // Aid), the pinned red-on-white face, and the SAN counters (VASL has no SAN 1: a SAN below 2 removes the Sniper, A14.1).
   'ge/geSniper=sniper-ge', 'ru/ruSniper=sniper-ru', 'am/amSniper=sniper-am', 'br/brSniper=sniper-br', 'it/itSniper=sniper-it', 'al/alSniper=sniper-al', 'ja/jaSniper=sniper-ja', 'MS/SniperBS',
   'ML/SAN0', 'ML/SAN2', 'ML/SAN3', 'ML/SAN4', 'ML/SAN5', 'ML/SAN6', 'ML/SAN7',
+  // Full ASL Offboard Artillery (ASLRB C1): the AR, SR and FFE:1/FFE:2/FFE:C counters (VASL's "OBA" piece in white, `ObaW*`,
+  // and its nationality-coloured transparent face, `ObaT*`), the Radio Contact and Battery Access counters (C1.2, C1.21), the
+  // Observer cards (Offboard, Pre-Registered, Barrage Aim Point, Aerial, Ship, Barrage Pre-Reg; C1.63, C1.73, E7.6, E12,
+  // G14.6) and the Barrage counters (E12).
+  'ML/ObaWar', 'ML/ObaWsr', 'ML/ObaWffe1', 'ML/ObaWffe2', 'ML/ObaWffeC', 'ML/ObaTar', 'ML/ObaTsr', 'ML/ObaTffe1', 'ML/ObaTffe2', 'ML/ObaTffeC',
+  'MS/OBAcon', 'MS/OBAconN', 'MS/OBAacc', 'MS/OBAaccN', 'MS/ObsOff', 'MS/ObsOffTrain', 'MS/ObsReg', 'MS/ObsBar', 'MS/ObsAir', 'MS/ObsNav', 'MS/ObsAim',
+  'MS/BarMrk', 'MS/BarMrkAlt',
+  // VASL's draggable OBA overlays: the FFE Blast Area in red, green and blue (C1.31), the Harassing Fire Blast Area (C1.73), the
+  // "+ FFE" labels and the red Barrage line segments (E12).
+  'DO/FFER', 'DO/FFEG', 'DO/FFEB', 'DO/FFERhar', 'DO/FFEGhar', 'DO/FFEBhar', 'DO/FFEmark1', 'DO/FFEmark2', 'DO/FFEmarkC', 'DO/FFEmark-',
+  'DO/BarR1', 'DO/BarR2', 'DO/BarR2a', 'DO/BarR3', 'DO/BarR4', 'DO/BarR4a', 'DO/BarR5', 'DO/BarR6', 'DO/BarR6a',
+  // Towing and portage (ASLRB C10, D6.6): the Trailer Passenger counter and the En Portée counter (the Limbered counter is above).
+  'MS/PassTrail', 'MS/Portee',
+  // Full ASL Night and Illuminating Rounds (ASLRB E1, C8.7): the IR counters in red, green and blue and their back, the
+  // Gunflash counter (E1.8), the NVR counter and its back with the NVR digits, and the Starshell counters and their back (E1.92).
+  'ML/IRred', 'ML/IRgrn', 'ML/IRblu', 'ML/IRback', 'MS/Gunflash', 'MS/NVR', 'MS/NVRb',
+  'MS/NVR0', 'MS/NVR1', 'MS/NVR2', 'MS/NVR3', 'MS/NVR4', 'MS/NVR5', 'MS/NVR6', 'MS/NVR7', 'MS/NVR8', 'MS/NVR9',
+  'MS/StarR', 'MS/StarG', 'MS/StarB', 'MS/StarBack',
   'ge/geCE3=turret-ce-ge', 'ge/geBU3=turret-bu-ge', 'ru/ruCE3=turret-ce-ru', 'ru/ruBU3=turret-bu-ru', 'ge/geCEnt=ce-ge', 'ge/geBUnt=bu-ge', 'ru/ruCEnt=ce-ru', 'ru/ruBUnt=bu-ru',
 ];
 
@@ -274,7 +302,7 @@ async function main() {
   // ------------------------------------------------------------ counters
   const svgOf = (img: string) => text(`images/${img.slice(0, 2)}/${img}.svg`);
   const gunSvgOf = (img: string) => text(`images/${img.slice(0, 2)}/gun/${img}.svg`);
-  const result = buildCounters({ nationalities: NATIONALITIES, slots: pieceSlots(buildFile), readSvg: svgOf, guns: gunSlots(buildFile), readGunSvg: gunSvgOf, keepGun, mortars: MORTARS, latw: LATW, infos: pieceInfos(buildFile) });
+  const result = buildCounters({ nationalities: NATIONALITIES, slots: pieceSlots(buildFile), readSvg: svgOf, guns: gunSlots(buildFile), readGunSvg: gunSvgOf, keepGun, mortars: MORTARS, latw: LATW, rcl: RCL, radios: RADIOS, infos: pieceInfos(buildFile) });
   // Vehicles (SK3): front art is an SVG under images/<nat>/veh/, the wreck side the wreck piece's GIF.
   for (const v of vehicleSlots(buildFile, VEHICLES)) {
     const nat = v.nat;
@@ -306,9 +334,11 @@ async function main() {
   // Markers only: those the committed manifest already has keep their art (the counter-art polish included).
   const prevMarkers: Record<string, string> = opts.onlyMarkers ? (JSON.parse(readFileSync(join(genDir, 'assets.json'), 'utf8')) as { markers: Record<string, string> }).markers : {};
   const rendered = new Set<string>();
-  const render = async (img: string, dir: string) => {
+  // Markers only: counters new to the committed manifest are added with their art; the others keep theirs.
+  const prevCounters: Record<string, unknown> = opts.onlyMarkers ? (JSON.parse(readFileSync(join(genDir, 'assets.json'), 'utf8')) as { counters: Record<string, unknown> }).counters : {};
+  const render = async (img: string, dir: string, isNew = false) => {
     const out = `counters/${img}.webp`;
-    if (rendered.has(out) || opts.skipArt || opts.onlyMarkers) return out;
+    if (rendered.has(out) || opts.skipArt || (opts.onlyMarkers && !isNew)) return out;
     const svg = text(`images/${dir}/${img}.svg`);
     if (svg) write(join(artDir, out), await rasterizeCounter(svg, dir, src));
     else {
@@ -321,10 +351,11 @@ async function main() {
   };
   for (const [id, imgs] of Object.entries(result.images).sort()) {
     const dir = imgs.dir ?? imgs.front.slice(0, 2);
+    const isNew = opts.onlyMarkers && !(id in prevCounters);
     manifest.counters[id] = {
-      front: await render(imgs.front, dir),
-      ...(imgs.back ? { back: await render(imgs.back, imgs.backDir ?? dir) } : {}),
-      ...(imgs.limbered ? { limbered: await render(imgs.limbered, dir) } : {}),
+      front: await render(imgs.front, dir, isNew),
+      ...(imgs.back ? { back: await render(imgs.back, imgs.backDir ?? dir, isNew) } : {}),
+      ...(imgs.limbered ? { limbered: await render(imgs.limbered, dir, isNew) } : {}),
     };
   }
   for (const [id, faces] of Object.entries(HERO_COUNTERS)) {
@@ -423,7 +454,28 @@ async function main() {
   const boardsOut: Record<string, unknown> = {};
   if (opts.onlyMarkers) {
     const prev = JSON.parse(readFileSync(join(genDir, 'assets.json'), 'utf8')) as typeof manifest;
-    manifest.counters = { ...prev.counters, ...Object.fromEntries([...Object.keys(PRISONER_COUNTERS), ...Object.keys(HERO_COUNTERS)].map((id) => [id, manifest.counters[id]!])) };
+    const added = Object.keys(result.counters).filter((id) => !(id in prev.counters));
+    manifest.counters = { ...prev.counters, ...Object.fromEntries([...Object.keys(PRISONER_COUNTERS), ...Object.keys(HERO_COUNTERS), ...added].map((id) => [id, manifest.counters[id]!])) };
+    // The new counters' definitions join the committed ones; of the committed definitions only the IR availability (ASLRB
+    // C8.7, E1.93) the counter back lists is refreshed, on a Gun or on a mortar SW's ordnance.
+    const defs = JSON.parse(readFileSync(join(genDir, 'counters.json'), 'utf8')) as Record<string, Record<string, unknown>>;
+    let irChanged = 0;
+    for (const [id, def] of Object.entries(defs)) {
+      const fresh = result.counters[id] as unknown as Record<string, unknown> | undefined;
+      if (!fresh) continue;
+      const target = def['ordnance'] && typeof def['ordnance'] === 'object' ? (def['ordnance'] as Record<string, unknown>) : def;
+      const src = (def['ordnance'] ? (fresh['ordnance'] as Record<string, unknown> | undefined) : fresh)?.['ir'];
+      if (JSON.stringify(target['ir']) === JSON.stringify(src)) continue;
+      if (src === undefined) delete target['ir'];
+      else target['ir'] = src;
+      irChanged++;
+    }
+    for (const id of added) defs[id] = result.counters[id] as unknown as Record<string, unknown>;
+    if (added.length || irChanged) {
+      write(join(genDir, 'counters.json'), JSON.stringify(defs, null, 1) + '\n');
+      if (added.length) console.log(`added counters: ${added.join(', ')}`);
+      if (irChanged) console.log(`IR availability changed on ${irChanged} counters`);
+    }
     manifest.boards = prev.boards;
     manifest.markers = { ...prev.markers, ...manifest.markers };
     // The committed manifest is two-space indented.

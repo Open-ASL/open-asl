@@ -206,7 +206,7 @@ export interface DcHandle {
 }
 
 /** Fan several handles of one hex across its lower half (as the MOL thrower's) so they do not cover each other. */
-function fan<T extends { hex: HexId }>(xs: T[]): number[] {
+export function fan<T extends { hex: HexId }>(xs: T[]): number[] {
   const perHex = new Map<HexId, number>();
   const counts = new Map<HexId, number>();
   for (const x of xs) counts.set(x.hex, (counts.get(x.hex) ?? 0) + 1);

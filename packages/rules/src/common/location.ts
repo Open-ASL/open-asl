@@ -85,7 +85,7 @@ export function locationAt(id: LocId): Location & { kind: 'hex' } {
 /** The Location a piece is in; like `hexOf`, a held SW is where its holder is. Null off the map. */
 export const locOf = (state: GameState, p: Piece): LocId | null => {
   if (p.loc.kind === 'hex') return locKey(p.loc);
-  if (p.loc.kind === 'held') {
+  if (p.loc.kind === 'held' || p.loc.kind === 'aboard') {
     const holder = state.pieces[p.loc.by];
     return holder ? locOf(state, holder) : null;
   }

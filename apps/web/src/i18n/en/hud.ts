@@ -148,7 +148,7 @@ export const hud = {
   'hud.hud.ammoShort': 'AMMO {short}',
   'hud.hud.short': 'SHORT',
   'hud.hud.pfTitle':
-    'Panzerfaust shots the {side} side has left: {left} of {cap} this scenario (SK4 4.4.2; a shot is used when a PF check finds one)',
+    'Panzerfaust shots the {side} side has left: {left} of {cap} this scenario ({rule}; a shot is used when a PF check finds one)',
   /** Panzerfaust. */
   'hud.hud.pf': 'PF',
   'hud.hud.setup': 'SETUP',

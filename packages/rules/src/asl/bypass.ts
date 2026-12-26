@@ -353,7 +353,7 @@ function bypassSteps(env: QueryEnv, ms: MoveState): { type: 'move.step'; to: Loc
 // ------------------------------------------------------------------------------------------------ fire
 
 /** The units of the moving stack in the target Location that are in Bypass there, with the hexsides each went along. */
-function bypassTargets(env: QueryEnv, target: LocId): Map<PieceId, number[]> {
+export function bypassTargets(env: QueryEnv, target: LocId): Map<PieceId, number[]> {
   const out = new Map<PieceId, number[]>();
   const ms = moveState(env);
   if (!ms || !isGroundLoc(target)) return out;

@@ -219,7 +219,13 @@ function playSnipers(id: string, seed: number, maxSteps: number, seen: Record<st
     if (rec?.awaiting) expect(top?.kind === 'asl.sniperReposition' || SNIPER_WINDOWS.has(windowOf(top) ?? ''), `${id} ${seed}: awaiting with ${top?.kind}`).toBe(true);
     else if (!rec?.current) expect(rec?.pending).toBeUndefined();
     else if (top?.kind === 'asl.cz.window') expect(state.decisions.some((x) => x.kind === 'asl.sniperChoice')).toBe(true);
-    else expect(top?.kind).toBe('asl.sniperChoice');
+    else {
+      // Or a decision the attack being made asks mid-resolution (its LLMC's Battle Hardening, A15.3, refusable): the
+      // Sniper's target choice is suspended beneath it, its attack still being resolved (A14.3, A10.2).
+      const choice = state.decisions.find((x) => x.kind === 'asl.sniperChoice');
+      const within = !!choice && (top?.data?.[SUSPENDED] as { action?: Action } | undefined)?.action?.decisionId === choice.id;
+      expect(top?.kind === 'asl.sniperChoice' || within, `${id} ${seed}: a Sniper attack current under ${top?.kind}`).toBe(true);
+    }
     // A Sniper counter is on a hex of the map, or removed (A14.1, A14.2).
     const map = statics(engine.env(state)).map;
     for (const [side, r] of Object.entries(rec?.sides ?? {})) if (r.hex !== null) expect(map.hex(r.hex), `${id} ${seed}: the ${side} Sniper counter off the map at ${r.hex}`).toBeTruthy();

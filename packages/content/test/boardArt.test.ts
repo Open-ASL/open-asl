@@ -38,8 +38,13 @@ describe('board art layers', () => {
     expect(layers(sc(1, [{ module: PTO_TERRAIN_MODULE, params: { light: true, roads: true } }]), 'o')).toEqual(['boards/o.webp']);
   });
 
+  it('Light jungle keeps the ETO board: the PTO art fills every jungle hex, but Light jungle blocks LOS only by its woods outline (SK4 8.2.1)', () => {
+    expect(layers(sc(9, [{ module: PTO_TERRAIN_MODULE, params: { light: true } }]), 'o')).toEqual(['boards/o.webp']);
+    expect(layers(sc(9, [{ module: PTO_TERRAIN_MODULE, params: { interiorDense: true } }]), 'o')).toEqual(['boards/o.webp']);
+  });
+
   it("a board entry's art adds a scenario base and overlays; layers a board lacks are left out", () => {
-    expect(layers(sc(7), 'z', { overlays: ['rubble'] })).toEqual(['boards/z.webp', 'boards/z/rubble.webp']);
+    expect(layers(sc(7), 'z', { overlays: ['s18'] })).toEqual(['boards/z.webp', 'boards/z/s18.webp']);
     expect(layers(sc(7), 'z', { overlays: ['no-such-layer'] })).toEqual(['boards/z.webp']);
     // Board u has no grain, so no grain overlay.
     expect(layers(sc(5), 'u')).toEqual(['boards/u.webp']);
@@ -48,6 +53,16 @@ describe('board art layers', () => {
   it('LMA5 (snow on the ground) is drawn on the winter board', () => {
     const s = scenarioById('lma-5')!;
     expect(boardArtLayers(s, s.boards[0]!)).toEqual(['boards/y/winter.webp']);
+  });
+
+  it('Light jungle on the PTO art comes only with a scenario overlay that draws it (SK4 8.2.1)', () => {
+    const bare: string[] = [];
+    for (const s of ALL_SCENARIOS) {
+      const p = s.ssr.find((x) => x.module === PTO_TERRAIN_MODULE)?.params as { light?: boolean; interiorDense?: boolean } | undefined;
+      if (!p?.light && !p?.interiorDense) continue;
+      for (const b of s.boards) if (boardArtLayers(s, b)[0]?.endsWith('/pto.webp') && !b.art?.overlays?.length) bare.push(`${s.id} ${b.board}`);
+    }
+    expect(bare).toEqual([]);
   });
 
   it('every art layer a scenario names is one its board has', () => {

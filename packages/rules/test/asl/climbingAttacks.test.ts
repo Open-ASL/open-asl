@@ -67,12 +67,12 @@ describe('B11.42: ordnance at units on the cliff face', () => {
   });
 
   it('at the corner: no Woods TEM on the To Hit DR, the -2 of Hazardous Movement there and not again on the IFT DR, the unit on the face alone hit', () => {
-    // To Hit DR 6 and the IFT DR 6; the 75L's Infantry Target Type number at two hexes is 9.
+    // To Hit DR 6 and the IFT DR 6; at two hexes Case L adds −1 to the ITT roll (C6.3).
     const { engine, state } = game([...russians(), ...pak(out)]);
     const r = act(engine, state, { type: 'fire.ordnance', shot: { weapon: 'pak', target: 'yT5', targetType: 'ITT', face: corner } });
     const shot = ev(r, 'sk2.ordnance.shot')[0]!;
-    expect(shot).toMatchObject({ target: 'yT5', face: corner, drm: -2, targets: ['r'] });
-    expect(ids(shot)).toEqual(['asl.climb.th.hazardous']);
+    expect(shot).toMatchObject({ target: 'yT5', face: corner, drm: -3, targets: ['r'] });
+    expect(ids(shot).sort()).toEqual(['asl.climb.th.hazardous', 'asl.th.caseL.itt']);
     const results = ev(r, 'sk1.fire.result');
     expect(results.map((x) => x['unit'])).toEqual(['r']);
     expect(ids(results[0])).not.toContain('asl.climb.hazardous');
@@ -85,8 +85,8 @@ describe('B11.42: ordnance at units on the cliff face', () => {
     const { engine, state } = game([...russians(), ...pak(out)]);
     const r = act(engine, state, { type: 'fire.ordnance', shot: { weapon: 'pak', target: 'yT5', targetType: 'ITT' } });
     const shot = ev(r, 'sk2.ordnance.shot')[0]!;
-    expect(shot).toMatchObject({ drm: 1, targets: ['r2'] });
-    expect(ids(shot)).toEqual(['sk2.th.tem']);
+    expect(shot).toMatchObject({ drm: 0, targets: ['r2'] });
+    expect(ids(shot).sort()).toEqual(['asl.th.caseL.itt', 'sk2.th.tem']);
     expect(ev(r, 'sk1.fire.result').map((x) => x['unit'])).toEqual(['r2']);
     expect(r.state.pieces['r']!.tags).toEqual(state.pieces['r']!.tags);
     expect(playTo(engine, r.state, (x) => x.phase === 'MPh').phase).toBe('MPh');
@@ -129,8 +129,8 @@ describe('B11.42: ordnance at units on the cliff face', () => {
     for (const face of [undefined, corner]) {
       const r = act(engine, s, { type: 'defFire.ordnance', shot: { weapon: 'pak', target: 'yT5', targetType: 'ITT', ...(face !== undefined ? { face } : {}) } });
       const shot = ev(r, 'sk2.ordnance.shot')[0]!;
-      expect(shot).toMatchObject({ drm: -2, targets: ['r'] });
-      expect(ids(shot)).toEqual(['sk2.th.hazardous']);
+      expect(shot).toMatchObject({ drm: -3, targets: ['r'] });
+      expect(ids(shot).sort()).toEqual(['asl.th.caseL.itt', 'sk2.th.hazardous']);
       expect(ids(ev(r, 'sk1.fire.attack')[0])).not.toContain('sk2.drm.ch-reversed-tem');
       expect(ids(ev(r, 'sk1.fire.result')[0])).not.toContain('asl.climb.hazardous');
     }

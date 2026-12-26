@@ -68,14 +68,18 @@ export const game = {
   /** Wheel entry inside the turn group; `what` is the part turned ("Hull", "Turret"). */
   'game.vehicleEntries.endsItsFire': '{what} (ends its fire)…',
   /** `after` says what follows for the vehicle ("it fires no more this phase"). */
-  /** Why a smoke dispenser is not offered in a fire phase (a greyed entry's tooltip). */
+  /** Why a smoke dispenser is not offered in a fire phase (a greyed entry's tooltip). `rule`: `ruleCite('smokeUse')`. */
   'game.vehicleEntries.smokeDispenserMphOnly':
-    "Only in the Movement Phase (SK4 7.5): in your own as the AFV moves (1 MP), or in the enemy's after a move in its LOS, as Defensive First Fire; never once the AFV has fired that Player Turn",
+    "Only in the Movement Phase ({rule}): in your own as the AFV moves (1 MP), or in the enemy's after a move in its LOS, as Defensive First Fire; never once the AFV has fired that Player Turn",
+  /** `rule`: SK4 3.3.2 in a Starter Kit game, ASLRB C3.22 in full ASL. */
   'game.vehicleEntries.turnHint':
-    'Turn without MP at the end of the phase, instead of firing (SK4 3.3.2); {after}',
+    'Turn without MP at the end of the phase, instead of firing ({rule}); {after}',
   /** Appended to a turn entry's hint; `entry` is the label of the weapon's Fire entry. */
   'game.vehicleEntries.turnAndFire':
     'To turn and fire, choose "{entry}" and click the target outside the arc: the shot turns it first (+To Hit DRM for the change, SK4 3.2.4).',
+  /** As game.vehicleEntries.turnAndFire, in a full ASL game. */
+  'game.vehicleEntries.turnAndFireFull':
+    'To turn and fire, choose "{entry}" and click the target outside the arc: the shot turns it first (Case A To Hit DRM for the change, ASLRB C5.1).',
 
   /** Tag on a pillbox counter for a router: a ROUT END, with the MF of going in. */
   'game.pillboxRout.chipEnd': 'ROUT END +{mf} MF',
@@ -288,6 +292,8 @@ export const game = {
     'NTC: DR {drm} ≤ Morale {morale}. Pass or fail, the squad and the {leader} take no other action this RPh (ASLRB A1.31); it detonates a Set DC, and the new HS keeps that ability, the other none (Q&A to ASLRB A23.7)',
   /** Leaderless Deployment of an unarmed squad (ASLRB A1.31 EXC): a director text in place of a leader's. */
   'game.deployEntries.noLeader': 'No leader needed (unarmed): NTC ≤ {ntc}',
+  /** Full ASL: a Spotter squad's Deploy option where the new HS keeps the Spotter designation; `option` is the option's text. */
+  'game.deployEntries.spotterKeepSecond': '{option}, the new HS keeping the Spotter designation',
   'game.deployEntries.noLeaderKeepFirst': 'No leader needed (unarmed): NTC ≤ {ntc} · this counter keeps the Set DC detonation',
   'game.deployEntries.noLeaderKeepSecond': 'No leader needed (unarmed): NTC ≤ {ntc} · the new HS keeps the Set DC detonation',
   'game.deployEntries.noLeaderHint':
@@ -454,6 +460,9 @@ export const game = {
   'game.counterNotes.repairOne': 'repair on a dr of 1',
   'game.counterNotes.repair': 'repair on a dr of ≤ {repair}',
   'game.counterNotes.lightMortar': '{caliber}mm Light Mortar',
+  'game.counterNotes.rclSw': '{caliber}mm recoilless rifle: fires on the To Hit Table, Non-Qualified Use by a squad or half-squad, never by one SMC alone (ASLRB C12.1, C12.2)',
+  'game.counterNotes.rclBackblast':
+    'Backblast: never fires from a building, rubble, pillbox, cave or vehicle, nor (but the U.S. 57mm) an entrenchment; friendly units in its Location and the hex behind go TI (ASLRB C12.23, C12.3)',
   'game.counterNotes.lightMortarBarrel': '{caliber}mm ({barrel}) Light Mortar',
   'game.counterNotes.rangeSpan': 'range {min}–{max}',
   'game.counterNotes.range': 'range {range}',
@@ -1322,10 +1331,28 @@ export const game = {
   /** `hint` is the shot's own hint. */
   'game.ordnance.directedHint':
     "{hint}; the {leader}'s leadership DRM modifies the To Hit DR, and he directs no other fire this phase",
+  /** Full ASL mortar Spotters (ASLRB C9.3). `mortar` and `spotter` are counter names. */
+  'game.spotters.entry': 'Designate a Spotter for the {mortar}…',
+  'game.spotters.entryOne': 'Designate the {spotter} Spotter for the {mortar}',
+  'game.spotters.entrySpotted': 'Spotter for the {mortar}: {spotter}',
+  'game.spotters.hint':
+    "A Good Order unit in or beside the mortar's hex spots for it: the mortar may then fire at any target in the Spotter's LOS, at +2 To Hit and one less ROF, and spotting is the Spotter's use of a SW (ASLRB C9.3)",
+  'game.spotters.none': "No Good Order unit in or beside the mortar's hex may be its Spotter (ASLRB C9.3)",
+  /** Map handle on a candidate's counter; `unit` is its name. */
+  'game.spotters.tag': '{unit} spots',
+  'game.spotters.tagHint': 'Designate the {unit} as the Spotter of the {mortar} (ASLRB C9.3)',
+  /** Badge over the mortar's hex while the Spotter is picked. */
+  'game.spotters.pickWho': 'Who spots for the {mortar}?',
+  /** `shot` is a shot's label. */
+  'game.spotters.spottedBy': '{shot} · spotted by {spotter} (+2)',
+  /** `hint` is the shot's own hint. */
+  'game.spotters.spottedHint':
+    "{hint}; traced from the {spotter}'s LOS and its Hindrances, +2 To Hit and one less ROF, the {spotter} using a SW this phase (ASLRB C9.3, C9.31)",
   /** Target Types, as the shot labels name them. */
   'game.ordnance.infantry': 'Infantry',
   'game.ordnance.area': 'Area',
   'game.ordnance.ife': 'IFE',
+  'game.ordnance.canister': 'Canister',
   'game.ordnance.vehicle': 'Vehicle',
   /** A shot's label; `type` is a Target Type, `ammo` the ammunition, `depletion` its Depletion Number. */
   'game.ordnance.shotLabel': '{type} · {ammo}',
@@ -1366,8 +1393,24 @@ export const game = {
     "Aim at one enemy AFV on the All MG To Hit row, within the MG's normal range ({range} hexes) and without halved FP (SK4 4.1): a hit rolls To Kill (TK {tk1} at 1 hex, {tk6} at 6) less the Armor Factor struck; no Critical Hit",
   'game.ordnance.vehicleHint':
     'Aim at one enemy vehicle: a hit rolls To Kill ({ammo} TK {tk1} at 1 hex, {tk6} at 6, {tk12} at 12) less the Armor Factor struck; Critical Hit on an original 2',
+  /** `ammo` is the round fired (AP, HE ...). */
+  'game.ordnance.deliberateImmobilization': 'Vehicle · {ammo} · Deliberate Immobilization',
+  /** `tk` is the round's Basic To Kill number. */
+  'game.ordnance.deliberateImmobilizationHint':
+    'Case G +5 To Hit, at 6 hexes or less, only if the Basic TK# ({tk}) exceeds the target\'s lowest hull AF and it is neither Hull Down nor Immobilized: a hull hit Immobilizes it, a turret hit does nothing; no To Kill DR, no Acquisition DRM (ASLRB C5.7-C5.72)',
+  /** `shot` is the shot's own label ("Vehicle · AP"). */
+  'game.ordnance.mpSplit': '{shot} · one MP',
+  'game.ordnance.mpSplitHint':
+    'Uses one MP the vehicle spent here, whatever Case J that gives, keeping the rest for more shots (ASLRB C6.17: e.g. J2, J1, J1, J, J on five MP); the plain shot uses the fewest MP for the best Case J',
+  /** `toHit` the BAZ's To Hit numbers by range, `depletion` its WP Depletion Number. */
+  'game.ordnance.latwWpEffect': 'Area Target Type on its own To Hit Table ({toHit}); the target\'s TEM counts only in the WP NMC; WP depleted on an Original DR ≥ {depletion} (ASLRB C13.46, C8.9)',
+  'game.ordnance.wpNoBackblast': 'WP (depl. {depletion}) · +2 To Hit (no Backblast)',
+  'game.ordnance.wpBackblast': 'WP (depl. {depletion}) · take the Backblast',
   'game.ordnance.ifeLabel': 'IFE ({fp} FP)',
   'game.ordnance.ifeHint': 'On the IFT like a machine gun: no To Hit roll, ROF one lower',
+  /** Canister (ASLRB C8.4): `fp` its IFT FP, `depletion` its Depletion Number. */
+  'game.ordnance.canisterLabel': 'Canister (C{depletion}, {fp} FP)',
+  'game.ordnance.canisterHint': 'No To Hit roll: fired at a vertex two hexsides away, it attacks every Location there on the IFT; pick the vertex on the map',
 
   /** The HUD's SAN tooltip; `san`, `now` and `printed` are Sniper Activation Numbers (`printed` the card's). */
   'game.sniper.sanNone':
@@ -1417,6 +1460,7 @@ export const game = {
   'game.sniper.randomSelection': 'Random Selection',
   'game.sniper.concealedUnit': 'concealed unit {n}',
   'game.sniper.unseenUnit': 'unseen unit {n}',
+  'game.sniper.inherentCrew': 'the Inherent crew of {vehicle}',
   /** `side` is the side's name ("the German Sniper"). */
   'game.sniper.sideSniper': 'the {side} Sniper',
   'game.sniper.enemySniper': 'the enemy Sniper',
@@ -1712,7 +1756,18 @@ export const game = {
     one: 'Minimum Move into {hex} ({cost} MF): the {units} ends pinned and CX (A4.134)',
     other: 'Minimum Move into {hex} ({cost} MF): the {units} end pinned and CX (A4.134)',
   },
+  /** The step offered on the wheel of a hex the moving stack would step into (SK1 3.3); `hex` is the hex's name. */
+  'game.movementEntries.moveInto': 'Move into {hex}',
+  'game.movementEntries.moveIntoMf': 'Move into {hex} · {cost} MF',
+  'game.movementEntries.moveIntoMp': 'Move into {hex} · {cost} MP',
+  /** `movers` names the moving units, joined by ", ". */
+  'game.movementEntries.moveIntoHint': '{movers} step into {hex} (a click on the hex does the same)',
   'game.movementEntries.notEnoughMf': 'Not enough MF: double cost {cost} (A4.15)',
+  /** B2.4: the one-MF entry of a shellhole hex as Open Ground; `hex` is the hex's name. */
+  'game.movementEntries.shellholeOg': 'Move into {hex} (as Open Ground)',
+  'game.movementEntries.shellholeOgCost': 'Move into {hex} (as Open Ground) · {cost} MF',
+  'game.movementEntries.shellholeOgHint':
+    'Enter at the Open Ground cost instead of the shellhole cost: in the hex for the rest of this MPh no shellhole TEM, and FFMO until pinned (B2.4, B1.13)',
   /** The NTC of an overrun; `drm` is signed, `terms` its terms, joined by ", ". */
   'game.movementEntries.ntc': 'NTC',
   'game.movementEntries.ntcDrm': 'NTC {drm}',
@@ -1770,6 +1825,7 @@ export const game = {
   'game.describe.ammoApds': 'APDS',
   'game.describe.ammoSmoke': 'Smoke',
   'game.describe.ammoWp': 'WP',
+  'game.describe.ammoCanister': 'Canister',
   /** What a Clearance clears (B24.7). */
   'game.describe.clearWire': 'Wire',
   'game.describe.clearRubble': 'rubble',
@@ -1797,6 +1853,7 @@ export const game = {
   'game.describe.sniperAttackCause': 'Sniper attack, {rule}, A17.11',
   /** A roll's toast label; `cause` is the wound's cause. */
   'game.describe.woundSeverity': 'Wound severity ({cause})',
+  'game.describe.manhandleRoll': 'Manhandle {gun} into {hex}',
   /** A Sniper attack's roll, by its rule ("A14.3"). */
   'game.describe.sniperAttackRule': 'Sniper attack ({rule})',
   /** What the log calls each kind of fire attack. */
@@ -1929,6 +1986,9 @@ export const game = {
   'game.describe.sniperEffectPinned': 'pinned',
   'game.describe.sniperEffectStun': 'its CE crew Stunned (D5.34)',
   'game.describe.sniperEffectStunRecall': 'its CE crew STUNned and Recalled (D5.34)',
+  'game.describe.sniperEffectImmobilized': 'immobilized (A14.33)',
+  'game.describe.sniperEffectCrewBroken': 'its Inherent crew broken (A14.33)',
+  'game.describe.sniperEffectCrewPinned': 'its Inherent crew pinned (A14.33)',
   'game.describe.sniperEffectNone': 'no further effect',
   'game.describe.sniperEffectDummy': 'a Dummy stack, eliminated',
   'game.describe.sniperEffectDummies': 'Dummies, eliminated',
@@ -2057,11 +2117,6 @@ export const game = {
   /** Units leave the cliff face (ASLRB B11.432). */
   'game.describe.climbOverTop': '  {units} advances over the cliff top into {hex}: CX (ASLRB B11.432)',
   'game.describe.climbStepsOff': '  {units} steps off the cliff face: CX (ASLRB B11.432)',
-  /** A shellhole hex entered at the one-MF rate (ASLRB B2.4). */
-  'game.describe.shellholesOneMf': {
-    one: '  {units} enters the shellhole hex {hex} at the one-MF rate: not in the shellholes this MPh, no TEM and open to FFMO until pinned (ASLRB B2.4)',
-    other: '  {units} enter the shellhole hex {hex} at the one-MF rate: not in the shellholes this MPh, no TEM and open to FFMO until pinned (ASLRB B2.4)',
-  },
   /** A MOL thrown at an AFV alone in its Location (ASLRB A22.612). */
   'game.describe.molThrowsAt': '{unit} throws it at {target}',
   'game.describe.molRollToKill': 'DR {dr}: the MOL To Kill DR',
@@ -2220,8 +2275,73 @@ export const game = {
   'game.describe.swDestroyedMa': '{unit} destroys its Main Armament (A9.73)',
   'game.describe.dmDismantled': '{unit} dismantles the {sw} (A9.8)',
   'game.describe.dmReassembled': '{unit} reassembles the {sw} (A9.8)',
-  'game.describe.wreckBurning':
-    '{vehicle} burns: To Kill DR {dr} is at most half the Final Kill Number {finalTk} (A9.61)',
+  /** A burning wreck (ASLRB C7.6): `dr` the Final DR judged, `limit` what it had to reach. */
+  'game.describe.wreckBurning': '{vehicle} burns: Final To Kill DR {dr} is at most half the Final TK# {limit} (C7.6)',
+  'game.describe.wreckBurningFt': '{vehicle} burns: the FT kill DR {dr} is below the TK# {limit} (C7.6)',
+  'game.describe.wreckBurningFt2': '{vehicle} burns: an Original FT To Kill DR of 2 (C7.344)',
+  'game.describe.wreckBurningMol': '{vehicle} burns: the MOL kill DR {dr} is below the TK# {limit} (A22.612)',
+  'game.describe.wreckBurningArea': '{vehicle} burns: Final DR {dr} is at most half the K/# DR {limit} (C1.55)',
+  'game.describe.wreckBurningCc': '{vehicle} burns: CC DR {dr} is at most half the CCV {limit} (A11.5)',
+  'game.describe.wreckBurningCcUnlikely': '{vehicle} burns: a 1 on the die after an Original 2 (A11.501)',
+  'game.describe.wreckBurningMines': '{vehicle} burns: a 4KIA A-T mine attack (B28.52)',
+  'game.describe.wreckBurningVehicleLine': '{vehicle} burns: Final DR {dr} is at most half the Kill Number {limit} (A7.308)',
+  'game.describe.wreckBurningVehicleLineUnlikely': '{vehicle} burns: a 1 on the Unlikely Kill dr (A7.309)',
+  'game.describe.passengersBoarded': '{units} boarded {vehicle} (D6.4)',
+  'game.describe.gunLimbered': '{unit} limbers {gun}: neither fires again this Player Turn (C10.2)',
+  'game.describe.gunUnlimbered': '{unit} unlimbers {gun}: neither fires again this Player Turn (C10.2)',
+  'game.describe.gunLimberedMany': '{unit} limber {gun}: neither the Gun nor they fire again this Player Turn (C10.2, C10.111)',
+  'game.describe.gunUnlimberedMany': '{unit} unlimber {gun}: neither the Gun nor they fire again this Player Turn (C10.2, C10.111)',
+  'game.describe.towHooked': '{vehicle} hooks up {gun} ({crew}); all are TI (C10.11)',
+  'game.describe.towHookedLoad': '{vehicle} hooks up {gun} and loads {crew}; all are TI (C10.11)',
+  'game.describe.towHookFailed': '{vehicle} fails to hook up {gun}: {crew} is no longer unpinned and in Good Order beside it (D5.43)',
+  'game.describe.towHookFailedMany': '{vehicle} fails to hook up {gun}: {crew} are no longer all unpinned and in Good Order beside it (D5.43)',
+  'game.describe.towUnhooked': '{vehicle} unhooks {gun}; {crew} takes it (C10.12)',
+  'game.describe.towUnhookedMany': '{vehicle} unhooks {gun}; {crew} take it (C10.12, C10.111)',
+  'game.describe.towUnhookFailed': '{vehicle} fails to unhook {gun}: {crew} is no longer fit to take it (D5.43)',
+  'game.describe.towUnhookFailedMany': '{vehicle} fails to unhook {gun}: {crew} are no longer all fit to take it (D5.43)',
+  'game.describe.porteeLoaded': '{crew} loads {gun} en portee onto {vehicle} (C10.51)',
+  'game.describe.porteeUnloaded': '{crew} unloads {gun} from {vehicle} (C10.51)',
+  'game.describe.porteeFailed': '{crew} fails to (un)load {gun}: pinned or broken during its MPh (C10.51)',
+  'game.describe.vehicleAbandoned': 'The crew of {vehicle} abandons it: {crew} on foot (D5.41)',
+  'game.describe.vehicleAbandonedUnhook': 'The crew of {vehicle} abandons it, unhooking {gun}: {crew} on foot (D5.41)',
+  'game.describe.vehicleReentered': '{crew} enters {vehicle} as its crew (D5.42)',
+  'game.describe.vehicleReenteredHook': '{crew} enters {vehicle} as its crew and hooks up {gun} (D5.42, C10.11)',
+  'game.describe.vehicleReenterFailed': '{crew} fails to enter {vehicle}: pinned or broken during its MPh (D5.42)',
+  'game.describe.passengersUnloaded': '{units} unloaded beneath {vehicle} (D6.5)',
+  'game.describe.passengerForcedRout': '{unit}, broken aboard the Abandoned {vehicle}, routs beneath it under DM (D6.1)',
+  'game.describe.passengerSurvived': '{unit} Survival DR {dice} ≤ CS {cs}: out beneath the wreck of {vehicle} (D6.9)',
+  'game.describe.passengerLost': '{unit} Survival DR {dice} > CS {cs}: lost with {vehicle} (D6.9)',
+  'game.describe.passengerBurned': '{unit} is lost with the burning wreck of {vehicle} (A7.308)',
+  'game.describe.passengerCc': '{unit} is lost with {vehicle}, eliminated in Close Combat (A11.611)',
+  'game.describe.passengerNoSurvival': '{unit} is lost with {vehicle}: no Survival DR (D6.9)',
+  'game.describe.vehicleLineKill': '{vehicle} on the ★ Vehicle line, {column} FP: Final DR {dr} < Kill {kill}, eliminated (A7.308)',
+  'game.describe.vehicleLineBurning': '{vehicle} on the ★ Vehicle line, {column} FP: Final DR {dr} ≤ half of Kill {kill}, a burning wreck (A7.308)',
+  'game.describe.vehicleLineImmobilized': '{vehicle} on the ★ Vehicle line, {column} FP: Final DR {dr} = Kill {kill}, immobilized (A7.308)',
+  'game.describe.vehicleLineNone': '{vehicle} on the ★ Vehicle line, {column} FP: Final DR {dr} > Kill {kill}, no effect (A7.308)',
+  'game.describe.vehicleLineUnlikely': '(Unlikely Kill dr {dr}, A7.309)',
+  'game.describe.unarmoredTkKill': '{ammo} hit on unarmored {vehicle}: TK DR {dice} < {tk}, destroyed (D6.71)',
+  'game.describe.unarmoredTkImmobilized': '{ammo} hit on unarmored {vehicle}: TK DR {dice} = {tk}, immobilized (D6.71)',
+  'game.describe.unarmoredTkMiss': '{ammo} hit on unarmored {vehicle}: TK DR {dice} > {tk}, no effect (D6.71, C7.311)',
+  'game.describe.unarmoredTkDud': '{ammo} hit on unarmored {vehicle}: TK DR {dice}, a dud (C7.35)',
+  'game.describe.generalCollateral': 'General Collateral Attack on the crew and Passengers of {vehicle}: {column} FP, DR {dr}: {result} (D.8B)',
+  'game.describe.specificCollateral': 'Specific Collateral Attack on the crew and Passengers of {vehicle}: {column} FP, DR {dr}: {result} (D.8A)',
+  /** Appended to a burning wreck's line when the vehicle's red CS# took one off the DR (ASLRB D5.7). */
+  'game.describe.wreckBurningRedCs': '(red CS#: -1 to the DR)',
+  /** Crew Survival (ASLRB D5.6): `dice` the DR and any DRM. */
+  'game.describe.crewSurvivalYes': '{vehicle} Crew Survival DR {dice} ≤ CS {cs}: its crew survives, beneath the wreck in Hazardous Movement (D5.6)',
+  'game.describe.crewSurvivalNo': '{vehicle} Crew Survival DR {dice} > CS {cs}: its crew is lost (D5.6)',
+  'game.describe.crewSurvivalNone': '{vehicle}: a lower-case cs# gives its crew no Crew Survival DR (D5.6)',
+  /** The Immobilization TC (ASLRB D5.5). */
+  'game.describe.immobTcPassed': '{vehicle} Immobilization TC {dice} vs {morale}: the crew stays (D5.5)',
+  'game.describe.immobTcFailed': '{vehicle} Immobilization TC {dice} vs {morale}: the crew bails out beneath it; the vehicle is Abandoned (D5.5)',
+  /** Before the TC line when the vehicle was already Immobile (ASLRB D5.5's second clause). */
+  'game.describe.immobTcWouldHave': 'An Original DR of 5 would have destroyed or Shocked it:',
+  /** Spreading Fire from a burning wreck into its own Location (ASLRB B25.6, B25.63, B25.651). */
+  'game.describe.wreckSpreadFlame': 'The burning {vehicle} spreads Fire to {to}: DR {dice} ≥ {needed}, a Flame (B25.6)',
+  'game.describe.wreckSpreadNone': 'The burning {vehicle} does not spread Fire to {to}: DR {dice} < {needed} (B25.6)',
+  'game.describe.wreckSpreadHeavy': 'Heavy Winds: the burning {vehicle} spreads Fire to {to}, a Flame (B25.63)',
+  'game.describe.wreckSpreadGust': 'Gusts: the burning {vehicle} spreads Fire to {to}, a Flame (B25.651)',
+  'game.describe.wreckBlazeGone': '{loc} is a Blaze: the burning wreck of {vehicle} is removed (B25.14)',
   /** `rule` is the SSR that allows it. */
   'game.describe.swAssembled': '{rule}: {unit} assembles the {sw}',
   /** A card's once-per-game dr (S64 SSR 2, 3): what it does on a success. `turn` is the Game Turn. */
@@ -2370,9 +2490,60 @@ export const game = {
     'hull hit on {target}: no effect, it is Hull Down beneath the trench (ASLRB B27.52, D4.2)',
   'game.describe.hdHullHitRoadblock':
     'hull hit on {target}: no effect, it is Hull Down behind the roadblock (ASLRB B9.36, D4.2)',
+  'game.describe.caseGImmobilized': '{target}: hull hit, Immobilized by the Deliberate Immobilization attempt (ASLRB C5.72)',
+  'game.describe.caseGTurret': '{target}: turret hit, no effect on a Deliberate Immobilization attempt (ASLRB C5.72)',
+  /** `loc` names the Bore Sighted Location. */
+  'game.describe.boreSightSet': '{weapon} Bore Sights {loc} (ASLRB C6.42)',
+  'game.describe.boreSightCleared': '{weapon}: Bore Sighting cleared',
+  /** `side` names the Scenario Defender. */
+  /** Bombardment (ASLRB C1.81): `area` is an area name (screen.bombard.area*), `count` its hexes. */
+  'game.describe.bombardArea': 'Bombardment by the {side}: {area} designated, {count} hexes (C1.81)',
+  /** `dr` the six dr, `finals` with 6 added to the last three; `coords` the hex-row numbers spared. */
+  'game.describe.bombardSpared': 'Bombardment: the six dr are {dr} (Final {finals}); rows {coords} spared ({spared} hexes), {attacked} hexes bombarded (C1.81)',
+  /** One Bombardment check: `what` a unit or a terrain/fortification name below, `dr` the DR and any DRM. */
+  'game.describe.bombardCheck': 'Bombardment NMC: {what} in {hex}, DR {dr} vs {ml}: {outcome} (C1.82)',
+  'game.describe.bombardWhat.building': 'the building',
+  'game.describe.bombardWhat.pillbox': 'the pillbox',
+  'game.describe.bombardWhat.wire': 'the Wire',
+  'game.describe.bombardWhat.roadblock': 'the roadblock',
+  'game.describe.bombardWhat.mines': 'the minefield',
+  'game.describe.bombardWhat.vehicle': 'a vehicle',
+  'game.describe.bombardWhat.weapon': 'a weapon',
+  'game.describe.bombardWhat.dummy': 'a "?" stack',
+  'game.describe.bombardOutcome.passed': 'passed',
+  'game.describe.bombardOutcome.rubbled': 'rubbled',
+  'game.describe.bombardOutcome.rubbledFrom': 'rubbled from level {level} up',
+  'game.describe.bombardOutcome.destroyed': 'destroyed with its contents',
+  'game.describe.bombardOutcome.eliminated': 'eliminated',
+  'game.describe.bombardOutcome.immobilized': 'Immobilized',
+  'game.describe.bombardOutcome.malfunctioned': 'malfunctioned',
+  'game.describe.bombardDone': 'Bombardment over: play begins (C1.8)',
+  'game.describe.shellholeFfe': 'Shellholes in {hex}: an Original KIA of a 150+mm HE FFE (B2.1)',
+  'game.describe.shellholeBombard': 'Shellholes in {hex} from the Bombardment (C1.823)',
+  'game.describe.boreSightDone': 'Bore Sighting recorded ({side}, ASLRB C6.42)',
+  'game.describe.boreSightRevealed': '{weapon} had Bore Sighted {loc}: Case M -2 (ASLRB C6.4)',
+  /** `reason` is the rules' own wording: "the weapon left its setup Location" and the like. */
+  'game.describe.boreSightLost': '{weapon}: Bore Sighting lost, {reason} (ASLRB C6.43)',
   'game.describe.hdChosenTem':
     '{vehicle}: the in-hex TEM is taken instead of Hull Down for this shot (ASLRB B9.36, D4.2)',
+  /** Full ASL Gun Duels (ASLRB C2.2401): `vDrm`/`dDrm` the vehicle's and the DEFENDER's total Gun Duel DRM, `vFinal`/`dFinal` their Final To Hit DR in a roll-off. */
+  'game.describe.gunDuelVehicle': 'Gun Duel (C2.2401): {vehicle} answers {weapon}; Gun Duel DRM {vDrm} against {dDrm}: {vehicle} fires first',
+  'game.describe.gunDuelDefender': 'Gun Duel (C2.2401): {vehicle} answers {weapon}; Gun Duel DRM {vDrm} against {dDrm}: {weapon} fires first',
+  'game.describe.gunDuelDrOffVehicle': 'Gun Duel (C2.2401): {vehicle} answers {weapon}; equal Gun Duel DRM {vDrm}, Final To Hit DR {vFinal} against {dFinal}: {vehicle} fires first',
+  'game.describe.gunDuelDrOffDefender': 'Gun Duel (C2.2401): {vehicle} answers {weapon}; equal Gun Duel DRM {vDrm}, Final To Hit DR {vFinal} against {dFinal}: {weapon} fires first',
+  'game.describe.gunDuelSimultaneous': 'Gun Duel (C2.2401): {vehicle} answers {weapon}; equal Gun Duel DRM {vDrm} and equal Final To Hit DR {vFinal}: both shots are simultaneous',
+  'game.describe.gunDuelBffDefender': 'Gun Duel (C5.33): {weapon} answers the Bounding First Fire of {vehicle}; Gun Duel DRM {dDrm} against {vDrm}: {weapon} fires first',
+  'game.describe.gunDuelBffDrOffVehicle': 'Gun Duel (C5.33): {weapon} answers the Bounding First Fire of {vehicle}; equal Gun Duel DRM {vDrm}, Final DR {dFinal} against {vFinal}: {vehicle} fires first',
+  'game.describe.gunDuelBffDrOffDefender': 'Gun Duel (C5.33): {weapon} answers the Bounding First Fire of {vehicle}; equal Gun Duel DRM {vDrm}, Final DR {dFinal} against {vFinal}: {weapon} fires first',
+  'game.describe.gunDuelBffSimultaneous': 'Gun Duel (C5.33): {weapon} answers the Bounding First Fire of {vehicle}; equal Gun Duel DRM {vDrm} and equal Final DR {vFinal}: both shots are simultaneous',
+  'game.describe.gunDuelVoidVehicle': "{vehicle}'s Gun Duel shot is void: it can no longer fire (C2.2401)",
+  'game.describe.gunDuelVoidDefender': "{weapon}'s shot is void: it can no longer fire (C2.2401)",
   'game.describe.hdChosenHullDown': '{vehicle}: Hull Down for this shot (ASLRB B9.36, D4.2)',
+  /** A recoilless rifle's Backblast Zone (ASLRB C12.3): `zone` its hexes joined by ", "; `units` the units made TI. */
+  'game.describe.rclBackblast': '{weapon} Backblast in {zone}: nobody there is affected (ASLRB C12.3, C12.31)',
+  'game.describe.rclBackblastTi': '{weapon} Backblast in {zone}: {units} TI for the rest of the Player Turn (ASLRB C12.31)',
+  'game.describe.rclFlame': 'RCL Backblast in {hex}: Flame DR {dice} vs Kindle # {needed}: no fire (ASLRB C12.4)',
+  'game.describe.rclFlameFlame': 'RCL Backblast in {hex}: Flame DR {dice} vs Kindle # {needed}: a Flame (ASLRB C12.4)',
   /** `units` names the units, joined by ", ". */
   'game.describe.manhandleTi':
     '{units} TI for the rest of the Player Turn: the pushing has ended (ASLRB C10.3, A4.8)',
@@ -3040,6 +3211,10 @@ export const game = {
   'game.describe.pfCheckNone': '{unit} Panzerfaust check: dr {roll} (final 1-3 finds a PF) → no PF',
   'game.describe.pfCheckPinned':
     '{unit} Panzerfaust check: dr {roll} (final 1-3 finds a PF) → no PF, pinned (original 6)',
+  'game.describe.pfCheckReduced': '{unit} Panzerfaust check: dr {roll} → an Original 6 while pinned: Casualty Reduction (berserk or heroic, ASLRB C13.31)',
+  'game.describe.atmmPlaced': '{unit} ATMM Check vs {vehicle}: dr {roll} (final 1-3 places one) → -3 to the CC attack',
+  'game.describe.atmmNone': '{unit} ATMM Check vs {vehicle}: dr {roll} → no man in position; the CC attack goes on without it',
+  'game.describe.atmmPinned': '{unit} ATMM Check vs {vehicle}: dr {roll} → an Original 6: pinned (CCV -1), the attack goes on',
   'game.describe.pfCheckBroken':
     '{unit} Panzerfaust check: dr {roll} (final 1-3 finds a PF) → no PF, broken (original 6 while pinned)',
 
@@ -3064,6 +3239,23 @@ export const game = {
   /** The weapon of a shot, with who fired it where it is not its own crew; `firer` and `helper` are the units. */
   'game.describe.shotFiredByPair': '{weapon} (fired by {firer} and {helper} as a non-qualified MMC, A21.13)',
   'game.describe.shotFiredAsLightMortar': '{weapon} (fired by {firer} alone as a light mortar: no Multiple ROF, C9.2)',
+  /** Full ASL Spotted Fire; `weapon` is the shot's weapon text, `spotter` a unit. */
+  'game.describe.shotSpottedBy': '{weapon} (spotted by {spotter}, C9.3)',
+  'game.describe.spotterDesignated': '{spotter} is the Spotter of {mortar} (C9.3)',
+  'game.describe.spotterPassed': '{spotter} keeps the Spotter designation for {mortar} (A1.31, C9.3)',
+  /** `reason` is one of spotterLostEliminated/Broken/Captured. */
+  'game.describe.spotterLost': "{mortar} lost its Spotter {spotter} ({reason}): a new one from the start of its owner's next MPh (C9.3)",
+  'game.describe.spotterLostEliminated': 'eliminated',
+  'game.describe.spotterLostBroken': 'broken',
+  'game.describe.spotterLostCaptured': 'captured',
+  /** `mortars` is a list of weapons. */
+  'game.describe.spotterDue': 'A new Spotter may now be designated for {mortars} (C9.3)',
+  'game.describe.spotterAcqLost': '{mortar} loses the acquisition its Spotter gained (C9.31, C6.5)',
+  /** `result` is one of spotterBreakdownNone/Malf/Removed. */
+  'game.describe.spotterBreakdown': '{mortar}, designated for Opportunity Fire, had no Spotter able to spot and no target in its LOS: breakdown {dr} vs B{b}, {result} (C9.3)',
+  'game.describe.spotterBreakdownNone': 'no effect',
+  'game.describe.spotterBreakdownMalf': 'malfunctioned',
+  'game.describe.spotterBreakdownRemoved': 'removed',
   'game.describe.shotFiredByHero': '{weapon} (fired by {firer} as a hero, as if captured and fired by an enemy crew, A15.23)',
   'game.describe.shot':
     '{weapon} at {target} ({type}, range {range}): TH {th}, DR {dr} {drm} → {final}: {result}',
@@ -3082,6 +3274,21 @@ export const game = {
   'game.describe.shotRowTh': 'TH {th}',
   'game.describe.shotRowThRed': 'TH {th} (red)',
   'game.describe.shotRowResult': 'final DR {final} vs TH {th}',
+  /** Full ASL: the C3 Basic TH# a shot's Modified TH# starts from (ASLRB C3.3, C4.5); its C4 modifications are listed under it. */
+  'game.describe.rowBasicTh': 'Basic TH#',
+  'game.describe.shotRowBasicTh': 'Basic TH# {basic} (C3), Modified TH# {th} (C4)',
+  'game.describe.shotRowBasicThNone': 'no C4 modification',
+  /** Full ASL: the subsequent dr after an Original 2 (ASLRB C3.6, C3.7); `dr` is the dr. */
+  'game.describe.rowSubDr': 'Subsequent dr',
+  'game.describe.shotSubDrImprobable': 'dr {dr}: Improbable Hit (1 CH, 2 turret, 3 hull, 4-6 miss; C3.6)',
+  'game.describe.shotSubDr': 'dr {dr} after the Original 2 (C3.7)',
+  'game.describe.shotSubDrText': ' (subsequent dr {dr})',
+  /**
+   * Full ASL Multiple Hits (ASLRB C3.8): `weapon` fired, `first`/`second` are the two Effects DR ("3+3=6"), `n` the one used.
+   */
+  'game.describe.multipleHit': '{weapon}: Multiple Hits (C3.8): Effects DR {first} and {second}, the firer uses DR {n}',
+  'game.describe.multipleHitDeclined': '{weapon}: Multiple Hits (C3.8): Effects DR {first}; the firer does not roll the second',
+  'game.describe.multipleHitForfeited': '{weapon}: Multiple Hits (C3.8): the second hit, on the hull of a Hull Down target, has no effect',
   /** Ammunition depletion (SK4 6.2): `ammo` is the ammunition, `n` the Depletion Number, `dr` the original To Hit DR. */
   'game.describe.depletionKept':
     '{ammo} depletion {n}, original DR {dr}: the Gun has {ammo} and may try for it again',
@@ -3112,6 +3319,9 @@ export const game = {
   'game.describe.wpHitAirBurst': 'WP hit: {units} take a NMC ({mod}, Air Burst)',
   'game.describe.wpHitCh': 'WP hit: {units} take a NMC ({mod}, Critical Hit: TEM added)',
   'game.describe.wpHitTem': 'WP hit: {units} take a NMC ({mod}: TEM subtracted)',
+  /** A Canister shot (ASLRB C8.4): `at` its vertex ("N7-O7-O8") or building hex, `dr` its IFT DR. */
+  'game.describe.canister': '{weapon} fires Canister at {at}: IFT DR {dr}, also for Depletion, breakdown and ROF',
+  'game.describe.canisterNoAmmo': '{weapon} at {at}: IFT DR {dr} above the Canister Depletion Number — no Canister: it has not fired',
   /** A shot with no LOS: `target` is the hex (with the ammunition, in brackets, when one was chosen), `blockedBy` what blocks it. */
   'game.describe.noLosNoAmmo':
     '{weapon} at {target}: no LOS ({blockedBy}) — and no ammo: it has not fired',
@@ -3632,6 +3842,18 @@ export const game = {
     one: '{gun} turns {count} hexspine as it is pushed',
     other: '{gun} turns {count} hexspines as it is pushed',
   },
+  'game.describe.gunCaLimber': {
+    one: '{gun} turns {count} hexspine as it is (un)limbered',
+    other: '{gun} turns {count} hexspines as it is (un)limbered',
+  },
+  'game.describe.gunCaTow': {
+    one: '{gun} turns {count} hexspine as it is hooked up or unhooked',
+    other: '{gun} turns {count} hexspines as it is hooked up or unhooked',
+  },
+  'game.describe.gunCaVehicle': {
+    one: '{gun} turns {count} hexspine with its vehicle (en portee)',
+    other: '{gun} turns {count} hexspines with its vehicle (en portee)',
+  },
   'game.describe.gunCaEndOfPhase': {
     one: '{gun} turns {count} hexspine (end of the fire phase: it cannot move this Player Turn)',
     other: '{gun} turns {count} hexspines (end of the fire phase: it cannot move this Player Turn)',
@@ -3647,7 +3869,20 @@ export const game = {
   'game.describe.gunCaptured': '{gun} captured by {by}',
   /** `reason` is why, as the engine says it. */
   'game.describe.gunDestroyed': '{gun} destroyed ({reason})',
+  /** `result` is the IFT result (KIA or K) at the Direct Hit DR `dr`, before any gunshield (ASLRB C11.4). */
+  'game.describe.gunDirectHitElim': 'Direct Hit: {gun} takes the {result} at DR {dr}, eliminated with its manning Infantry (ASLRB C11.4, C11.6)',
+  'game.describe.gunDirectHitMalf': 'Direct Hit: {gun} takes the K at DR {dr}, malfunctioned and its manning Infantry Casualty Reduced (ASLRB C11.4, C11.6)',
+  'game.describe.gunDirectHitCh': 'Critical Hit: {gun} destroyed with its manning Infantry (ASLRB C3.7, C11.4)',
+  /** `missed` lists the targets the DR missed; `th` is the shot's Modified To Hit Number. */
+  'game.describe.gunThMissed': 'Missed by their own To Hit number ({th} for the shot): {missed} (ASLRB C11.2)',
+  'game.describe.gunThMissedUnit': '{unit} (+{extra})',
+  'game.describe.gunThMissedConcealed': 'the concealed units (+{extra} Target Size and Emplacement, ASLRB A12.2)',
+  'game.describe.gunRandomKia': '{gun}: Gun Destruction dr {dr}: KIA, eliminated (ASLRB A9.74, C11.6)',
+  'game.describe.gunRandomK': '{gun}: Gun Destruction dr {dr}: K, malfunctioned (eliminated if it already was) (ASLRB A9.74, C11.6)',
+  'game.describe.gunRandomNone': '{gun}: Gun Destruction dr {dr}: no effect (ASLRB A9.74, C11.6)',
+  'game.describe.gunEmplacementLost': '{gun} loses its Emplacement: {unit} gave up Wall Advantage (ASLRB C11.3, B9.322)',
   /** `dr` is the DR with its signed DRM, `m` the Manhandling Number. */
+  'game.describe.gunManhandleLowAmmo': '{gun}: a Low Ammo counter is placed on it before it is pushed (-2)',
   'game.describe.gunManhandleMoved': '{gun} manhandled toward {hex}: DR {dr} vs M{m} — moved on',
   'game.describe.gunManhandleStopped':
     '{gun} manhandled toward {hex}: DR {dr} vs M{m} — moved and stopped',
@@ -3827,6 +4062,7 @@ export const game = {
   'game.describe.concealLostWhySetupUnseen': 'set up out of sight',
   'game.describe.concealLostWhyEndOfTurn': 'out of sight at the end of its Player Turn',
   'game.describe.concealLostWhyFire': 'fired in the LOS of a Good Order enemy',
+  'game.describe.concealLostWhyRcl': 'fired a recoilless rifle in the LOS of a Good Order enemy, at any range (ASLRB C12.22)',
   'game.describe.concealLostWhyHit': 'an attack had a result on it',
   'game.describe.concealLostWhySmoke': 'attempted Smoke',
   'game.describe.concealLostWhyDc': 'attempted a DC placement',
@@ -4079,4 +4315,103 @@ export const game = {
     'Hidden {unit} in {hex} goes beneath a "?": out of Concealment Terrain, it is in a Good Order enemy ground unit\'s LOS (ASLRB A12.34)',
   /** `why` is one of the hipWhy texts, or the engine's reason. */
   'game.describe.hipRevealed': 'Hidden {unit} revealed in {hex}: {why}',
+  /** Offboard Artillery (ASLRB C1.2, C1.22, C1.63): `battery` names it ("German 105mm battery"), `by` its Observer. */
+  'game.describe.c1obaContact': '{battery}: {what} DR {dr}{drm}, need ≤ {need}: {result}',
+  'game.describe.c1obaContactBy': '{battery}: {by} makes a {what} DR {dr}{drm}, need ≤ {need}: {result}',
+  'game.describe.c1obaContactAuto': '{battery}: the Offboard Observer makes Contact (automatic, C1.63)',
+  'game.describe.c1obaWhatContact': 'Radio Contact',
+  'game.describe.c1obaWhatMaintenance': 'Maintenance',
+  'game.describe.c1obaWhatPhone': 'Field Phone Contact',
+  'game.describe.c1obaMade': 'Contact',
+  'game.describe.c1obaMaintained': 'Contact maintained',
+  'game.describe.c1obaFailed': 'no Contact',
+  'game.describe.c1obaBroke': 'Original 12: the radio breaks down (C1.22)',
+  'game.describe.c1obaPhoneBroke': 'Original 12: the Field Phone is eliminated (C1.23)',
+  /** C1.21: a Battery Access chit drawn and shown to both players. */
+  'game.describe.c1obaDrawBlack': '{battery}: Battery Access chit drawn: black, Access (C1.21)',
+  'game.describe.c1obaDrawRed': '{battery}: Battery Access chit drawn: red, no Access (C1.21)',
+  'game.describe.c1obaDrawLost': '{battery}: second red chit drawn: Battery Access lost for the scenario (C1.21)',
+  'game.describe.c1obaDrawExtra': '{battery}: extra chit drawn ({chit}) and mixed back into the pile (C1.21, C1.211)',
+  'game.describe.c1obaChitBlack': 'black',
+  'game.describe.c1obaChitRed': 'red',
+  'game.describe.c1obaLostVoluntary': '{battery}: Contact lost voluntarily ({why}): Battery Access lost (C1.22)',
+  'game.describe.c1obaLostInvoluntary': '{battery}: Contact lost ({why}); Battery Access kept (C1.22)',
+  'game.describe.c1obaWhyNoRoll': 'not rolled for at the start of the phase',
+  'game.describe.c1obaWhyRout': 'the Observer accompanied a rout, A10.711',
+  'game.describe.c1obaWhyGone': 'the Observer is gone',
+  'game.describe.c1obaWhyNotGoodOrder': 'the Observer is no longer in Good Order, C1.61',
+  'game.describe.c1obaWhyRadio': 'the Observer has no working radio',
+  'game.describe.c1obaLineCut': '{battery}: the Field Phone line is cut and the phone removed (C1.23)',
+  'game.describe.e12CreepBlack': '{battery}: the Creeping Barrage\'s Access draw is black: it begins with the first Game Turn (E12.72)',
+  'game.describe.e12CreepTiming': '{battery}: the Creeping Barrage\'s Access draw is red; Timing dr {dr}: {n} pre-Game Turn(s) (E12.72)',
+  'game.describe.e12CreepExchanged': '{battery}: its pre-Game Turns over, the red chit is exchanged for a black one (E12.72)',
+  'game.describe.e12CreepPreGame': '{battery}: pre-Game Turn {n}, {phase} (E12.72)',
+  'game.describe.e12CreepLiftTurns': '{battery}: the Creeping Barrage Lifts, its {n} Game Turns used (E12.76)',
+  'game.describe.e12CreepLiftNone': '{battery}: the Creeping Barrage Lifts: no hex closer to its Aiming Hex to Correct to (E12.76)',
+  'game.describe.e1IrUsageOk': '{weapon}: IR Usage dr {dr}: made (E1.931)',
+  'game.describe.e1IrUsageFail': '{weapon}: IR Usage dr {dr}: failed, no IR (E1.931)',
+  'game.describe.e1IrMalf': '{weapon}: IR To Hit DR {dr} ≥ B{b}: it malfunctions, no IR (E1.932)',
+  'game.describe.e1IrFired': {
+    one: '{weapon}: IR by method {method} at {from}; DR {white}+{coloured}: {count} hex to {hex} (E1.932)',
+    other: '{weapon}: IR by method {method} at {from}; DR {white}+{coloured}: {count} hexes to {hex} (E1.932)',
+  },
+  'game.describe.e1IrDone': '{battery}: IR Fire Mission completed; {n} black chit(s) back in the pile (E1.931)',
+  'game.describe.e1Gunflash': 'Gunflash in {hexes} (E1.8)',
+  'game.describe.e1ClearedFlash': 'End of the AFPh: the First and Final Fire Gunflashes come off (E1.8)',
+  'game.describe.e1ClearedTurn': 'A new Player Turn: the Gunflashes and IR come off (E1.8, E1.923)',
+  'game.describe.e7Sighted': '{battery}: Observation Plane over {edge}: Sighting TC DR {dr}{drm} = {final}: target sighted about {hex} (E7.61)',
+  'game.describe.e7NotSighted': '{battery}: Observation Plane over {edge}: Sighting TC DR {dr}{drm} = {final}: no target sighted about {hex} (E7.61)',
+  'game.describe.e7MistakeTail': '; a Mistaken Attack (E7.62)',
+  'game.describe.e7RecallTail': '; the plane is Recalled at the end of the phase (E7.31)',
+  'game.describe.e7EdgeOwn': '{battery}: the Observation Plane now observes from {hex} (E7.61)',
+  'game.describe.e7Edge': '{battery}: the {side} side moves the Observation Plane to {hex} for its Mistaken Attack (E7.62)',
+  'game.describe.e7Recall': '{battery}: the Observation Plane is Recalled (E7.31)',
+  'game.describe.e7Mistake': '{battery}: Mistaken Attack on {unit} in {hex} (E7.62)',
+  'game.describe.c1obaAr': '{battery}: AR placed in {hex} (C1.3)',
+  'game.describe.c1obaArCorrect': '{battery}: AR placed in {hex} to Correct (C1.4)',
+  /** E7.62: `side` is the side directing the Mistaken Attack's Fire Mission. */
+  'game.describe.c1obaArMistaken': '{battery}: the {side} AR in {hex} Corrects the Mistaken Attack FFE (E7.62)',
+  'game.describe.c1obaNoLos': '{battery}: no LOS to {hex}; the AR is removed and the Observer is done for the phase (C1.3)',
+  'game.describe.c1obaAccHit': '{battery}: Accuracy dr {dr}{drm}, need ≤ {need}: Accurate (C1.3)',
+  'game.describe.c1obaAccMiss': '{battery}: Accuracy dr {dr}{drm}, need ≤ {need}: not Accurate (C1.3)',
+  'game.describe.c1obaAccImpossible': '{battery}: drm{drm} against ≤ {need}; it cannot be Accurate, so no dr (C1.4)',
+  'game.describe.c1obaAccNever': '{battery}: Russian OBA is never Accurate (A25.212)',
+  'game.describe.c1obaAccRocket': '{battery}: Rocket OBA has no Accuracy dr; its Error is automatic (C1.9)',
+  'game.describe.c1obaAccMust': '{battery}: it had to be Corrected, so no Accuracy dr (C1.335)',
+  'game.describe.c1obaError': {
+    one: '{battery}: Error DR coloured {coloured}, white {white}: {count} hex toward hexside {coloured}, to {to} (C1.31)',
+    other: '{battery}: Error DR coloured {coloured}, white {white}: {count} hexes toward hexside {coloured}, to {to} (C1.31)',
+  },
+  'game.describe.c1obaErrorCreep': '{battery}: Error dr {dr}: one hex toward hexside {dr}, to {to} (E12.74)',
+  'game.describe.c1obaOffMap': 'a hex off the map',
+  'game.describe.c1obaSr': '{battery}: the SR lands in {hex}',
+  'game.describe.c1obaSrNoConvert': '{battery}: the SR lands in {hex}; it stays a SR, as the requirements to Convert it are not met there (C1.332, C1.333)',
+  'game.describe.c1obaSrFromFfeC': '{battery}: the FFE:C is replaced by a SR in {hex} (C1.341)',
+  'game.describe.c1obaFfeType': '{battery}: FFE:1 ({mission}) in {hex} (C1.333, C1.7)',
+  'game.describe.c1obaFfeDirect': '{battery}: FFE:1 ({mission}) in {hex}, with no SR: its AR was in a Pre-Registered hex (C1.731)',
+  'game.describe.c1obaFfeMistaken': '{battery}: FFE:1 ({mission}) in {hex}, a Mistaken Attack with no SR (E7.62)',
+  'game.describe.c1obaFfeRocket': '{battery}: FFE:1 ({mission}) in {hex} where its AR ended: Rocket OBA places no SR (C1.9)',
+  'game.describe.c1obaPreReg': '{battery}: the AR in {hex} is in a Pre-Registered hex (C1.73)',
+  'game.describe.c1obaPreRegDirect': '{battery}: the AR in {hex} is in a Pre-Registered hex; a {mission} FFE:1 goes straight onto it (C1.731)',
+  'game.describe.c1obaAccPreRegHit': '{battery}: Accuracy dr {dr}, need ≤ 4 in a Pre-Registered hex: Accurate (C1.732)',
+  'game.describe.c1obaAccPreRegMiss': '{battery}: Accuracy dr {dr}, need ≤ 4 in a Pre-Registered hex: not Accurate (C1.732)',
+  'game.describe.c1obaErrorHalved': {
+    one: '{battery}: Error DR coloured {coloured}, white {white} halved: {count} hex toward hexside {coloured}, to {to} (C1.31, C1.732)',
+    other: '{battery}: Error DR coloured {coloured}, white {white} halved: {count} hexes toward hexside {coloured}, to {to} (C1.31, C1.732)',
+  },
+  'game.describe.c1obaFfeSmoke': '{battery}: {stage} in {hex} resolved: SMOKE in {smoke}; {barred} hex(es) barred (C1.71)',
+  'game.describe.c1obaFfeWp': '{battery}: {stage} in {hex} resolved: WP in {smoke}; {rolls} (C1.71, C3.76)',
+  'game.describe.c1obaFfeMoved': '{battery}: the FFE is Corrected to {hex} (C1.4)',
+  'game.describe.c1obaFfeFire': '{battery}: {stage} in {hex} resolved, {fp} FP each hex: {rolls} (C1.5)',
+  'game.describe.c1obaFfeFireNone': '{battery}: {stage} in {hex} resolved: nothing in the Blast Area to attack (C1.5)',
+  'game.describe.c1obaFfeRoll': '{hex} DR {dr}{ch}: {results}',
+  'game.describe.c1obaFfeCh': ' (Critical Hit)',
+  'game.describe.c1obaFfeFlip': '{battery}: the FFE in {hex} becomes {to} (C1.5)',
+  'game.describe.c1obaFfeEnter': '{battery}: the FFE attacks the units entering {hex}: DR {dr}, Final {final}, {result} (C1.51)',
+  'game.describe.c1obaLeftSr': '{battery}: the SR is left in place (C1.331)',
+  'game.describe.c1obaLeftFfe': '{battery}: the FFE is left in place (C1.334)',
+  'game.describe.c1obaRemoved': '{battery}: its AR/SR/FFE counters are removed',
+  'game.describe.c1obaRemovedMistaken': '{battery}: the Mistaken Attack\'s FFE:C is removed: that Fire Mission is over (E7.62)',
+  'game.describe.c1obaCancelled': '{battery}: the Fire Mission is Cancelled; Battery Access is lost',
+  'game.describe.c1obaKept': '{battery}: the opponent lets the Fire Mission stand (C1.3)',
 } as const satisfies Catalog;

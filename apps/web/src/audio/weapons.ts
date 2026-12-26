@@ -39,6 +39,9 @@ export function ordnanceSound(d: CounterDef): WeaponSound | null {
       return { name: 'fire.piat', params };
     case 'ATR':
       return { name: 'fire.atr', params };
+    case 'RCL':
+      // A recoilless rifle (full ASL, ASLRB C12): its own rocket-like blast, as a Bazooka's.
+      return { name: 'fire.rocket', params };
     case 'MG':
       // A MG as Main Armament (the Light Tank Mk VIB's Vickers .50).
       return { name: 'fire.hmg', params };

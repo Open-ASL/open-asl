@@ -20,6 +20,7 @@ import { tiIllegal } from './labor';
 import { boobyTrapParams } from './boobyTraps';
 import { revealSetDc, setDcRecords } from './dcSet';
 import { blazeAt } from './fire';
+import { ffeAtHex } from './ffeEnter';
 import { isArmedPersonnel } from './prisoners';
 
 /*
@@ -52,7 +53,7 @@ import { isArmedPersonnel } from './prisoners';
  * - A12.141 (Case C): a concealed searcher in the LOS of a Good Order enemy ground unit within 16 hexes loses its "?" (the
  *   Strip window or the First Fire prompt where none sees it, as for every such activity).
  * - A12.154: the DEFENDER "may make one Casualty dr per Search dr" when a Location searched holds an armed Good Order unit
- *   of his, a minefield or Residual FP, or he has any Booby Trap capability (B28.9). The choice is the `searchCasualty`
+ *   of his, a minefield, Residual FP or a HE FFE Blast Area (any side's: HE Concentration or Harassing Fire), or he has any Booby Trap capability (B28.9). The choice is the `searchCasualty`
  *   window. The drm are "based on the concealed status at the time of the Search dr" (Q&A [K33]: only units concealed then;
  *   an AFV is no HS): -1 per Stealthy concealed unit, -1 per HS equivalent beyond one HS, the best concealed leader's
  *   leadership if he is not alone (A10.7), +1 per Lax concealed unit. A Final dr ≤ 1 is Casualty Reduction to a searching
@@ -62,7 +63,7 @@ import { isArmedPersonnel } from './prisoners';
  * - A23.72: "Searching will reveal ... a hidden Set DC": each one of the DEFENDER's in a Location searched is revealed (open
  *   from then on, its detonator still his record).
  *
- * Not in play (and so not built): Cavalry, the Japanese +2, HE FFE Blast Areas (no OBA), cellars, rooftops, Night,
+ * Not in play (and so not built): Cavalry, the Japanese +2, cellars, rooftops, Night,
  * Gunflashes. Armored Assault (D9.31) is not built, so no AFV moves with searchers.
  */
 
@@ -220,7 +221,7 @@ export const concealedDefenders = (env: QueryEnv, locs: LocId[], side: SideId): 
 
 /**
  * Whether the DEFENDER may make a Casualty dr (A12.154): a Location of `locs` holds an armed Good Order unit of his, a
- * minefield of his (a Dummy is none) or Residual FP, or he has any Booby Trap capability (B28.9; "any": on any board).
+ * minefield of his (a Dummy is none), Residual FP or a HE FFE Blast Area (any side's), or he has any Booby Trap capability (B28.9; "any": on any board).
  */
 export function casualtyEntitled(env: QueryEnv, locs: LocId[], defender: SideId): boolean {
   const set = new Set(locs);
@@ -230,6 +231,7 @@ export function casualtyEntitled(env: QueryEnv, locs: LocId[], defender: SideId)
     const c = minefieldAt(env, hexOfLoc(loc));
     if (c && c.side === defender && !c.mines?.dummy && parseLoc(loc).level === 0 && !parseLoc(loc).sub) return true;
     if (((env.state.hexMarkers[loc]?.['residualFp'] as number | undefined) ?? 0) > 0) return true;
+    if (ffeAtHex(env, hexOfLoc(loc), 'he')) return true;
   }
   return boobyTrapParams(env).some((b) => b.side === defender);
 }

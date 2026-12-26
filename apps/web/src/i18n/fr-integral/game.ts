@@ -20,9 +20,9 @@ export const game = {
   'game.smoke.wpGrenade': 'Grenade au phosphore (+1, quatre niveaux)',
   'game.smoke.wpGrenadeOnLevel': 'Grenade au phosphore (+1, quatre niveaux) au niveau {level}',
   'game.vehicleEntries.smokeDispenserMphOnly':
-    'Seulement en phase de mouvement (SK4 7.5) : pendant la vôtre, quand le blindé se déplace (1 point de mouvement), ou pendant celle de l’ennemi après un mouvement dans sa ligne de vue, en tir défensif initial ; jamais une fois que le blindé a tiré pendant ce tour de joueur',
+    'Seulement en phase de mouvement ({rule}) : pendant la vôtre, quand le blindé se déplace (1 point de mouvement), ou pendant celle de l’ennemi après un mouvement dans sa ligne de vue, en tir défensif initial ; jamais une fois que le blindé a tiré pendant ce tour de joueur',
   'game.vehicleEntries.turnHint':
-    'Pivoter sans point de mouvement en fin de phase, au lieu de tirer (SK4 3.3.2) ; {after}',
+    'Pivoter sans point de mouvement en fin de phase, au lieu de tirer ({rule}) ; {after}',
   'game.vehicleEntries.turnAndFire':
     'Pour pivoter et tirer, choisissez « {entry} » et cliquez sur la cible hors de l’arc : le tir commence par le pivotement (modificateur supplémentaire au jet pour toucher, dû à ce changement, SK4 3.2.4).',
   'game.pillboxRout.chipEnd': 'FIN DE DÉROUTE +{mf} mouv.',
@@ -1380,7 +1380,7 @@ export const game = {
   'game.describe.fireLaneMalfunction':
     'Ligne de tir rasant {lane} : panne de {mg} (jet original des deux dés {dr}, A9.223)',
   'game.describe.wreckBurning':
-    '{vehicle} brûle : le jet pour détruire de {dr} vaut au plus la moitié du facteur de destruction final {finalTk} (A9.61)',
+    '{vehicle} brûle : le jet pour détruire de {dr} vaut au plus la moitié du facteur de destruction final {limit} (C7.6)',
   'game.describe.onceDrNmcConcealment':
     'chaque pion de plusieurs hommes en bon ordre non empilé avec un chef en bon ordre fait un test de moral normal',
   'game.describe.onceDrHaltedLeader':

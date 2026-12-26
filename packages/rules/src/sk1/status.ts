@@ -68,6 +68,11 @@ export const T = {
   swDestroyed: 'swDestroyed',
   /** Moved during the current MPh (for MMG/HMG AFPh restriction etc.). */
   moved: 'moved',
+  /**
+   * On a MMG/HMG Recovered this MPh where it lay, by a unit that then carried it nowhere: the weapon did not move,
+   * though its holder did, so it may still fire in the AFPh (SK1 3.4, SK4 3.5 "if they moved"; ASLRB A4.41).
+   */
+  recoveredHere: 'recoveredHere',
   /** Was pinned during this Player Turn (cannot be pinned again). */
   pinnedThisTurn: 'pinnedThisTurn',
   /** Already attempted to rally this Player Turn. */
@@ -302,6 +307,8 @@ export const firedMarker = (p: Piece) => {
  * FP" (SK4 4.0), so its weapon's fire and its own are one fire, and a Gun is fired by its manning unit (SK4 3.3.1 flips
  * the counter "for the manning unit and all its Weapons"). A squad's SW is the exception: the squad fires one SW at no
  * cost to its own FP (SK1 4.0), and its MMG fires unmarked after the squad First Fired (SK4 "Movement Phase and Defensive First Fire Example"; ASLRB A8.41).
+ * Full ASL marks every SW apart from its holder: a SW "still eligible to fire" goes above the holder's First Fire counter
+ * (ASLRB A8.1), so it fires as unmarked (A8.4) whoever holds it (`fire.finalSwUnderHolder`, `asl/firstFireSw.ts`).
  */
 export function finalFireMarker(env: QueryEnv, w: Piece): FireMarker | undefined {
   const own = fireMarker(w);
@@ -313,7 +320,8 @@ export function finalFireMarker(env: QueryEnv, w: Piece): FireMarker | undefined
   const hm = h ? fireMarker(h) : undefined;
   if (!h || (hm !== 'first' && hm !== 'final')) return own;
   const kind = mmc(env, h)?.kind;
-  return gun(env, w) || kind === 'hs' || kind === 'crew' || smc(env, h) ? hm : own;
+  // Full ASL: a SW keeps its own marker (`fire.finalSwUnderHolder`; ASLRB A8.1, A8.4).
+  return gun(env, w) || ((kind === 'hs' || kind === 'crew' || smc(env, h)) && env.query('fire.finalSwUnderHolder', { holder: h.id, sw: [w.id] }, true)) ? hm : own;
 }
 
 /**
@@ -485,8 +493,9 @@ export const statusModule: RuleModule = {
         // Not a SW or Gun (a vehicle's Main Armament, SK3): the vehicle rules answer.
         if (!d) return null;
         if (d.b !== undefined) return d.b;
-        // Guns and SW Mortars without a B# have an inherent B# of 12 (SK4 6.12).
-        if (d.kind === 'gun' || d.type === 'MTR') return 12;
+        // Guns and SW Mortars without a B# have an inherent B# of 12 (SK4 6.12), as has full ASL's U.S. 75mm recoilless rifle
+        // SW, ordnance like them (ASLRB C2.1, C12.1).
+        if (d.kind === 'gun' || d.type === 'MTR' || d.type === 'RCL') return 12;
         if (d.x !== undefined) return d.x;
         // MGs, and an ATR with no B# printed (normal breakdown, SK4 4.4.4), break down on a 12.
         return d.type === 'LMG' || d.type === 'MMG' || d.type === 'HMG' || d.type === 'ATR' ? 12 : null;

@@ -11,6 +11,7 @@ import { resolveVsVehicle } from '../sk3/vehicleCc';
 import { hexName } from '../labels';
 import { minefieldAt, wireAt } from './fortifications';
 import { mineAttack } from './mines';
+import { FFE_ENTER, installFfeEnter, type FfeEnterFn } from './ffeEnter';
 import { isBuildingLoc } from './rubble';
 import { wireArrive } from './wire';
 import { hiddenSpotAmong } from './concealment';
@@ -33,7 +34,8 @@ import { isHidden } from '../sk2/status';
  *   those buildings as their Defensive First Fire attack ... the vehicle may not attack back": as the own-hex Reaction
  *   Fire (SK4 3.3.4) with the -1, not by a unit or SW already marked with a fire marker; PAATC first (A11.6); mines attack
  *   it entering the road hex and on its return; on top of Wire there it stays.
- * Not here: a vehicle in stationary Bypass or VBM (no vehicle Bypass yet), FFE (no OBA Fire for Effect in full ASL play).
+ * - A FFE attacks the Street Fighter entering the road hex and returning (C1.51), through `asl.ffe.enter` (`asl/ffeEnter.ts`).
+ * Not here: a vehicle in stationary Bypass or VBM (no vehicle Bypass yet).
  */
 
 export const STREET_FROM = 'streetFrom';
@@ -104,6 +106,7 @@ export const aslStreetFightingModule: RuleModule = {
   summary: 'Street Fighting: the -1/+1 Street Fighting Ambush DRM for Infantry advancing from an adjacent building, their return after the CC, and CC Reaction Fire from those buildings.',
   requires: ['sk1.cc', 'asl.cc', 'asl.mines', 'asl.wire', 'asl.rubble'],
   install(r) {
+    installFfeEnter(r);
     r.contribute({ id: 'asl.street.from', query: 'cc.streetFrom', ref: 'ASLRB A11.8', apply: (v, { unit }, env) => v ?? streetFromOf(env.state.pieces[unit]) });
     // The advance from a qualifying building's ground level into the road Location of an enemy vehicle.
     r.procedure<AdvanceEnterFn>(AP.enter, (next) => (ctx, a: AdvanceAction) => {
@@ -179,6 +182,10 @@ export const aslStreetFightingModule: RuleModule = {
           const p = ctx.state.pieces[a.unit];
           if (!p || p.loc.kind !== 'hex' || isBroken(p) || isPinned(p)) return done();
         }
+        // So does a FFE over the road hex (C1.51 "enters a hex of the Blast Area"; A11.8 "mines/FFE attacking normally").
+        ctx.proc<FfeEnterFn>(FFE_ENTER)(ctx, [a.unit], from, road, 'street');
+        const q = ctx.state.pieces[a.unit];
+        if (!q || q.loc.kind !== 'hex' || isBroken(q) || isPinned(q)) return done();
         resolveVsVehicle(ctx, a.side, [a.unit], vehicleId, { reaction: true, extraDrm: { value: -1, label: '-1 Street Fighting Ambush (ASLRB A11.8)' } });
         const p = ctx.state.pieces[a.unit];
         if (!p || p.loc.kind !== 'hex') return done();
@@ -188,7 +195,10 @@ export const aslStreetFightingModule: RuleModule = {
         if (stays) {
           ctx.emit('piece.moved', { id: a.unit, loc: locationAt(road) });
           wireArrive(ctx, [a.unit], roadHex);
-        } else if (minefieldAt(ctx, hexOfLoc(from))) mineAttack(ctx, { hex: hexOfLoc(from), units: [a.unit], way: 'enter', by: 'advance' });
+        } else {
+          if (minefieldAt(ctx, hexOfLoc(from))) mineAttack(ctx, { hex: hexOfLoc(from), units: [a.unit], way: 'enter', by: 'advance' });
+          if (ctx.state.pieces[a.unit]?.loc.kind === 'hex') ctx.proc<FfeEnterFn>(FFE_ENTER)(ctx, [a.unit], road, from, 'street');
+        }
         done();
       },
     });

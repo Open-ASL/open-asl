@@ -1,6 +1,12 @@
 import type { QueryEnv, RuleModule } from '@asl/engine';
 import {
   placeBlaze,
+  OBA_MODULE,
+  aslObaModule,
+  aslNightModule,
+  NIGHT_MODULE,
+  BOMBARD_MODULE,
+  aslBombardmentModule,
   placeFlame,
   CAVES_MODULE,
   cavesModule,
@@ -848,6 +854,18 @@ const redrawTerrainModule: RuleModule = {
 
 export const SSR_MODULES: Record<string, RuleModule> = {
   text: textModule,
+  /**
+   * Full ASL Offboard Artillery (ASLRB C1): the scenario's batteries, each with its nationality, caliber, ammunition,
+   * Pre-Registration and the radio or Field Phone that represents it (or an Offboard Observer); params `ObaParams`.
+   */
+  [OBA_MODULE]: aslObaModule,
+  /**
+   * Full ASL pre-game Bombardment (ASLRB C1.8): params `BombardParams` (the firer; the boards it may fall on). A core full-ASL
+   * rule, installed once, inside the Sniper and Bore Sighting steps.
+   */
+  [BOMBARD_MODULE]: aslBombardmentModule,
+  /** Full ASL Night (ASLRB E1): params `NightParams` (the Base NVR); NVR, Gunflashes, IR Illumination and IR fire. */
+  [NIGHT_MODULE]: aslNightModule,
   /** SK4 8.2: PTO Terrain is in effect (woods are jungle, brush bamboo, orchards palm trees, grain kunai, hut clusters huts, no roads); params `{ light?: boolean }`. */
   [PTO_TERRAIN_MODULE]: ptoModule,
   'terrain-override': terrainOverrideModule,

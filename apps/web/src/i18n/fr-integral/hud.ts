@@ -57,7 +57,7 @@ export const hud = {
   'hud.hud.ammoTitle':
     'Le camp {side} subit une pénurie de munitions (A19.131) : un 12 original sur la table des tirs d’infanterie avec la puissance de feu inhérente fait remplacer le pion de plusieurs hommes qui tire ; les facteurs de panne et d’élimination des armes de soutien et les facteurs de disponibilité baissent de un ; pas de ligne de tir rasant',
   'hud.hud.pfTitle':
-    'Tirs de Panzerfaust restants au camp {side} : {left} sur {cap} pour ce scénario (SK4 4.4.2 ; un tir est consommé quand un test de Panzerfaust en trouve un)',
+    'Tirs de Panzerfaust restants au camp {side} : {left} sur {cap} pour ce scénario ({rule} ; un tir est consommé quand un test de Panzerfaust en trouve un)',
   'hud.hud.pf': 'Panzerfaust',
   'hud.hud.setup': 'PLACEMENT',
   'hud.hud.phaseRPh': 'Ralliem.',

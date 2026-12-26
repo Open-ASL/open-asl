@@ -338,7 +338,9 @@ describe('A22.612 in Defensive First Fire: the moving AFV, Residual FP from the 
   it('offered against the moving AFV; -2 to its TK# as a moving vehicle; the Residual FP halved as no other unit was attacked', () => {
     const { engine, s } = dff([1, 6, 5]);
     expect(JSON.stringify(engine.legalActions(s, 'ge'))).toContain('"vsVehicle":"t34"');
-    const r = act(engine, s, { type: 'defFire', decl: { units: ['g'], sw: [], target: 'yM4', mol: 'g', vsVehicle: 't34' } });
+    const r0 = act(engine, s, { type: 'defFire', decl: { units: ['g'], sw: [], target: 'yM4', mol: 'g', vsVehicle: 't34' } });
+    // The AFV may answer with a Gun Duel (ASLRB C2.2401); it declines.
+    const r = engine.currentDecision(r0.state)?.kind === 'gunDuel' ? act(engine, r0.state, { type: 'gunDuel.decline' }) : r0;
     expect(JSON.stringify(ev(r, 'sk3.toKill')[0]!['explain'])).toContain('-2 moving vehicle');
     // 4 × 2 = 8, halved to 4 (no non-armored unit): half the 4 column, 2.
     expect(r.state.hexMarkers['yM4']?.['residualFp']).toBe(2);

@@ -880,7 +880,7 @@ export const screen = {
     'Un AFV enterré ne quitte jamais son hex de setup et ne change jamais de VCA ; +{drm} au To Hit contre lui, et tout coup au but sur la caisse est un échec ({rule})',
   'screen.vehicleMove.smokeMortarHere': 'Smoke Mortar ici (sM{n})',
   'screen.vehicleMove.smokeMortarHereHint':
-    'Un DR ≤ {n} (+1 BU, +2 tant que le véhicule n’est pas stoppé, plus toute Hindrance sur le trajet) place ici une Smoke dispersée (+2) pour 1 MP ; un échec ne coûte rien (SK4 7.5)',
+    'Un DR ≤ {n} (+1 BU, +2 tant que le véhicule n’est pas stoppé, plus toute Hindrance sur le trajet) place ici une Smoke dispersée (+2) pour 1 MP ; un échec ne coûte rien ({rule})',
   'screen.vehicleMove.moveWaiter': 'Déplacer {vehicle}',
   'screen.vehicleMove.stillMoving': {
     one: '{mover} est encore en mouvement : finissez d’abord ce mouvement',
@@ -930,10 +930,10 @@ export const screen = {
   'screen.vehicleMove.tcaHint': 'TCA : {spine} · choisissez un sommet d’hex sur la carte',
   'screen.vehicleMove.smokeMortar': 'Smoke Mortar (sM{n})',
   'screen.vehicleMove.smokeMortarHint':
-    'Faites un clic droit sur un hex situé à 1 à 3 hex, dans la LOS et l’arc de tir de la tourelle de l’AFV, et choisissez « Smoke Mortar ici » (SK4 7.5)',
+    'Faites un clic droit sur un hex situé à 1 à 3 hex, dans la LOS et l’arc de tir de la tourelle de l’AFV, et choisissez « Smoke Mortar ici » ({rule})',
   'screen.vehicleMove.smokeDispenser': 'Dispositif fumigène ({kind}{n})',
   'screen.vehicleMove.smokeDispenserHint':
-    'Un DR ≤ {n} (+1 BU) place une Smoke dispersée (+2) dans cet hex pour 1 MP ; un échec ne coûte rien (SK4 7.5)',
+    'Un DR ≤ {n} (+1 BU) place une Smoke dispersée (+2) dans cet hex pour 1 MP ; un échec ne coûte rien ({rule})',
   'screen.vehicleMove.exit': 'Sortir de la carte',
   'screen.vehicleMove.exitHint': 'Quitter la carte',
   'screen.vehicleMove.exitMp': 'Sortir de la carte · {mp} MP',
@@ -1196,9 +1196,9 @@ export const screen = {
   'screen.pfWay.unit': 'Panzerfaust : {unit}',
   'screen.pfWay.unitGroup': 'Panzerfaust : {unit}…',
   'screen.pfWay.left': {
-    one: '{count} tir de PF restant dans ce scénario ; d’abord un test de PF, dr ≤ 3 (SK4 4.4.2), puis choisissez l’hex cible',
+    one: '{count} tir de PF restant dans ce scénario ; d’abord un test de PF, dr ≤ 3 ({rule}), puis choisissez l’hex cible',
     other:
-      '{count} tirs de PF restants dans ce scénario ; d’abord un test de PF, dr ≤ 3 (SK4 4.4.2), puis choisissez l’hex cible',
+      '{count} tirs de PF restants dans ce scénario ; d’abord un test de PF, dr ≤ 3 ({rule}), puis choisissez l’hex cible',
   },
   'screen.gunFire.atVehicle': '{name} sur un véhicule',
   'screen.gunFire.menuOne': '{label} · {shot}',
@@ -1208,7 +1208,7 @@ export const screen = {
   'screen.gunFire.swFiredOwnFpToo':
     '{sw} a tiré dans cette phase (une SW ne peut pas faire d’Intensive Fire) ; l’unité qui la porte a aussi tiré avec sa propre FP dans cette phase',
   'screen.gunFire.swHolderFirstFire':
-    'L’unité qui porte {sw} est marquée First Fire, et {sw} avec elle (SK4 3.3.3) ; une SW ne peut pas faire d’Intensive Fire',
+    'L’unité qui porte {sw} est marquée First Fire, et {sw} avec elle ({rule}) ; une SW ne peut pas faire d’Intensive Fire',
   'screen.gunFire.ifeAdjacent': '{name} : {ife} sur une unité adjacente',
   'screen.gunFire.ifeFpf': '{name} : {ife} en FPF',
   'screen.gunFire.ifeSff': '{name} : {ife} en Subsequent First Fire',
@@ -1226,14 +1226,14 @@ export const screen = {
   'screen.gunFire.intensiveCrewHintAsl':
     'Son équipage est marqué First Fire : un tir en Intensive Fire sur un hex adjacent, +2 au To Hit, B# -2 (ASLRB A8.4, C5.6)',
   'screen.gunFire.ifeAdjacentHint':
-    'Marqué First Fire : son IFE tire sur une unité adjacente à moitié de la FP (doublée en PBF), B# -2 (SK4 3.3.3, 6.8)',
+    'Marqué First Fire : son IFE tire sur une unité adjacente à moitié de la FP (doublée en PBF), B# -2 ({rule})',
   'screen.gunFire.againIntensive': '{name} à nouveau (Intensive Fire)',
   'screen.gunFire.againIntensiveHint':
-    'Un canon marqué First Fire ne tire à nouveau qu’en Intensive Fire (SK4 3.3.3)',
+    'Un canon marqué First Fire ne tire à nouveau qu’en Intensive Fire ({rule})',
   'screen.gunFire.ifeFpfHint':
-    'Final Protective Fire comme une MG : moitié de la FP (doublée en PBF), B# -2 ; son équipage subit ensuite un NMC sur le DR original (SK4 3.3.1, 6.8)',
+    'Final Protective Fire comme une MG : moitié de la FP (doublée en PBF), B# -2 ; son équipage subit ensuite un NMC sur le DR original ({rule})',
   'screen.gunFire.ifeSffHint':
-    'Subsequent First Fire comme une MG : moitié de la FP, B# -2 ; pas d’Intensive Fire (SK4 6.8)',
+    'Subsequent First Fire comme une MG : moitié de la FP, B# -2 ; pas d’Intensive Fire ({rule})',
   'screen.gunFire.fireHint': 'Choisissez comment le canon tire, puis choisissez la cible',
   'screen.gunFire.fireHintSw': 'Choisissez comment {sw} tire, puis choisissez la cible',
   'screen.street.label': '{unit} : combat de rue en {hex} (A11.8)',
@@ -1261,15 +1261,15 @@ export const screen = {
   'screen.vehicleTurn.turnBoth': 'tourner la caisse et la tourelle',
   'screen.vehicleTurn.note': 'sans MP ; {after}',
   'screen.vehicleTurn.hint':
-    'Tourner sans MP à la fin de la phase, au lieu de tirer (SK4 3.3.2) ; {after}. Choisissez un sommet d’hex sur la carte.',
+    'Tourner sans MP à la fin de la phase, au lieu de tirer ({rule}) ; {after}. Choisissez un sommet d’hex sur la carte.',
   'screen.vehicleTurn.hullFirst': 'choisissez d’abord la caisse',
   'screen.vehicleTurn.bothHint':
-    'Tourner la caisse et la tourelle ensemble sans MP à la fin de la phase, au lieu de tirer (SK4 3.3.2) ; {after}. Choisissez le sommet d’hex de la caisse, puis celui de la tourelle.',
+    'Tourner la caisse et la tourelle ensemble sans MP à la fin de la phase, au lieu de tirer ({rule}) ; {after}. Choisissez le sommet d’hex de la caisse, puis celui de la tourelle.',
   'screen.vehicleTurn.withoutFiring': 'tourner sans tirer',
   'screen.vehicleFire.mg': 'tirer avec {mg}',
   'screen.vehicleFire.mgs': 'tirer avec les MG ({mgs})',
   'screen.vehicleFire.mgsHint':
-    'BMG par l’arc de la caisse, CMG par l’arc de la tourelle, AAMG seulement en CE ; choisissez ensuite la cible. Une cible hors d’un arc fait d’abord tourner la caisse pour la BMG (la tourelle tourne avec elle) et la tourelle pour la CMG ; en tir combiné, l’attaque subit le plus mauvais DRM de changement d’arc de tir (SK4 7.8)',
+    'BMG par l’arc de la caisse, CMG par l’arc de la tourelle, AAMG seulement en CE ; choisissez ensuite la cible. Une cible hors d’un arc fait d’abord tourner la caisse pour la BMG (la tourelle tourne avec elle) et la tourelle pour la CMG ; en tir combiné, l’attaque subit le plus mauvais DRM de changement d’arc de tir ({rule})',
   'screen.vehicleFire.ife': 'tirer avec l’IFE du MA + les MG ({ma} IFE {ife} + {mgs})',
   'screen.vehicleFire.ifeHint':
     'Une seule attaque sur l’IFT avec les FP additionnées ; la cible doit être dans l’arc de tir du MA et de chaque MG. Choisissez ensuite la cible',

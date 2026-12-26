@@ -5,6 +5,7 @@ import {
   defOf,
   hexNamer,
   hexOfLoc,
+  isShellholeHex,
   knownEnemyAt,
   lateDoubleTimeIllegal,
   mandatoryTpbfOf,
@@ -44,10 +45,36 @@ export function moveIntoEntry(
   if (ms.hex === hex || !(neighbour || legal.some((a) => a['type'] === 'move.step' && a['to'] === hex))) return null;
   const name = hexNamer(env)(hex);
   const why = check({ type: 'move.step', to: hex });
-  if (why) return { label: `Move into ${name}`, disabled: why, hint: why };
+  if (why) return { label: t('game.movementEntries.moveInto', { hex: name }), disabled: why, hint: why };
   const cost = env.query('move.stepCost', { ms, to: hex }, 1);
   const movers = ms.units.map((u) => pieceLabel(env, env.state.pieces[u])).join(', ');
-  return { label: `Move into ${name} · ${cost} ${ms.vehicle ? 'MP' : 'MF'}`, disabled: null, hint: `${movers} step into ${name} (a click on the hex does the same)` };
+  return {
+    label: t(ms.vehicle ? 'game.movementEntries.moveIntoMp' : 'game.movementEntries.moveIntoMf', { hex: name, cost }),
+    disabled: null,
+    hint: t('game.movementEntries.moveIntoHint', { movers, hex: name }),
+  };
+}
+
+/**
+ * Full ASL: the shellhole hex's one-MF entry as Open Ground (ASLRB B2.4, B1.13), offered beside the step on the wheel of a
+ * shellhole hex the Infantry stack would step into: "Move into O5 (as Open Ground) · 1 MF", greyed with the engine's
+ * reason where it may not. Null for any other hex, a vehicle, and where the step itself is not offered.
+ */
+export function shellholeOgEntry(
+  env: QueryEnv,
+  ms: MoveState,
+  hex: string,
+  neighbour: boolean,
+  legal: readonly Record<string, unknown>[],
+  check: (a: Record<string, unknown>) => string | null,
+): { label: string; disabled: string | null; hint: string } | null {
+  if (ms.vehicle || ms.hex === hex || !statics(env).map.hex(hex) || !isShellholeHex(env, hex)) return null;
+  if (!(neighbour || legal.some((a) => a['type'] === 'move.step' && a['to'] === hex))) return null;
+  const name = hexNamer(env)(hex);
+  const why = check({ type: 'move.step', to: hex, openGround: true });
+  if (why) return { label: t('game.movementEntries.shellholeOg', { hex: name }), disabled: why, hint: why };
+  const cost = env.query('move.stepCost', { ms, to: hex, openGround: true }, 1);
+  return { label: t('game.movementEntries.shellholeOgCost', { hex: name, cost }), disabled: null, hint: t('game.movementEntries.shellholeOgHint') };
 }
 
 /** A counter's short name: "4-6-7", "7-0". */

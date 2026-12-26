@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { act as reactAct, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { UNKNOWN_DEF, UNKNOWN_DEF_ID, concealmentModule, redactState, sk2CoreModules, sk3CoreModules } from '@asl/rules';
+import { UNKNOWN_DEF, UNKNOWN_DEF_ID, concealmentModule, moveState, redactState, sk2CoreModules, sk3CoreModules } from '@asl/rules';
 import { GE_VS_BR, RU_VS_GE, makeEngine } from '../../../packages/rules/test/fixtures';
-import type { GameState } from '@asl/engine';
-import { DEMO_VEHICLES_SCENARIO, newGame } from '@asl/content';
+import type { Action, GameState } from '@asl/engine';
+import { DEMO_VEHICLES_SCENARIO, fixtureActions, newGame, scenarioById } from '@asl/content';
 import { StackPeek } from '../src/board/StackPeek';
 import { StackInspector } from '../src/panels/StackInspector';
 import { StunCase } from '../src/game/StunCase';
@@ -134,5 +134,60 @@ describe('mixed concealment (#351)', () => {
     expect(card).not.toContain('4-4-7');
     expect(card).toContain('concealed part of stack: one "?" over 1 counter');
     expect(card).toContain('only counters beneath "?" cannot be inspected');
+  });
+});
+
+describe('Gun movement in the stack views (ASLRB C10.1, C10.2, C10.5)', () => {
+  /** The towing test bed after a fixture, with a submit that answers the DEFENDER's First Fire asks with a pass. */
+  function towBed(id: string) {
+    const g = newGame(scenarioById('asl-testbed-towing')!, 'towing-view');
+    let state = g.state;
+    for (const a of fixtureActions(g.engine, state, id)) state = g.engine.submit(state, a).state;
+    const submit = (s0: GameState, a: Record<string, unknown>) => {
+      let s = s0;
+      const d = g.engine.currentDecision(s)!;
+      s = g.engine.submit(s, { ...a, side: d.owner, decisionId: d.id } as Action).state;
+      for (let i = 0; i < 12 && g.engine.currentDecision(s)?.owner === 'ru'; i++) {
+        const r = g.engine.currentDecision(s)!;
+        s = g.engine.submit(s, { type: 'defPass', side: r.owner, decisionId: r.id } as Action).state;
+      }
+      return s;
+    };
+    const piece = (s: GameState, def: string, n = 1) => Object.values(s.pieces).filter((p) => p.defId === def).sort((a, b) => (a.id < b.id ? -1 : 1))[n - 1]!;
+    return { g, state, submit, piece };
+  }
+
+  it('a limbered Gun shows its limbered side and "Limbered"; hooked up, "In tow" in place of "Passenger" (its crew still a Passenger)', () => {
+    const { g, state, submit, piece } = towBed('tow-hook');
+    const inf = piece(state, 'ge.INF75');
+    const opel = piece(state, 'ge.opel', 2);
+    const tray = (s: GameState) => renderHost(createElement(StackInspector, { env: g.engine.env(s), hex: 'uC4', selected: new Set(), onToggle: () => {} }));
+    const before = tray(state);
+    expect(before.textContent).toContain('Limbered');
+    expect([...before.querySelectorAll('img')].map((i) => i.getAttribute('src')).some((src) => src?.endsWith('geINF75-l.webp'))).toBe(true);
+    let s = submit(state, { type: 'vmove.begin', vehicle: opel.id });
+    s = submit(s, { type: 'tow.hook', vehicle: opel.id, gun: inf.id, load: true });
+    if (moveState(g.engine.env(s))) s = submit(s, { type: 'vmove.end' });
+    expect(s.pieces[inf.id]!.tags['inTow']).toBe(true);
+    const after = tray(s).textContent ?? '';
+    expect(after).toContain('In tow');
+    expect(after.split('Passenger').length - 1).toBe(1);
+    const card = render(createElement(StackPeek, { env: g.engine.env(s), hex: 'uC4', at: { x: 10, y: 10 }, bounds: { w: 800, h: 600 } }));
+    expect(card).toContain('in tow: moves and dies with its vehicle');
+    expect(card).toContain('limbered: fires only if it has Limbered Fire');
+  });
+
+  it('a porteed Gun reads "En portee" in the tray and on the map card', () => {
+    const { g, state, submit, piece } = towBed('tow-portee');
+    const pak = piece(state, 'ge.AT37L');
+    const crew = state.pieces[(pak.loc as { by: string }).by]!;
+    const opel = piece(state, 'ge.opel', 1);
+    let s = submit(state, { type: 'move.portee', crew: crew.id, vehicle: opel.id });
+    if (moveState(g.engine.env(s))) s = submit(s, { type: 'move.end' });
+    expect(s.pieces[pak.id]!.tags['portee']).toBe(opel.id);
+    const tray = render(createElement(StackInspector, { env: g.engine.env(s), hex: 'uC5', selected: new Set(), onToggle: () => {} }));
+    expect(tray).toContain('En portee');
+    const card = render(createElement(StackPeek, { env: g.engine.env(s), hex: 'uC5', at: { x: 10, y: 10 }, bounds: { w: 800, h: 600 } }));
+    expect(card).toContain('en portee: its CA turns with the vehicle');
   });
 });

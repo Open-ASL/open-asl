@@ -25,6 +25,11 @@ declare module '@asl/engine' {
     'gun.canChangeCa': { ctx: { gun: PieceId }; value: string | null };
     /** Whether a Gun set up in `hex` may use Hidden Initial Placement (SK4 6.4). */
     'hip.allowed': { ctx: { gun: PieceId; hex: HexId; holder?: PieceId }; value: boolean };
+    /**
+     * The gunshield DRM a Gun's manning unit adds to the IFT DR of `attack`, given the Starter Kit's answer (SK4 6.6) as the
+     * default. Full ASL reads it from ASLRB C11.5 (Indirect Fire, attacks from the Gun's own hex, Direct Hits).
+     */
+    'gun.shieldDrm': { ctx: { unit: PieceId; attack: FireAttackCtx }; value: number };
   }
 }
 
@@ -50,23 +55,51 @@ export function caChangeIllegal(env: QueryEnv, gunId: PieceId, side: SideId): st
   return null;
 }
 
-/** Emplacement TEM (SK4 6.3) a crew manning an emplaced Gun gets on top of the hex's own: the better of the two, never both. */
-export function emplacementDrm(env: QueryEnv, unit: PieceId): number {
+/**
+ * The positive TEM of `hex` an attack is subject to. A Mortar Air Burst replaces the woods TEM with a -1 (SK4 1.1.1;
+ * ASLRB B13.3), so against it the hex has no positive TEM for Emplacement or a Gunshield to be chosen against: the -1
+ * applies on top of either (SK4 6.3: "The negative DRM from an Air Burst does apply cumulatively with Emplacement TEM";
+ * ASLRB B13.3 "always applicable", C11.5 the choice is against positive TEM only).
+ */
+function positiveTem(env: QueryEnv, hex: HexId, attack?: Pick<FireAttackCtx, 'ordnance'>): number {
+  if (attack?.ordnance?.airBurst) return 0;
+  return Math.max(0, env.query('hex.tem', { hex }, 0));
+}
+
+/**
+ * Emplacement TEM (SK4 6.3) a crew manning an emplaced Gun gets on top of the hex's own: the better of the two, never
+ * both. Under an Air Burst it is the whole +2 (with the -1 Air Burst beside it).
+ */
+export function emplacementDrm(env: QueryEnv, unit: PieceId, attack?: Pick<FireAttackCtx, 'ordnance'>): number {
   const p = env.state.pieces[unit];
   if (!p || mmc(env, p)?.kind !== 'crew') return 0;
   const g = gunHeldBy(env, unit);
   if (!g || !isEmplaced(g)) return 0;
   const hex = hexOf(env.state, p);
   if (!hex) return 0;
-  return Math.max(0, 2 - env.query('hex.tem', { hex }, 0));
+  return Math.max(0, 2 - positiveTem(env, hex, attack));
+}
+
+/**
+ * The Emplacement TEM's label. Where the hex has TEM of its own, Emplacement only tops it up to +2 (SK4 6.3: one or the other,
+ * never both), and the label says so, as "+1" alone reads as the smaller of the two.
+ */
+export function emplacementLabel(env: QueryEnv, hex: HexId | undefined, n: number): string {
+  const tem = hex ? env.query('hex.tem', { hex }, 0) : 0;
+  return tem > 0 && n < 2 ? `+${n} Emplacement TEM (+2 in place of the +${tem} TEM)` : `+${n} Emplacement TEM`;
 }
 
 /**
  * Gunshield (SK4 6.6): +2 to the IFT DR for the Good Order crew of an AT/INF Gun against attacks
- * through the Gun's Covered Arc (not while manhandling); never on top of other TEM, but on top of
- * TEM that went on an ordnance To Hit DR.
+ * through the Gun's Covered Arc (not while manhandling), "+1 vs Mortar fire; 0 vs FT"; never on top of
+ * other TEM, but on top of TEM that went on an ordnance To Hit DR. Full ASL gives the same +1 against
+ * Indirect Fire (ASLRB C11.4, C11.5), which mortar fire is (C.1).
  */
 export function gunshieldDrm(env: QueryEnv, unit: PieceId, attack: FireAttackCtx): number {
+  return env.query('gun.shieldDrm', { unit, attack }, skGunshieldDrm(env, unit, attack));
+}
+
+function skGunshieldDrm(env: QueryEnv, unit: PieceId, attack: FireAttackCtx): number {
   const p = env.state.pieces[unit];
   if (!p || mmc(env, p)?.kind !== 'crew' || !isGoodOrder(env, p) || p.tags[T2.hazardous]) return 0;
   const g = gunHeldBy(env, unit);
@@ -80,8 +113,17 @@ export function gunshieldDrm(env: QueryEnv, unit: PieceId, attack: FireAttackCtx
   // Full ASL: nor a FG made only of units attacking from outside the CA "and/or using MOL" (ASLRB C11.51; the C7.34 chart note:
   // "Gunshield is NA to FT/MOL-'only' attack"). Every part here is inside the CA, so it is NA when all are the MOL thrower's.
   if (attack.mol !== undefined && attack.parts.every((part) => part.firer === attack.mol)) return 0;
-  if (attack.ordnance?.targetType === 'ITT') return 2;
-  return Math.max(0, 2 - env.query('hex.tem', { hex }, 0) - emplacementDrm(env, unit));
+  const shield = attack.parts.some((part) => isMortarPiece(env, part.piece)) ? 1 : 2;
+  if (attack.ordnance?.targetType === 'ITT') return shield;
+  return Math.max(0, shield - positiveTem(env, hex, attack) - emplacementDrm(env, unit, attack));
+}
+
+/** A Mortar, Gun or SW (SK4 6.9). */
+function isMortarPiece(env: QueryEnv, piece: PieceId): boolean {
+  const p = env.state.pieces[piece];
+  if (!p) return false;
+  const d = defOf(env, p) as { kind: string; type?: string };
+  return (d.kind === 'sw' || d.kind === 'gun') && d.type === 'MTR';
 }
 
 /** The Emplacement TEM an ordnance To Hit DR takes against a hex holding an emplaced Gun's crew (SK4 6.3 example). */
@@ -151,11 +193,17 @@ export function gunBuildingIllegal(env: QueryEnv, g: Piece, loc: LocId): string 
   return env.query('gun.setupIllegal', { gun: g.id, loc }, base);
 }
 
-/** SK4 6.3–6.4, Emplacement and Manhandling example (p. 22). Full ASL has its own A12.34 checks. */
+/**
+ * Why a Gun possessed by `holder` (else its manning unit) sets up neither Emplaced nor hidden, or null: only a crew gives
+ * it either (SK4 6.3–6.4, Emplacement and Manhandling example p. 22; ASLRB C11.2 "set up manned by a crew", A12.34 "An
+ * Emplaced ... Gun and its manning crew").
+ */
 export function gunCrewRefusal(env: QueryEnv, id: PieceId, holder?: PieceId): string | null {
-  if (scenarioRuleset(statics(env).scenario) === 'full-asl') return null;
   const manning = holder ? env.state.pieces[holder] : gunManner(env, pieceOf(env, id));
-  return manning && mmc(env, manning)?.kind === 'crew' ? null : 'Only a crew can set up a Gun emplaced or hidden (SK4 6.3–6.4)';
+  if (manning && mmc(env, manning)?.kind === 'crew') return null;
+  return scenarioRuleset(statics(env).scenario) === 'full-asl'
+    ? 'Only a crew can set up a Gun emplaced or hidden (ASLRB C11.2–11.3, A12.34)'
+    : 'Only a crew can set up a Gun emplaced or hidden (SK4 6.3–6.4)';
 }
 
 export const gunsModule: RuleModule = {
@@ -164,7 +212,7 @@ export const gunsModule: RuleModule = {
   summary: 'Guns: Covered Arc, Emplacement and HIP at setup, capture, Gun victory conditions.',
   requires: ['sk1.scenario', 'sk1.fire', 'sk1.firePhases'],
   install(r) {
-    r.event<{ gun: PieceId; from: number | null; to: number; spines: number; reason: 'setup' | 'phase' | 'fire' | 'manhandle' }>({
+    r.event<{ gun: PieceId; from: number | null; to: number; spines: number; reason: 'setup' | 'phase' | 'fire' | 'manhandle' | 'limber' | 'tow' | 'vehicle' }>({
       type: 'sk2.gun.ca',
       apply(d, p) {
         d.pieces[p.gun]!.tags[T2.ca] = p.to;
@@ -236,6 +284,11 @@ export const gunsModule: RuleModule = {
             if (!spec || !Number.isInteger(spec.ca) || spec.ca < 0 || spec.ca >= SPINES) return `${g.id} needs a Covered Arc (hexspine 0-5)`;
             const refusal = spec.hip && gunCrewRefusal(env, g.id, id);
             if (refusal) return refusal;
+            // Full ASL only: a Gun qualified for Emplacement may set up non-Emplaced (ASLRB C11.3), and then not hidden (A12.34).
+            if (spec.notEmplaced && scenarioRuleset(statics(env).scenario) !== 'full-asl') return `${g.id}: every Gun that qualifies sets up Emplaced (SK4 6.3)`;
+            // Full ASL only: a Gun may start hooked up or en portee (ASLRB C10.1, C10.5, C11.3); the Starter Kit has no towing.
+            if ((spec.tow !== undefined || spec.portee !== undefined) && scenarioRuleset(statics(env).scenario) !== 'full-asl') return `${g.id}: no Gun sets up in tow or en portee in the Starter Kit`;
+            if (spec.notEmplaced && spec.hip) return `${g.id}: a Gun set up non-Emplaced may not use HIP (ASLRB A12.34)`;
             if (spec.hip && !env.query('hip.allowed', { gun: g.id, hex, holder: id }, false)) return `${g.id} may not use Hidden Initial Placement there`;
           }
         }
@@ -253,7 +306,8 @@ export const gunsModule: RuleModule = {
         // Emplaced unless set up on a paved road (SK4 6.3); HIP on the Gun and its manning unit (6.4).
         const tags: Record<string, true> = {};
         // Not on a paved road (SK4 6.3), nor in bamboo (SK4 8.2.1: a Gun may set up HIP in bamboo but cannot be Emplaced).
-        if (!gunCrewRefusal(ctx, id) && !hasFeature(ctx, hex, 'road:paved') && terrainOf(ctx, hex).id !== 'bamboo') tags[T2.emplaced] = true;
+        // Full ASL: a recoilless rifle is never Emplaced (ASLRB C11.3 "If a Gun is a RCL ..."); no Starter Kit Gun is one.
+        if (!spec.notEmplaced && !gunCrewRefusal(ctx, id) && !hasFeature(ctx, hex, 'road:paved') && terrainOf(ctx, hex).id !== 'bamboo' && gun(ctx, g)!.type !== 'RCL') tags[T2.emplaced] = true;
         if (spec.hip) tags[T2.hip] = true;
         if (Object.keys(tags).length) setTags(ctx, id, tags);
         const manner = gunManner(ctx, g);
@@ -266,9 +320,9 @@ export const gunsModule: RuleModule = {
       id: 'sk2.drm.emplacement',
       query: 'fire.unitDrm',
       ref: 'SK4 6.3',
-      label: ({ unit }, env) => `+${emplacementDrm(env, unit)} Emplacement TEM`,
-      when: ({ unit }, env) => emplacementDrm(env, unit) > 0,
-      apply: (v, { unit }, env) => v + emplacementDrm(env, unit),
+      label: ({ unit, attack }, env) => emplacementLabel(env, hexOf(env.state, pieceOf(env, unit)) ?? undefined, emplacementDrm(env, unit, attack)),
+      when: ({ unit, attack }, env) => emplacementDrm(env, unit, attack) > 0,
+      apply: (v, { unit, attack }, env) => v + emplacementDrm(env, unit, attack),
     });
     // On the Infantry Target Type the TEM (Emplacement included) went on the To Hit DR.
     r.suppress<'fire.unitDrm'>({ id: 'sk2.drm.emplacement.itt', query: 'fire.unitDrm', target: 'sk2.drm.emplacement', ref: 'SK4 6.3', when: ({ attack }) => attack.ordnance?.targetType === 'ITT' });

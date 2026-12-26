@@ -109,6 +109,11 @@ export interface CheckOptions {
    * result.
    */
   modAfterRoll?: (dice: readonly number[], unit: PieceId) => CheckDrm[];
+  /**
+   * Full ASL: the check's DR is shown only to this side (a hidden or concealed unit's pre-game Bombardment MC, ASLRB C1.82:
+   * its owner records it, and the other side learns only what the result reveals).
+   */
+  secret?: SideId;
 }
 
 /** One DRM of a check decided after the roll (`CheckOptions.modAfterRoll`). */
@@ -343,7 +348,7 @@ export const moraleModule: RuleModule = {
       const morale = ctx.query('unit.morale', { unit, check: opts.reason }, wasBroken ? d.brokenMorale : d.morale);
       const extraRes = ctx.explain('mc.drm', { unit, kind: opts.kind, reason: opts.reason }, 0);
       const extra = extraRes.value;
-      const roll = ctx.roll(`${opts.reason}: ${opts.kind} for ${unit}`);
+      const roll = ctx.roll(`${opts.reason}: ${opts.kind} for ${unit}`, 2, opts.secret ? { secret: opts.secret } : undefined);
       // A PTC (an LLTC among them) is a Task Check (ASLRB A14.1).
       noteOriginalDr(ctx, roll, opts.kind === 'MC' ? 'MC' : 'TC', p.side, unit);
       rolled(roll.total);
@@ -459,7 +464,9 @@ export const moraleModule: RuleModule = {
         if (queue.length === 0) return;
         ctx.emit('sk1.leaderLoss.cleared', {});
         for (const e of queue) {
-          const victims = personnelAt(ctx, e.hex, e.side)
+          // Full ASL: a Passenger leader's loss reaches the Passengers of his vehicle, named in `only` (ASLRB D6.651, A10.2).
+          const aboard = (e.only ?? []).map((id) => ctx.state.pieces[id]).filter((p): p is Piece => !!p && p.side === e.side && p.loc.kind === 'aboard');
+          const victims = [...personnelAt(ctx, e.hex, e.side), ...aboard]
             .filter((p) => {
               if (inCloseCombat(ctx, p.id)) return false;
               if (e.only && !e.only.includes(p.id)) return false;
@@ -544,6 +551,8 @@ export function casualtyMc(ctx: Ctx, unit: PieceId, failedBy: number, reason: st
   // Named so a rule pack that turns a plain break into something else (SK4 8.1.3 Step Reduction) leaves this one alone:
   // a Casualty Reduction result applies in the normal manner (SK4 8.1.4).
   ctx.proc<UnitFn>(P.breakUnit)(ctx, unit, 'casualtyMc');
+  // A rule pack may kill the unit instead (SK4 8.1.7: a Japanese leader's original 12 on a MC).
+  if (pieceOf(ctx, unit).loc.kind === 'eliminated') return record('eliminated');
   if (isMmcDef(defOf(ctx, p))) {
     const survives = (defId: string) => {
       const c = statics(ctx).counters[defId];

@@ -214,8 +214,12 @@ function heroCaIllegal(env: Parameters<typeof isHeroLike>[0], weapon: PieceId): 
 
 /** A non-MG SW fired on a To Hit Table (A15.23): a LATW, an ATR or a light mortar SW; never a Gun or a MG. */
 const nonMgSw = (def: GunDef) => !def.vehicle && !def.maMg && !isMgOrdnance(def) && (!!def.light || !!def.latw || def.type === 'ATR');
-/** A SW "normally requiring two men to fire" on its To Hit Table (A15.23; SW Chart: SMC "C, D"): a BAZ or PSK. */
-const twoManLatw = (def: GunDef) => !!def.latw && (def.type === 'BAZ' || def.type === 'PSK');
+/**
+ * A SW "normally requiring two men to fire" on its To Hit Table (A15.23; SW Chart: SMC "C, D"): a BAZ or PSK; and the U.S.
+ * recoilless rifle SW, "which U.S. Hero may fire by adding 1 to TH DR" (SW Chart note M; U.S. Multi-Applicable Ordnance Note D);
+ * the Russian Molotov Projector, which "A Russian hero may use ... as per A15.23" (C13.51).
+ */
+const twoManLatw = (def: GunDef) => (!!def.latw && (def.type === 'BAZ' || def.type === 'PSK' || def.type === 'MOLP')) || (!!def.light && def.type === 'RCL');
 /** The hero firing a non-MG SW in this shot (A15.23), or undefined. */
 const heroSwShot = (env: Parameters<typeof isHeroLike>[0], sc: ShotCtx) => (nonMgSw(sc.def) && !sc.asLightMortar ? heroAt(env, sc.firer) : undefined);
 /** A hero firing a BAZ or PSK with no second Good Order, unpinned SMC in his Location (A15.23; SW Chart notes C, D). */

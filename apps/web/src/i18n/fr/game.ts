@@ -50,9 +50,9 @@ export const game = {
   'game.vehicleEntries.withoutFiring': '{what} sans tirer (met fin à ses tirs)…',
   'game.vehicleEntries.endsItsFire': '{what} (met fin à ses tirs)…',
   'game.vehicleEntries.smokeDispenserMphOnly':
-    'Seulement en phase de mouvement (SK4 7.5) : pendant la vôtre, quand l’AFV se déplace (1 MP), ou pendant celle de l’ennemi après un mouvement dans sa LOS, en Defensive First Fire ; jamais une fois que l’AFV a tiré pendant ce tour de joueur',
+    'Seulement en phase de mouvement ({rule}) : pendant la vôtre, quand l’AFV se déplace (1 MP), ou pendant celle de l’ennemi après un mouvement dans sa LOS, en Defensive First Fire ; jamais une fois que l’AFV a tiré pendant ce tour de joueur',
   'game.vehicleEntries.turnHint':
-    'Pivoter sans MP en fin de phase, au lieu de tirer (SK4 3.3.2) ; {after}',
+    'Pivoter sans MP en fin de phase, au lieu de tirer ({rule}) ; {after}',
   'game.vehicleEntries.turnAndFire':
     'Pour pivoter et tirer, choisissez « {entry} » et cliquez sur la cible hors de l’arc : le tir commence par le pivotement (DRM To Hit supplémentaire pour ce changement, SK4 3.2.4).',
   'game.pillboxRout.chipEnd': 'FIN DE DÉROUTE +{mf} MF',
@@ -1858,7 +1858,7 @@ export const game = {
   'game.describe.dmDismantled': '{unit} démonte {sw} (A9.8)',
   'game.describe.dmReassembled': '{unit} remonte {sw} (A9.8)',
   'game.describe.wreckBurning':
-    '{vehicle} brûle : le DR To Kill {dr} vaut au plus la moitié du TK# final {finalTk} (A9.61)',
+    '{vehicle} brûle : le DR To Kill {dr} vaut au plus la moitié du TK# final {limit} (C7.6)',
   'game.describe.swAssembled': '{rule} : {unit} assemble {sw}',
   'game.describe.onceDrNmcConcealment':
     'chaque MMC en Good Order non empilé avec un leader en Good Order fait un NMC',

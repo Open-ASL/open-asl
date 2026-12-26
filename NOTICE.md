@@ -34,6 +34,9 @@ pictures in place of VASL's silhouettes. The numbers, symbols and layout are sti
 unchanged; the pictures are new, made for this project with an image model, and released under the
 same licence. Their sources are in `tools/counter-art/art/`.
 
+The Offboard Artillery Battery Access chits (`apps/web/art/markers/oba-chit-*.webp`) are drawn for
+this project on VASL's counter bevel by `tools/counter-art/src/chits.ts`, under the same licence.
+
 The VASL boards are original artwork drawn by their VASL authors as recreations of the
 published game boards; they are not scans. The counter art likewise reproduces the published
 counter designs as the VASL artists drew them.
@@ -59,8 +62,9 @@ The VASL module's `Credits.txt`, reproduced as required:
 
 ## High-resolution board art
 
-`apps/web/art/boards/<letter>.webp` for boards m, n, o, t, u, v, w, x, y and z are Neal Ulen's
-high-resolution redraws (https://asl-players.net), at twice the VASL board geometry, used with his
+`apps/web/art/boards/<letter>.webp` for boards m, n, o, t, u, v, w, x, y and z, and their variants and
+overlays in `apps/web/art/boards/<letter>/` (PTO, winter, out-of-season grain and orchards, scenario maps), are
+Neal Ulen's high-resolution redraws (https://asl-players.net), at twice the VASL board geometry, used with his
 permission. They may not be redistributed apart from Open ASL without his permission. Each redraw is a
 uniform stretch of the VASL board,
 so the hex grids, the line-of-sight rasters and the per-hex terrain data for these boards are still

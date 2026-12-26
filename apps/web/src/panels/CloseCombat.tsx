@@ -19,6 +19,10 @@ import {
   type CcAttackPreview,
   captureDrm,
   captureIllegal,
+  atmmCandidates,
+  atmmUnitIllegal,
+  defOf,
+  isVehicleDef,
 } from '@asl/rules';
 import { playSfx } from '../audio/engine';
 import { Die, displayDice } from '../fx/DiceTray';
@@ -533,7 +537,9 @@ function Panel({ env, resolving, decision, owner, waitingOn, sideName, run, chec
     // Empty groups go (the dashed card takes new ones); one stays when there is nothing else.
     // A heroic leader named on an attack he has left no longer uses his heroic DRM in it (ASLRB A15.21).
     const kept = gs.filter((g) => g.attackers.length + g.targets.length > 0).map((g) => (g.heroic && g.heroic.some((h) => !g.attackers.includes(h)) ? toggleHeroicIn(g, g.heroic.find((h) => !g.attackers.includes(h))!) : g));
-    const list = kept.length ? kept : [{ attackers: [], targets: [] }];
+    // An ATMM Check is made by the attack's own units only (ASLRB C13.7): one that left the attack no longer checks.
+    const trimmed = kept.map((g) => (g.atmm && g.atmm.some((a) => !g.attackers.includes(a)) ? { ...g, atmm: g.atmm.filter((a) => g.attackers.includes(a)) } : g));
+    const list = trimmed.length ? trimmed : [{ attackers: [], targets: [] }];
     setDraft({ ...draft, groups: list, current: Math.min(current, list.length - 1) });
     setError(null);
   };
@@ -625,7 +631,8 @@ function Panel({ env, resolving, decision, owner, waitingOn, sideName, run, chec
     if (step === 'withdraw') return;
     if (step === 'arrange') {
       const m = /^stack:(.+)$/.exec(zone);
-      if (m && m[1] !== id) {
+      // Dropped back on the unit he already sits on: nothing to change, so nothing is sent.
+      if (m && m[1] !== id && m[1] !== u.stackedOn) {
         const err = run({ type: 'stack.leaderOn', leader: id, on: m[1]! });
         setError(err);
         if (!err) playSfx('ui.flip');
@@ -749,6 +756,15 @@ function Panel({ env, resolving, decision, owner, waitingOn, sideName, run, chec
     // Full ASL: each heroic leader attacking uses his leadership or his heroic -1, not both (ASLRB A15.21, A15.24): a chip
     // per heroic leader toggles it; the engine's reason greys it.
     const heroics = full ? ccHeroicChips(env, g) : [];
+    // Full ASL: the ATMM chip of an attack on a vehicle (ASLRB C13.7), greyed with the engine's reason.
+    const vsVehicle = ready && g.targets.length === 1 && !!env.state.pieces[g.targets[0]!] && isVehicleDef(defOf(env, env.state.pieces[g.targets[0]!]!));
+    const atmmWho = full && vsVehicle ? atmmCandidates(env, g.attackers, g.targets[0]!) : [];
+    const atmmWhy = full && vsVehicle && !atmmWho.length ? (g.attackers.map((a) => atmmUnitIllegal(env, a, g.targets[0]!)).find(Boolean) ?? null) : null;
+    const toggleAtmm = (e: { stopPropagation(): void }) => {
+      e.stopPropagation();
+      if (atmmWhy) return setError(plain(atmmWhy));
+      setGroups(groups.map((x, j) => (j === i ? (x.atmm ? (({ atmm: _a, ...rest }) => rest)(x) : { ...x, atmm: atmmWho }) : x)), i);
+    };
     const toggleHeroic = (id: PieceId) => (e: { stopPropagation(): void }) => {
       e.stopPropagation();
       const next = toggleHeroicIn(g, id);
@@ -767,6 +783,11 @@ function Panel({ env, resolving, decision, owner, waitingOn, sideName, run, chec
           <button type="button" className={`cc-capture${g.capture ? ' on' : ''}${capWhy ? ' off' : ''}`} title={capWhy ? plain(capWhy) ?? '' : t('panels.closeCombat.captureTitle')} onClick={toggleCapture}>
             ⛓ {t(g.capture ? 'panels.closeCombat.captureOn' : 'panels.closeCombat.capture')}
             {capDrms.length > 0 && <small>{capDrms.join(' · ')}</small>}
+          </button>
+        )}
+        {full && vsVehicle && (
+          <button type="button" className={`cc-capture${g.atmm ? ' on' : ''}${atmmWhy ? ' off' : ''}`} title={atmmWhy ? plain(atmmWhy) ?? '' : t('panels.closeCombat.atmmTitle')} onClick={toggleAtmm}>
+            🧲 {t(g.atmm ? 'panels.closeCombat.atmmOn' : 'panels.closeCombat.atmm')}
           </button>
         )}
         {heroics.map((h) => (

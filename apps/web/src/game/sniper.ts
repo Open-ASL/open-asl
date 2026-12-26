@@ -133,6 +133,11 @@ export function sniperTargetName(env: QueryEnv, token: string, attacker?: SideId
   if (token === SNIPER_RANDOM) return t('game.sniper.randomSelection');
   if (token.startsWith('cz:')) return t('game.sniper.concealedUnit', { n: token.slice(3) });
   if (token.startsWith('u:')) return t('game.sniper.unseenUnit', { n: token.slice(2) });
+  // The Inherent crew of an unarmored vehicle (ASLRB A14.33).
+  if (token.startsWith('vc:')) {
+    const v = env.state.pieces[token.slice(3)];
+    return t('game.sniper.inherentCrew', { vehicle: v ? pieceLabel(env, v) : token.slice(3) });
+  }
   const p = env.state.pieces[token];
   return p ? pieceLabel(env, p) : token;
 }

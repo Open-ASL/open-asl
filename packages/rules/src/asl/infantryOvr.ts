@@ -13,6 +13,7 @@ import { isTi } from './labor';
 import { minefieldKnownTo } from './mineTb';
 import { openMandatoryTpbf } from './tpbf';
 import { wireKnownTo } from './wire';
+import { ffeAtHex } from './ffeEnter';
 import { noteOriginalDr } from '../common/dice';
 import { isPrisoner } from './prisoners';
 
@@ -59,7 +60,7 @@ import { isPrisoner } from './prisoners';
  * - Capture: "Should the SMC be eliminated or captured" (A4.152): the MPh CC is ordinary CC, so a capture attempt (A20.22,
  *   `asl/capture.ts`) may be declared in it; a captured SMC is the Guard's prisoner (A20.5) and the OVR units go on as
  *   after an elimination, the Guard taking him along (A20.53). Berserk units neither take prisoners nor are captured (A20.2).
- * Not here: hexside TEM of a wall or hedge the LOS crosses (no such hexside on the boards), FFE, and Japanese and Human
+ * Not here: hexside TEM of a wall or hedge the LOS crosses (no such hexside on the boards), and Japanese and Human
  * Wave OVR (G1.4, A25.234). A berserk MMC's OVR (A15.432: no NTC, no doubled MF, no slip-away) is asked for by the
  * `ovr.berserk` query (`asl/charge.ts`).
  */
@@ -173,7 +174,7 @@ export function slipAwayHexes(env: QueryEnv, smcId: PieceId): HexId[] {
       return !cap || personnelAt(env, h, p.side).filter((x) => !!smc(env, x)).length < cap.smc;
     })
     .sort();
-  const restricted = (h: HexId) => !!minefieldKnownTo(env, h, attacker) || !!wireKnownTo(env, h, attacker) || openToAttacker(env, h);
+  const restricted = (h: HexId) => !!minefieldKnownTo(env, h, attacker) || ffeAtHex(env, h, 'any') || !!wireKnownTo(env, h, attacker) || openToAttacker(env, h);
   const free = accessible.filter((h) => !restricted(h));
   return free.length ? free : accessible;
 }
@@ -367,7 +368,7 @@ export const aslInfantryOvrModule: RuleModule = {
       validate: (env, a) => {
         const o = moveState(env)?.ovr;
         if (!o) return 'No Infantry OVR in progress';
-        return slipAwayHexes(env, o.smc).includes(a.hex) ? null : `The SMC may not be put in ${a.hex}: an adjacent Accessible Location free of enemy units, not a minefield, Wire or Open Ground while another is left (ASLRB A4.151)`;
+        return slipAwayHexes(env, o.smc).includes(a.hex) ? null : `The SMC may not be put in ${a.hex}: an adjacent Accessible Location free of enemy units, not a minefield, FFE, Wire or Open Ground while another is left (ASLRB A4.151)`;
       },
       resolve(ctx, a, d) {
         const ms = moveState(ctx)!;

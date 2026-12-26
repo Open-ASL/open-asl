@@ -102,7 +102,8 @@ export interface FireLoc {
   blaze?: BlazeRecord;
   flames: FlameRecord[];
 }
-export type FireSource = 'kindle' | 'ft' | 'he' | 'dc' | 'wp' | 'spread' | 'heavy' | 'gust' | 'rubble' | 'ssr' | 'mol';
+/** `wreck`: spread from a burning wreck (ASLRB B25.14, `asl/wreckBlaze.ts`). */
+export type FireSource = 'kindle' | 'ft' | 'he' | 'dc' | 'wp' | 'spread' | 'heavy' | 'gust' | 'rubble' | 'ssr' | 'mol' | 'wreck' | 'bombardment' | 'rcl';
 
 export const fireState = (env: QueryEnv): Record<LocId, FireLoc> => (env.state.ext[FIRE_EXT] as Record<LocId, FireLoc> | undefined) ?? {};
 export const fireAt = (env: QueryEnv, loc: LocId): FireLoc | undefined => fireState(env)[loc];
@@ -207,7 +208,8 @@ export const FIRE_PROC = {
 } as const;
 export type KindleMolFn = (ctx: Ctx, unit: PieceId, loc: LocId) => boolean;
 export interface TryFlameOpts {
-  source: 'ft' | 'he' | 'dc' | 'wp';
+  /** 'rcl': a recoilless rifle's Backblast on an Original 11 (ASLRB C12.4). */
+  source: 'ft' | 'he' | 'dc' | 'wp' | 'rcl';
   /**
    * A FT's Flame (B25.12): the EC DRM applies in rubble too, but not in a building (official Q&A to B25.12 [Gen25.1; An89;
    * An95w; An96]: "Does the EC DRM modify the DR ... in a building hex? In a Rubble hex? A. No. Yes.").
@@ -219,6 +221,8 @@ export interface TryFlameOpts {
   drm?: number;
   /** The `drm`'s parts as shown in the DR's explanation (by default the number alone). */
   explain?: string[];
+  /** A DR already made that serves as the Flame DR (a WP FFE's resolution DR, ASLRB C3.76); none: one is rolled. */
+  dice?: [number, number];
 }
 export type TryFlameFn = (ctx: Ctx, loc: LocId, opts: TryFlameOpts) => boolean;
 
@@ -228,7 +232,7 @@ function tryFlameBase(ctx: Ctx, loc: LocId, opts: TryFlameOpts): boolean {
   const ec = opts.noEc ? 0 : opts.ecInRubble && !inBuilding(ctx, loc) ? ecDrm(ctx) : ecDrm(ctx, loc);
   const fort = isFortified(ctx, loc) ? -1 : 0;
   const drm = ec + fort + (opts.drm ?? 0);
-  const roll = ctx.roll(`Flame DR in ${loc}`);
+  const roll = opts.dice ? { total: opts.dice[0] + opts.dice[1], dice: opts.dice } : ctx.roll(`Flame DR in ${loc}`);
   const flame = roll.total + drm >= n.kindle;
   // The Fortified -1 is secret until it changes the outcome (B23.94, read with B23.911 as the +1 TEM): only then is it
   // shown in the DR, and the Location revealed.
@@ -842,7 +846,7 @@ export const aslFireModule: RuleModule = {
           const add = Math.max(0, cap - already(h));
           if (add > 0) parts.push({ label: out ? `+${add} firing out of a Blaze` : `+${add} Blaze (smoke)`, hex: h, drm: add });
         };
-        const on = (h: HexId) => blazeSmokeOn(env, h, c.from, c.to, ablaze.get(h)!, blazeSmokeLevels(env, h));
+        const on = (h: HexId) => columnOnLos(env, h, c.from, c.to, ablaze.get(h)!, blazeSmokeLevels(env, h));
         if (ablaze.has(from)) {
           const o = on(from);
           if (o.on) push(from, o.within);
@@ -1178,7 +1182,7 @@ export function clearanceDrm(env: QueryEnv, loc: LocId, units: PieceId[], direct
  * At an end hex the LOS spans the heights from that end to the other end's (A24.4 EX: firing down through, but not out
  * of, the smoke in its own hex); elsewhere it is the thread's height there.
  */
-function blazeSmokeOn(env: QueryEnv, hex: HexId, from: LocId, to: LocId, base: number, levels: number): { on: boolean; within: boolean } {
+export function columnOnLos(env: QueryEnv, hex: HexId, from: LocId, to: LocId, base: number, levels: number): { on: boolean; within: boolean } {
   const ground = statics(env).map.hex(hex)?.elevation ?? 0;
   const [hf, ht] = [heightOf(env, from) - ground, heightOf(env, to) - ground];
   const covers = (y: number) => base <= y && y < base + levels;

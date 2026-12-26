@@ -120,7 +120,7 @@ export const hud = {
   'hud.hud.ammoShort': 'MUN. {short}',
   'hud.hud.short': 'À COURT',
   'hud.hud.pfTitle':
-    'Tirs de Panzerfaust restants au camp {side} : {left} sur {cap} pour ce scénario (SK4 4.4.2 ; un tir est consommé quand un test de PF en trouve un)',
+    'Tirs de Panzerfaust restants au camp {side} : {left} sur {cap} pour ce scénario ({rule} ; un tir est consommé quand un test de PF en trouve un)',
   'hud.hud.pf': 'PF',
   'hud.hud.setup': 'SETUP',
   'hud.hud.phaseRPh': 'RPh',

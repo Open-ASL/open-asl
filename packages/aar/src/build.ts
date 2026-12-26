@@ -55,7 +55,7 @@ function hexOfUnit(env: { statics: unknown; state: GameState }, unit: string): s
   const p = env.state.pieces[unit];
   if (!p) return null;
   if (p.loc.kind === 'hex') return hexName(env, p.loc.hex);
-  if (p.loc.kind === 'held') return hexOfUnit(env, p.loc.by);
+  if (p.loc.kind === 'held' || p.loc.kind === 'aboard') return hexOfUnit(env, p.loc.by);
   // A prisoner stands where its Guard does (ASLRB A20.5).
   if (p.loc.kind === 'guarded') return hexOfUnit(env, (p.loc as { by: string }).by);
   const last = p.tags['lastHex'];

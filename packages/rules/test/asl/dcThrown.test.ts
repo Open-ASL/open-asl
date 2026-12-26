@@ -568,7 +568,11 @@ describe('Residual FP after a DC Thrown at an AFV in Defensive First Fire (Q&A [
     while (engine.currentDecision(s)?.kind === 'firstFire') s = act(engine, s, { type: 'defPass' }).state;
     s = act(engine, s, { type: 'move.step', to: 'uM6' }).state;
     expect(engine.currentDecision(s)).toMatchObject({ kind: 'firstFire', owner: 'ru' });
-    return act(engine, s, { type: 'defFire', decl: throwDecl('r', 'rdc', 'uM6', { vsVehicle: 'pz' }) });
+    const r = act(engine, s, { type: 'defFire', decl: throwDecl('r', 'rdc', 'uM6', { vsVehicle: 'pz' }) });
+    // The AFV may answer with a Gun Duel (ASLRB C2.2401); it declines.
+    if (engine.currentDecision(r.state)?.kind !== 'gunDuel') return r;
+    const r2 = act(engine, r.state, { type: 'gunDuel.decline' });
+    return { ...r2, events: [...r.events, ...r2.events] };
   }
 
   it('a Final Position DR of 8 or less and a To Kill DR that is no dud: 6 Residual FP (12 less two columns); none after a dud', () => {

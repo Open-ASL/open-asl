@@ -714,8 +714,14 @@ export const aslFortificationsModule: RuleModule = {
       id: 'asl.fort.redact',
       ext: FORT_EXT,
       redactExt: (slice, viewer, env) => shownState(slice as FortState, viewer, env),
-      events: ['asl.fort.placed', 'asl.fort.revealed', 'asl.fort.dummies', 'asl.fort.grown', 'asl.fort.removed'],
+      events: ['asl.fort.placed', 'asl.fort.revealed', 'asl.fort.dummies', 'asl.fort.grown', 'asl.fort.removed', 'asl.fort.mines'],
       redactEvent(ev, viewer, env) {
+        if (ev.type === 'asl.fort.mines') {
+          const p = ev.payload as { counter: FortRecord; seen: boolean };
+          if (viewer === p.counter.side) return ev;
+          const c = p.seen ? shownCounter(p.counter, viewer) : null;
+          return c ? { ...ev, payload: { counter: c, seen: true } } : null;
+        }
         if (ev.type === 'asl.fort.removed') {
           const p = ev.payload as { id: string; hidden?: true };
           return !p.hidden || viewer === p.id.split('.')[0] ? ev : null;
@@ -768,6 +774,16 @@ export const aslFortificationsModule: RuleModule = {
       },
     });
 
+    // A minefield's factors changed by a HE Concentration FFE (B28.62, B28.45): the record replaced. "The opponent does not
+    // have to inform the FFE/bomb player if a minefield is eliminated/reduced": `seen` says whether the other side's view of
+    // the counter changes (a Known counter whose strength was shown); otherwise the event is the owner's alone.
+    r.event<{ counter: FortRecord; seen: boolean }>({
+      type: 'asl.fort.mines',
+      apply(d, p) {
+        const st = d.ext[FORT_EXT] as FortState | undefined;
+        if (st) d.ext[FORT_EXT] = { ...st, counters: st.counters.map((c) => (c.id === p.counter.id ? p.counter : c)) };
+      },
+    });
     // A foxhole dug beside an existing one grows it: 1S to 2S to 3S (B27.12).
     r.event<{ id: string; capacity: 1 | 2 | 3 }>({
       type: 'asl.fort.grown',

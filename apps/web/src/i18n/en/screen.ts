@@ -107,10 +107,32 @@ export const screen = {
   'screen.setup.inTheOpen': 'Set up in the open',
   'screen.setup.hidden': 'Set up hidden',
   'screen.setup.hip': 'Hidden Initial Placement',
+  /** The tooltip of screen.setup.inTheOpen on a Gun marked for Hidden Initial Placement. */
+  'screen.setup.inTheOpenHint': 'Undo Hidden Initial Placement: the Gun and its crew set up on the board, where the enemy can see them',
   'screen.setup.hipHintFull':
     'The Gun and its crew stay off the board until they act, are found, or out of Concealment Terrain a Good Order enemy unit sees them (ASLRB A12.34)',
   'screen.setup.hipHint':
     'The Gun and its crew stay off the board until they fire, move or are found (SK4 6.4)',
+  'screen.setup.notEmplaced': 'Set up non-Emplaced',
+  'screen.setup.emplaced': 'Set up Emplaced',
+  'screen.setup.notEmplacedHint':
+    'A Gun need not set up Emplaced: it then has no Emplacement TEM and may not use Hidden Initial Placement (ASLRB C11.3, A12.34)',
+  'screen.setup.emplacedHint': 'The Gun sets up Emplaced again, as a Gun that qualifies does by default (ASLRB C11.3)',
+  'screen.setup.hipNotEmplaced': 'A Gun set up non-Emplaced may not use Hidden Initial Placement (ASLRB A12.34)',
+  'screen.setup.hipCarried': 'A Gun in tow or en portee lies in its vehicle: it is not hidden on its own',
+  'screen.setup.hookSetup': 'Hook the {gun} up to the {vehicle}',
+  'screen.setup.unhookSetup': 'Set the {gun} up unhooked from the {vehicle}',
+  'screen.setup.hookSetupHint':
+    'The Gun starts in tow, limbered and never Emplaced; its vehicle tows it from its first MPh (ASLRB C10.1, C11.3)',
+  'screen.setup.unhookSetupHint': 'The Gun sets up on the ground with its crew again',
+  'screen.setup.porteeSetup': 'Load the {gun} en portee on the {vehicle}',
+  'screen.setup.unloadPorteeSetup': 'Set the {gun} up off the {vehicle}',
+  'screen.setup.porteeSetupHint':
+    'The Gun starts carried on the vehicle, its Covered Arc the vehicle\'s front or rear (ASLRB C10.5, C10.53)',
+  'screen.setup.unloadPorteeSetupHint': 'The Gun sets up on the ground with its crew again',
+  'screen.setup.porteeRear': 'Face the Gun over the vehicle\'s rear',
+  'screen.setup.porteeFront': 'Face the Gun over the vehicle\'s front',
+  'screen.setup.porteeFacingHint': 'A Gun en portee has the vehicle\'s VCA or its rear as its Covered Arc (ASLRB C10.53)',
   'screen.setup.deploy': 'Deploy {unit} into two half-squads',
   'screen.setup.deployHint':
     'Replace this squad with two half-squads: the first keeps its hex and weapons, the second joins the tray (SK4 8.4; ASLRB A2.9)',
@@ -343,6 +365,15 @@ export const screen = {
     '{hex}: {mp} MP, {left} left. The {vehicle} is there: move on before the MPh ends, or one of them is flipped to its wreck side (SK4 3.3.2)',
 
   /** Full ASL Bypass (ASLRB A4.32, A4.34): the numbered corner handles on the map. */
+  /** Canister (ASLRB C8.4): `vertex` is the three hexes meeting there, "N7-O7-O8". */
+  'screen.canister.vertex': 'Canister at the {vertex} vertex: preview it',
+  'screen.canister.vertexTurn': 'Canister at the {vertex} vertex (turning the Gun): preview it',
+  'screen.canister.fire': 'Fire Canister at {vertex}',
+  'screen.canister.turnFire': 'Turn the Gun and fire Canister at {vertex}',
+  'screen.canister.fireHint': 'No To Hit roll: one IFT DR attacks every Location at the vertex',
+  'screen.canister.preview': 'Preview Canister at {vertex}',
+  'screen.canister.none': 'No Canister vertex here',
+  'screen.canister.noneHint': 'Canister is fired at a vertex two hexsides away: pick one of the numbered corners',
   'screen.bypass.traceTo': "Trace {hex}'s LOS to the {corner} corner",
   /** A hexside along the map edge, named by the offboard hex beyond it. */
   'screen.bypass.mapEdge': '{hexside} (the map edge)',
@@ -403,6 +434,33 @@ export const screen = {
 
   /** Full ASL Sniper placement (ASLRB A14.2): the handle's tag and the badge of the hex pointed at. */
   'screen.sniper.moveTag': 'MOVE SNIPER',
+  /** `count` is how many weapons may Bore Sight. */
+  /** Bombardment before play (ASLRB C1.81). `count` the areas the firer may choose among. */
+  'screen.bombard.hint': 'Click the map to choose the area to bombard: a whole board, or two adjacent halfboards ({count} areas). Click again to step through the areas holding that hex.',
+  /** `area` an area name below; `count` its hexes. */
+  'screen.bombard.hintChosen': '{area}: {count} hexes, in red. Six dr will spare the rows they name; every other hex takes its checks. Click again for another area holding that hex.',
+  'screen.bombard.fire': 'Bombard {area}',
+  'screen.bombard.fireNone': 'Bombard',
+  'screen.bombard.fireHint': 'Fire the Bombardment: six dr spare their rows, then each other hex of the area takes its checks (C1.81, C1.82)',
+  'screen.bombard.pickFirst': 'Choose the area on the map first',
+  'screen.bombard.notInArea': 'That hex is in no area the Bombardment may cover (C1.81)',
+  'screen.bombard.areaBoard': 'board {board}',
+  'screen.bombard.areaWest': 'the west halves of boards {a} and {b} (A-Q)',
+  'screen.bombard.areaEast': 'the east halves of boards {a} and {b} (Q-GG)',
+  'screen.bombard.areaHalves': 'halfboards {list}',
+  'screen.boreSight.hint':
+    'As the Scenario Defender you may Bore Sight one Location for each Gun, vehicle Main Armament, MMG, HMG and light mortar ({count} here, amber): pick one on the map, then click a green Location. A shot there by its own crew takes Case M -2 (ASLRB C6.4-C6.42)',
+  'screen.boreSight.hintPicked':
+    '{weapon}: click a green Location to Bore Sight it (outside its hex, in its LOS, within its Normal Range, 16 hexes at most); click another amber hex for another weapon (ASLRB C6.42)',
+  /** `list` is the recorded weapons and Locations, comma separated. */
+  'screen.boreSight.recorded': 'Bore Sighted (only you see these until claimed): {list}',
+  'screen.boreSight.recordItem': '{weapon} → {loc}',
+  'screen.boreSight.badge': 'BS {weapon}',
+  'screen.boreSight.clearTag': 'CLEAR',
+  'screen.boreSight.clearHint': 'Clear this weapon\'s Bore Sighted Location',
+  'screen.boreSight.chooseGreen': 'Click a green Location for the picked weapon',
+  'screen.boreSight.pickWeapon': 'Pick a weapon first: click an amber hex',
+  'screen.boreSight.done': 'Bore Sighting done',
   'screen.sniper.placeTag': 'PLACE SNIPER',
   'screen.sniper.reachBadge': {
     one: 'Sniper · {count} enemy-occupied hex within six',
@@ -534,6 +592,10 @@ export const screen = {
   'screen.lane.rightHint': "The Alternate Hex Grain's right-side hexes (ASLRB A9.221)",
   /** The badge on a MG's hex: `mg` names it. */
   'screen.lane.fieldOfFire': '{mg} Field of Fire (A9.21)',
+  /** On each hex of a recoilless rifle's Backblast Zone while its shot is aimed. */
+  /** The chip on the hex of a LATW fired with the Backblast (Desperation) attack: everyone in its Location takes it. */
+  'screen.latw.desperation': 'Backblast: 1 FP on all here',
+  'screen.rcl.backblastZone': 'Backblast Zone: friendly units TI (C12.3)',
 
   /** The moving stack's badge on the map, built in steps: `badge` is what it says so far (its MF/MP left). */
   'screen.moveBadge.bypass': '{badge} · BYPASS',
@@ -695,6 +757,14 @@ export const screen = {
     '{bog}; uses every MP it has left, and it may still stop (SK4 1.1.1)',
 
   /** Into a Woods-Road or Orchard-Road hex along the road (SK1 1.1.1, SK4 1.1.1): the road or the trees. */
+  'screen.pushWheel.title': 'Push into {hex}',
+  'screen.pushWheel.push': 'Push {where}({mf} MF, DRM {drm})',
+  'screen.pushWheel.lowAmmo': 'Place Low Ammo on {gun}, then push {where}({mf} MF, DRM {drm})',
+  'screen.pushWheel.road': 'along the road ',
+  'screen.pushWheel.woods': 'into the woods ',
+  'screen.pushWheel.pushHint': 'Make the Manhandling DR for this hex.',
+  'screen.pushWheel.lowAmmoHint':
+    'A Low Ammo counter goes on the Gun before the DR: -2 to this and every later Manhandling DR, and its B# becomes an X# with a new B# one less (ASLRB C10.3, D3.71).',
   'screen.roadOrWoods.road': 'Along the road ({mf} MF)',
   'screen.roadOrWoods.orchardRoadHint':
     'Keeps the road bonus. Against Defensive First Fire: -1 FFMO from a firer whose LOS stays on the road in this hex (SK4 1.1.1 Orchard-Road)',
@@ -973,6 +1043,8 @@ export const screen = {
 
   /** Setting up hidden by a special rule: `rule` names it. */
   'screen.setupHide.ssr': 'SSR',
+  /** The rule named when the units hiding are a Field Phone's Observer and his stack (full ASL). */
+  'screen.setupHide.fieldPhone': 'ASLRB C1.23: a Field Phone and its Observer',
   'screen.setupHide.showUnit':
     'Show {unit} and its weapons: hidden units are placed on the map when they fire or move or an enemy unit enters or tries to enter the hex ({rule})',
   'screen.setupHide.hideUnit':
@@ -984,6 +1056,9 @@ export const screen = {
   /** Added to the hint above (`hint`) when the stack holds a Gun that may use HIP. */
   'screen.setupHide.gunHip':
     '{hint}; a Gun hides by HIP with its crew (SK4 6.4), free of the allowance',
+  /** As screen.setupHide.gunHip, in a full ASL game. */
+  'screen.setupHide.gunHipFull':
+    '{hint}; an Emplaced Gun hides by HIP with its manning crew (ASLRB A12.34), free of the allowance',
   /** Added to the hint above: `se` squad equivalents of the rule's `count` are hidden so far. */
   'screen.setupHide.quota': {
     one: '{hint}; {se} of {count} squad equivalent hidden so far',
@@ -1091,8 +1166,9 @@ export const screen = {
 
   /** A vehicle's Movement Phase (SK3, SK4 3.3.2, 7.5, 7.6). `n` in sM{n} is the Smoke Mortar's number. */
   'screen.vehicleMove.smokeMortarHere': 'Smoke Mortar here (sM{n})',
+  /** `rule` (here and in the smoke hints below): `ruleCite`, the Starter Kit or the ASLRB number. */
   'screen.vehicleMove.smokeMortarHereHint':
-    'DR ≤ {n} (+1 BU, +2 while not stopped, plus any Hindrance on the way) places Dispersed Smoke (+2) here for 1 MP; a miss costs nothing (SK4 7.5)',
+    'DR ≤ {n} (+1 BU, +2 while not stopped, plus any Hindrance on the way) places Dispersed Smoke (+2) here for 1 MP; a miss costs nothing ({rule})',
   'screen.vehicleMove.moveWaiter': 'Move {vehicle}',
   /** `mover` names the units still moving; `count` is how many. */
   'screen.vehicleMove.stillMoving': {
@@ -1116,6 +1192,36 @@ export const screen = {
   'screen.vehicleMove.redMpHint': 'Red MP: a Mechanical Reliability DR each start (SK4 3.3.2)',
   'screen.vehicleMove.startHint': 'Then click a green hex ahead; turn the hull to go elsewhere',
   'screen.vehicleMove.stayPut': 'stay put (no start MP)',
+  'screen.towing.withSmc': ' (with {units})',
+  'screen.towing.limber': 'Limber {gun}',
+  'screen.towing.limberHint': 'Its crew limbers it for towing (ASLRB C10.2): neither may fire for the rest of the Player Turn; then pick its Covered Arc on the map (the current spine keeps it)',
+  'screen.towing.unlimber': 'Unlimber {gun}',
+  'screen.towing.unlimberHint': 'Its crew unlimbers it to fire normally again (ASLRB C10.2): neither may fire for the rest of the Player Turn; then pick its Covered Arc on the map',
+  'screen.towing.hook': 'Hook up {gun}',
+  'screen.towing.hookLoad': 'Hook up {gun} and load its crew',
+  'screen.towing.hookHint': 'Half the vehicle\'s MP, two-thirds for a circled M# (ASLRB C10.11); done after Defensive First Fire, if the crew is still unpinned and in Good Order; Gun, crew and vehicle are then TI. Pick the Gun\'s Covered Arc on the map',
+  'screen.towing.unhook': 'Unhook {gun}',
+  'screen.towing.unhookHint': 'Half the vehicle\'s MP, two-thirds for a circled M# (ASLRB C10.12): a crew or HS aboard gets out with the Gun, which is TI and may not be pushed this Player Turn. Pick its Covered Arc on the map',
+  'screen.towing.abandon': 'Abandon {vehicle}',
+  'screen.towing.abandonHint': 'The Inherent crew bails out in Good Order and the vehicle is Abandoned (ASLRB D5.41); its Passengers get out beneath it',
+  'screen.towing.abandonUnhook': 'Abandon it and unhook {gun}',
+  'screen.towing.abandonUnhookHint': 'The crew bails out and unhooks the towed Gun as it does (ASLRB D5.41, C10.12); pick the Gun\'s Covered Arc on the map',
+  'screen.towing.portee': 'Load {gun} en portee on {vehicle}',
+  'screen.towing.porteeHint': 'The crew spends its whole MPh (ASLRB C10.51); if still unpinned and in Good Order, the Gun goes into the vehicle facing its front, and crew and vehicle are TI',
+  'screen.towing.porteeRear': 'Load {gun} en portee on {vehicle}, facing the rear',
+  'screen.towing.porteeRearHint': 'As loading en portee, with the Gun facing the vehicle\'s rear (ASLRB C10.53)',
+  'screen.towing.unportee': 'Unload {gun} from {vehicle}',
+  'screen.towing.unporteeHint': 'The crew spends its whole MPh (ASLRB C10.51) to set the Gun down beside the vehicle',
+  'screen.towing.reenter': 'Enter {vehicle} as its crew',
+  'screen.towing.reenterHint': 'The crew spends its whole MPh and becomes the vehicle\'s Inherent crew (ASLRB D5.42); the vehicle may move next Player Turn',
+  'screen.towing.reenterHook': 'Enter {vehicle} and hook up {gun}',
+  'screen.towing.reenterHookHint': 'As entering it, and hooking the Gun up too (ASLRB D5.42, C10.11); pick the Gun\'s Covered Arc on the map',
+  'screen.passengers.board': 'Board {vehicle}',
+  'screen.passengers.boardHint': 'One MF to get in (ASLRB D6.4): they are aboard once the move ends, if still unpinned and in Good Order; the vehicle keeps a quarter of its MP for each MF they have left',
+  'screen.passengers.unload': 'Unload Passengers',
+  'screen.passengers.unloadHint': 'Unload {units} beneath the vehicle (ASLRB D6.5): a quarter of its MP; they may move on with what is left of four MF before any other unit moves',
+  'screen.passengers.routBeneath': 'Rout {unit} beneath the vehicle',
+  'screen.passengers.routBeneathHint': 'A broken Passenger may stay aboard, free of rout requirements, or rout beneath its Stopped vehicle, which takes its whole rout (ASLRB D6.1, D5.311)',
   'screen.vehicleMove.stayPutHint':
     'Begin its MPh stopped where it stands: Delay, point the turret, fire Bounding First Fire or use its smoke dispenser, then start (1 MP) or end its move (ASLRB D3.3; SK4 3.3.2.2)',
   'screen.vehicleMove.wreck': 'flip to wreck',
@@ -1141,11 +1247,11 @@ export const screen = {
   'screen.vehicleMove.tcaHint': 'TCA: {spine} · pick a hexspine on the map',
   'screen.vehicleMove.smokeMortar': 'Smoke Mortar (sM{n})',
   'screen.vehicleMove.smokeMortarHint':
-    'Right-click a hex 1 to 3 hexes away, in the AFV\'s LOS and Turret Covered Arc, and choose "Smoke Mortar here" (SK4 7.5)',
+    'Right-click a hex 1 to 3 hexes away, in the AFV\'s LOS and Turret Covered Arc, and choose "Smoke Mortar here" ({rule})',
   /** `kind` and `n` make the dispenser's notation (sD7, sP5…). */
   'screen.vehicleMove.smokeDispenser': 'Smoke dispenser ({kind}{n})',
   'screen.vehicleMove.smokeDispenserHint':
-    'DR ≤ {n} (+1 BU) places Dispersed Smoke (+2) in this hex for 1 MP; a miss costs nothing (SK4 7.5)',
+    'DR ≤ {n} (+1 BU) places Dispersed Smoke (+2) in this hex for 1 MP; a miss costs nothing ({rule})',
   'screen.vehicleMove.exit': 'Exit the map',
   'screen.vehicleMove.exitHint': 'Leave the map',
   'screen.vehicleMove.exitMp': 'Exit the map · {mp} MP',
@@ -1430,6 +1536,11 @@ export const screen = {
   'screen.reaction.hintLeaderFpf':
     'CCV {ccv}: DR < CCV destroys the vehicle, = Immobilizes; +2 while it is Non-Stopped, −1 if CE; FPF: a NMC on the DR',
   'screen.reaction.withLabel': '{unit} with {leader}: CC Reaction Fire',
+  /** CC Reaction Fire after an ATMM Check (full ASL). */
+  'screen.reaction.atmmLabel': '{unit}: CC Reaction Fire with an ATMM',
+  'screen.reaction.withAtmmLabel': '{unit} with {leader}: CC Reaction Fire with an ATMM',
+  'screen.reaction.atmmHint':
+    'ATMM Check dr first (ASLRB C13.7): +1 HS/crew, +1 CX, +1 non-armored vehicle; 1-3 gives the attack -3 (not on an Original 12), an Original 6 pins (CCV -1)',
   /** `ccv` is screen.reaction.ccvLeader or ccvLeaderFired. */
   'screen.reaction.ccvLeader': '{ccv} (+1 for the leader)',
   'screen.reaction.ccvLeaderFired': '{ccv} (+1 for the leader) −1 (already fired)',
@@ -1447,6 +1558,9 @@ export const screen = {
   'screen.pfWay.infantryNoBackblast': 'At Infantry in a building or a Gun · +2 To Hit',
   'screen.pfWay.infantryBackblast': 'At Infantry in a building or a Gun · Backblast',
   'screen.pfWay.infantry': 'At Infantry in a building or a Gun',
+  /** Why the +2 way is greyed: only the Backblast attack lets it fire from here (full ASL). */
+  'screen.pfWay.desperationOnly': 'From here only with the Desperation penalty: the Backblast attack on everyone in the Location (ASLRB C13.8, C13.81)',
+  'screen.pfWay.pinnedBackblast': 'A pinned firer may not take the +2 instead of the Backblast (ASLRB C13.8)',
   /** `label` is one of the ways above. */
   'screen.pfWay.directed': '{label} · directed by {leader}',
   'screen.pfWay.directedHint':
@@ -1454,9 +1568,9 @@ export const screen = {
   'screen.pfWay.unit': 'Panzerfaust: {unit}',
   'screen.pfWay.unitGroup': 'Panzerfaust: {unit}…',
   'screen.pfWay.left': {
-    one: '{count} PF shot left this scenario; a PF check dr ≤ 3 first (SK4 4.4.2), then pick the target hex',
+    one: '{count} PF shot left this scenario; a PF check dr ≤ 3 first ({rule}), then pick the target hex',
     other:
-      '{count} PF shots left this scenario; a PF check dr ≤ 3 first (SK4 4.4.2), then pick the target hex',
+      '{count} PF shots left this scenario; a PF check dr ≤ 3 first ({rule}), then pick the target hex',
   },
 
   /** A Gun's or ordnance SW's fire entries (SK4 3.2.4, 3.3.3, 6.8); `name` is the weapon (screen.gunFire.atVehicle for a MG). */
@@ -1469,12 +1583,15 @@ export const screen = {
   'screen.gunFire.swFiredOwnFpToo':
     'The {sw} has fired this phase (a SW cannot use Intensive Fire); the unit holding it has fired its own FP this phase too',
   'screen.gunFire.swHolderFirstFire':
-    'The unit holding the {sw} is marked First Fire, and the {sw} with it (SK4 3.3.3); a SW cannot use Intensive Fire',
+    'The unit holding the {sw} is marked First Fire, and the {sw} with it ({rule}); a SW cannot use Intensive Fire',
   /** `ife` is the IFE shot's own label. */
   'screen.gunFire.ifeAdjacent': '{name}: {ife} at an adjacent unit',
   'screen.gunFire.ifeFpf': '{name}: {ife} as FPF',
   'screen.gunFire.ifeSff': '{name}: {ife} as Subsequent First Fire',
   'screen.gunFire.fire': 'Fire {name}',
+  /** Two SMC firing a recoilless rifle together; `pair` names them ("9-1 + 8-1"). */
+  'screen.gunFire.rclPair': 'Fire ({pair}, no penalty)',
+  'screen.gunFire.rclPairHint': 'Two SMC of its nationality fire a recoilless rifle without penalty; neither may direct other fire this Player Turn, and no leader directs the shot (ASLRB C12.21)',
   'screen.gunFire.intensive': 'Intensive Fire: {name}',
   'screen.gunFire.intensiveHint': 'One more shot after losing ROF: +2 To Hit, B# -2 (SK4 3.2.4)',
   'screen.gunFire.intensiveHintAsl': 'One more shot after losing ROF: +2 To Hit, B# -2 (ASLRB C5.6)',
@@ -1486,14 +1603,14 @@ export const screen = {
   'screen.gunFire.intensiveCrewHintAsl':
     'Its crew is marked First Fire: one shot as Intensive Fire at an adjacent hex, +2 To Hit, B# -2 (ASLRB A8.4, C5.6)',
   'screen.gunFire.ifeAdjacentHint':
-    'Marked First Fire: its IFE fires at an adjacent unit at half FP (doubled for PBF), B# -2 (SK4 3.3.3, 6.8)',
+    'Marked First Fire: its IFE fires at an adjacent unit at half FP (doubled for PBF), B# -2 ({rule})',
   'screen.gunFire.againIntensive': '{name} again (Intensive)',
   'screen.gunFire.againIntensiveHint':
-    'A Gun marked First Fire fires again only as Intensive Fire (SK4 3.3.3)',
+    'A Gun marked First Fire fires again only as Intensive Fire ({rule})',
   'screen.gunFire.ifeFpfHint':
-    'Final Protective Fire like a MG: half FP (doubled for PBF), B# -2; then its crew takes a NMC on the original DR (SK4 3.3.1, 6.8)',
+    'Final Protective Fire like a MG: half FP (doubled for PBF), B# -2; then its crew takes a NMC on the original DR ({rule})',
   'screen.gunFire.ifeSffHint':
-    'Subsequent First Fire like a MG: half FP, B# -2; not Intensive Fire (SK4 6.8)',
+    'Subsequent First Fire like a MG: half FP, B# -2; not Intensive Fire ({rule})',
   'screen.gunFire.fireHint': 'Choose how the Gun fires, then pick the target',
   /** As fireHint, for a SW fired as ordnance (a LATW, a Light Mortar, a MG at a vehicle); `sw` is its name ("PSK"). */
   'screen.gunFire.fireHintSw': 'Choose how the {sw} fires, then pick the target',
@@ -1530,18 +1647,19 @@ export const screen = {
   'screen.vehicleTurn.turnTurret': 'turn turret',
   'screen.vehicleTurn.turnBoth': 'turn hull and turret',
   'screen.vehicleTurn.note': 'no MP; {after}',
+  /** `rule`: SK4 3.3.2 in a Starter Kit game, ASLRB C3.22 in full ASL. */
   'screen.vehicleTurn.hint':
-    'Turn without MP at the end of the phase, instead of firing (SK4 3.3.2); {after}. Pick a hexspine on the map.',
+    'Turn without MP at the end of the phase, instead of firing ({rule}); {after}. Pick a hexspine on the map.',
   'screen.vehicleTurn.hullFirst': 'pick the hull first',
   'screen.vehicleTurn.bothHint':
-    "Turn the hull and the turret together without MP at the end of the phase, instead of firing (SK4 3.3.2); {after}. Pick the hull's hexspine, then the turret's.",
+    "Turn the hull and the turret together without MP at the end of the phase, instead of firing ({rule}); {after}. Pick the hull's hexspine, then the turret's.",
   'screen.vehicleTurn.withoutFiring': 'turn without firing',
 
   /** A vehicle's machine guns (SK4 7.8); lowercase, as these may follow its name. `mgs` lists them with their FP. */
   'screen.vehicleFire.mg': 'fire {mg}',
   'screen.vehicleFire.mgs': 'fire MGs ({mgs})',
   'screen.vehicleFire.mgsHint':
-    'BMG through the hull arc, CMG through the turret arc, AAMG only CE; then pick the target. A target outside an arc turns the hull for the BMG (the turret riding round with it) and the turret for the CMG first; firing together, the attack pays the worst Covered Arc DRM (SK4 7.8)',
+    'BMG through the hull arc, CMG through the turret arc, AAMG only CE; then pick the target. A target outside an arc turns the hull for the BMG (the turret riding round with it) and the turret for the CMG first; firing together, the attack pays the worst Covered Arc DRM ({rule})',
   /** `ma` is the MA's caliber, `ife` its IFE FP. */
   'screen.vehicleFire.ife': 'fire MA IFE + MGs ({ma} IFE {ife} + {mgs})',
   'screen.vehicleFire.ifeHint':
@@ -1554,6 +1672,9 @@ export const screen = {
     "without firing: ends the Gun and crew's fire this phase, and they cannot move this Player Turn",
   'screen.gunTurn.hint':
     'Covered Arc: {spine} · turn without firing: the Gun and crew are done firing this phase and cannot move this Player Turn (SK4 3.2.4).',
+  /** As screen.gunTurn.hint, in a full ASL game. */
+  'screen.gunTurn.hintFull':
+    'Covered Arc: {spine} · turn without firing at the end of this fire phase, while the crew could still fire it: the Gun and crew are done firing this phase; in the PFPh they cannot move this Player Turn, though the Gun may still fire in the AFPh (ASLRB C3.22).',
 
   /** Free turns in Motion (SK4 3.3.2.1); Q/E and A/D are the keys. */
   'screen.motionFacing.vcaHint': 'VCA: {spine} · pick a hexspine on the map (Q/E)',
@@ -1645,6 +1766,133 @@ export const screen = {
     "Contact on a dr ≤ {contact}; the salvo lands at the start of the AFPh, perhaps off target. The observer is marked Prep Fire. His LOS to the hex is checked when you call: without one, this phase's attempt is spent.",
   'screen.obaCall.oneObserver': '{label}: {observer} observes',
   'screen.obaCall.observer': '{observer} observes',
+  /** Full ASL Offboard Artillery (ASLRB C1.2, C1.22, C1.63): calling a battery at the start of the PFPh/DFPh. */
+  'screen.obaContact.contact': 'Radio Contact ({battery})',
+  'screen.obaContact.phone': 'Field Phone Contact ({battery})',
+  'screen.obaContact.maintain': 'Maintain Contact ({battery})',
+  'screen.obaContact.offboard': 'Offboard Observer: call the {battery}',
+  'screen.obaContact.hint': 'DR ≤ {need}{drm}; made, a Battery Access chit is drawn in front of both players. An Original 12 breaks the radio down. The Observer may do nothing else this phase{noMove} (C1.2, C1.6).',
+  'screen.obaContact.hintMission': 'DR ≤ {need}{drm}; made, no Battery Access chit is drawn, as the battery has a SR or FFE onboard. An Original 12 breaks the radio down. The Observer may do nothing else this phase{noMove} (C1.2, C1.21, C1.6).',
+  'screen.obaContact.hintPhoneMission': 'DR ≤ 11{drm}; made, no Battery Access chit is drawn, as the battery has a SR or FFE onboard. An Original 12 eliminates the Field Phone. The Observer may do nothing else this phase{noMove} (C1.21, C1.23, C1.6).',
+  'screen.obaContact.hintPhone': 'DR ≤ 11{drm}; made, a Battery Access chit is drawn in front of both players. An Original 12 eliminates the Field Phone. The Observer may do nothing else this phase{noMove} (C1.23, C1.6).',
+  'screen.obaContact.hintOffboard': 'Contact is automatic (C1.63); a Battery Access chit is drawn in front of both players.',
+  'screen.obaContact.noMove': ', nor move in the MPh',
+  'screen.obaContact.drm': ' ({drm} Maintenance)',
+  'screen.obaContact.plane': 'Observation Plane: call the {battery}',
+  'screen.obaContact.hintPlane': 'DR ≤ {need}{drm}; made, a Battery Access chit is drawn in front of both players. The plane must first sight a target (E7.61).',
+  'screen.obaContact.ir': 'Contact for an IR Fire Mission ({battery})',
+  'screen.obaContact.irHint': 'Contact DR ≤ {need}{drm}, declaring an IR Fire Mission: with Access, the Observer fires an IR in place of an AR, three in all, one a phase (E1.931).',
+  'screen.ir.mortar': 'Fire IR ({mortar})…',
+  'screen.ir.mortarHint': 'An IR Usage dr ≤ 4, then its To Hit DR: pick the hex on the map, then its method (E1.931, E1.932).',
+  'screen.ir.oba': 'Fire IR…',
+  'screen.ir.obaHint': 'IR {n} of the IR Fire Mission\'s three: pick the hex on the map, then its method (E1.931, E1.932).',
+  'screen.plane.sight': 'Observation Plane ({battery})…',
+  'screen.plane.sightHint': 'A Sighting TC: pick its Friendly Board Edge hex, then the hex of the planned Blast Area (E7.61).',
+  'screen.plane.sightHereHint': 'A Sighting TC from this edge hex: pick the hex of the planned Blast Area (E7.61).',
+  'screen.planeMistake.hint': '{battery}: a Mistaken Attack falls on one of the closest units in the plane\'s LOS: click its hex on the map, or pick it here (E7.62).',
+  'screen.planeMistake.unit': '{unit} ({hex})',
+  'screen.obaMission.group': 'Fire Mission ({battery})',
+  'screen.obaMission.groupHint': 'The Artillery Request, the Spotting Round and the Fire for Effect (C1.3-C1.4)',
+  'screen.obaMission.choiceHint': 'With a SR or FFE onboard, one of these must be chosen before the side fires or ends the phase (C1.33, C1.34)',
+  'screen.obaMission.mustHint': 'He sees neither its Blast Height nor a Known enemy unit beside it: Correct or Cancel it (C1.335)',
+  /** Rocket OBA (ASLRB C1.9): the AR that is its FFE:1, and the Fire Missions it may not use. */
+  'screen.obaMission.rocketAr': 'Rocket FFE…',
+  'screen.obaMission.rocketArHint': 'Click a hex the Observer sees: the AR is not checked for Accuracy, its Error is automatic, and a FFE:1 lands where it ends, with Harassing Fire\'s 19-hex Blast Area at full FP (C1.9)',
+  'screen.obaMission.rocketMissions': 'Other Fire Missions',
+  'screen.obaMission.rocketMissionsHint': 'Rocket OBA fires HE Concentration only (C1.9)',
+  'screen.obaMission.ar': 'Place an AR…',
+  'screen.obaMission.arHint': 'Click any hex on the map. Its LOS is checked once the AR is down; then the Accuracy dr (≤ {need}) or an Error DR, and the SR lands. His OBA actions end for the phase (C1.3, C1.31, C1.322).',
+  'screen.obaMission.leaveSr': 'Leave the SR',
+  'screen.obaMission.leaveSrHint': 'The SR stays where it is; the battery does nothing more this phase (C1.331).',
+  'screen.obaMission.leaveFfe': 'Leave the FFE',
+  'screen.obaMission.leaveFfeHint': 'The FFE stays and is resolved this phase (C1.334, C1.5).',
+  'screen.obaMission.ffeNow': 'Fire the FFE without Contact',
+  'screen.obaMission.ffeNowHint': 'No Contact attempt this phase: the FFE is resolved now, and a Contact held is lost (C1.5, C1.22).',
+  'screen.obaMission.ffeWaitGroup': 'FFE ({battery})',
+  'screen.obaMission.ffeWaitHint': 'The FFE is resolved at the start of this phase: attempt Contact first, or fire it without (C1.5, C1.22).',
+  'screen.obaMission.correctSr': 'Correct the SR…',
+  'screen.obaMission.correctSrHint': 'Click a hex within 18 of the SR for the new AR; an error strays at most one hex for each three Corrected (C1.4).',
+  'screen.obaMission.correctFfe': 'Correct the FFE…',
+  'screen.obaMission.correctFfeHint': 'Click a hex within 3 of the FFE for the new AR (C1.4).',
+  /** E7.62: the opponent's Correction of a Mistaken Attack's FFE that was not accurately placed. */
+  'screen.obaMission.correctMistaken': 'Correct the Mistaken Attack FFE…',
+  'screen.obaMission.correctMistakenHint': 'Click a hex within 3 of the FFE and nearer the unit it fell on, or the original AR (E7.62, C1.4).',
+  'screen.obaMission.movePlane': 'Move the Observation Plane…',
+  /** E7.61: the owner changes the plane's hex at will. */
+  'screen.plane.move': 'Move the Observation Plane ({battery})…',
+  'screen.plane.moveHint': 'Click the Friendly Board Edge hex it observes from: its Aerial LOS Checks are made from there from now on. A target it has sighted stays sighted (E7.61).',
+  'screen.obaMission.movePlaneHint': 'You control the plane for this Fire Mission: click the owner\'s Friendly Board Edge hex it observes from; your Correction AR needs its LOS from there (E7.61, E7.62, C1.3).',
+  'screen.obaMission.mistakenHint': 'A Mistaken Attack FFE not accurately placed: it must be Corrected toward the unit it fell on or the original AR before it attacks (E7.62)',
+  'screen.obaMission.correctConvert': 'Correct, then Convert…',
+  'screen.obaMission.correctConvertHint': 'Predesignate Conversion: Correct the SR (+1 Accuracy drm at 7-12 hexes, +2 at 13-18), then it becomes a FFE:1 of the Fire Mission named now (C1.332, C1.7).',
+  'screen.obaMission.convert': 'Convert to FFE:1',
+  'screen.obaMission.convertHint': 'The SR becomes a FFE:1 in its hex, resolved this phase; its Fire Mission is announced now (C1.333, C1.5, C1.7).',
+  'screen.obaMission.missionHint.he': 'HE Concentration: the hex and the six around it attacked at the battery\'s FP (C1.5).',
+  'screen.obaMission.missionHint.harass': 'Harassing Fire: 19 hexes at the Harassing column, a blue FFE; no LOS Hindrance (C1.72).',
+  'screen.obaMission.missionHint.smoke': 'SMOKE: no HE attack, a SMOKE counter in each Blast Area hex, Dispersed in the DFPh (C1.71).',
+  'screen.obaMission.missionHint.wp': 'WP: WP in each Blast Area hex; every vulnerable unit there takes a NMC (C1.71, C3.76).',
+  'screen.obaMission.missionHint.barrage': 'Barrage: nine hexes along the Pre-Registered Hex Grain, on the Barrage FP column; +1 Hindrance; only from a Barrage-capable hex (E12.1, E12.5).',
+  'screen.obaMission.missionHint.smokeBarrage': 'SMOKE Barrage: a SMOKE counter in each of the nine Barrage hexes; only from a Barrage-capable hex (E12.6).',
+  'screen.obaMission.missionHint.wpBarrage': 'WP Barrage: WP in each of the nine Barrage hexes; only from a Barrage-capable hex (E12.6, C1.71).',
+  'screen.obaMission.preRegDirect': 'FFE:1 on a Pre-Registered hex',
+  'screen.obaMission.preRegDirectHint': 'No SR: the AR in a Pre-Registered hex becomes a FFE:1 of the Fire Mission named; Accurate on a dr ≤ 4 (C1.731, C1.732).',
+  'screen.obaMission.preRegNone': 'No Pre-Registered hex is left to this battery (C1.73)',
+  'screen.obaMission.cancelSr': 'Cancel the SR',
+  'screen.obaMission.cancelSrHint': 'The SR comes off; an AR may be placed again (C1.336).',
+  'screen.obaMission.cancelFfe': 'Cancel the FFE',
+  'screen.obaMission.cancelFfeHint': 'The FFE comes off and the Fire Mission ends; Battery Access must be drawn for again (C1.337, C1.35).',
+  'screen.obaMission.ffeCSr': 'Replace the FFE:C with a SR',
+  'screen.obaMission.ffeCSrHint': 'A SR takes its place, to be left or Corrected (C1.341).',
+  'screen.obaMission.ffeCConvert': 'Convert the FFE:C to FFE:1',
+  'screen.obaMission.ffeCConvertHint': 'A new FFE:1 in its hex, of the Fire Mission announced now (C1.342, C1.7).',
+  'screen.obaMission.ffeCRemove': 'Remove the FFE:C',
+  'screen.obaMission.ffeCRemoveHint': 'It comes off; an AR may be placed (C1.343).',
+  'screen.obaMission.done': 'Done for this phase',
+  'screen.obaMission.doneHint': "This battery's and its Observer's OBA actions are over for the phase (C1.21, C1.3, C1.322).",
+  'screen.obaMission.stopPick': 'Stop choosing a hex',
+  'screen.obaMission.stopPickHint': 'Put the AR away for now (Esc)',
+  'screen.obaCancel.hint': 'The {battery} AR in {hex} found no LOS from its Observer. You may Cancel that battery\'s current Fire Mission: its SR or FFE comes off and its Battery Access is lost (C1.3).',
+  'screen.obaCancel.cancel': 'Cancel the Fire Mission',
+  'screen.obaCancel.keep': 'Let it stand',
+  'screen.obaPreReg.hint': 'Before either side sets up, click the hexes on the map your Pre-Registered batteries will know. They stay secret until a Fire Mission uses one (C1.73). Click a chosen hex again to take it back.',
+  'screen.obaPreReg.battery': '{battery}: {hexes} ({n} of {of})',
+  'screen.obaPreReg.clear': 'Clear',
+  'screen.obaPreReg.record': 'Record',
+  'screen.obaPreReg.recordHint': 'Record these hexes, secretly (C1.73)',
+  'screen.obaPreReg.recordNotYet': 'Choose every battery\'s Pre-Registered hexes first',
+  /** E12.2: a recorded hex made Barrage-capable: `n` of its two Barrage hexes picked. */
+  'screen.obaPreReg.barrage': '{hex}: Barrage hexes ({n} of 2)',
+  'screen.obaPreReg.barrageHint': 'Make this hex Barrage-capable: click two hexes adjacent to it and not to each other on the map (E12.2). Click again to stop.',
+  'screen.obaPreReg.barrageRocket': 'A rocket OBA battery cannot be used for any type of Barrage (E12.1)',
+  'screen.obaPreReg.barragePicking': 'Click two hexes adjacent to {hex} and not to each other: its Barrage alignment (E12.2). Every Barrage-capable hex of a battery has the same alignment.',
+  'screen.obaPreReg.barrageNotAdjacent': 'A Barrage hex is adjacent to the Pre-Registered hex (E12.2)',
+  'screen.obaPreReg.barrageTwo': 'Two Barrage hexes: click one again to take it off first (E12.2)',
+  'screen.obaPreReg.barrageAdjacentPair': 'The two Barrage hexes may not be adjacent to each other (E12.2)',
+  'screen.obaPreReg.barrageHalf': 'Pick the second Barrage hex, or take the first off (E12.2)',
+  'screen.creepRecord.hint': 'Before anything is set up, record your Creeping Barrage on the map, secretly: its Pre-Registered hex, its Barrage alignment parallel to the edge your units enter along, its Aiming Hex on the opposite edge along a Hex Grain of that hex, when it Corrects and for how many Game Turns (E12.71).',
+  'screen.creepRecord.battery': '{battery}: from {hex} toward {aim}, {turns} Game Turns',
+  'screen.creepRecord.pickHex': 'Pre-Registered hex',
+  'screen.creepRecord.pickHexHint': 'Click the hex it first falls on; the Aiming Hex moves to the nearest one it may have (E12.71)',
+  'screen.creepRecord.pickGrain': 'Barrage alignment',
+  'screen.creepRecord.pickGrainHint': 'Click two hexes adjacent to the Pre-Registered hex, not to each other, in a line parallel to your entry edge (E12.2, E12.71)',
+  'screen.creepRecord.pickAim': 'Aiming Hex',
+  'screen.creepRecord.pickAimHint': 'Click a hex on the opposite edge along a Hex Grain or Alternate Hex Grain of the Pre-Registered hex (E12.71)',
+  'screen.creepRecord.pickingHex': 'Click the Pre-Registered hex on the map.',
+  'screen.creepRecord.pickingGrain': 'Click the Barrage hexes beside the Pre-Registered hex ({n} of 2).',
+  'screen.creepRecord.pickingAim': 'Click the Aiming Hex on the opposite edge.',
+  'screen.creepRecord.noAim': 'No hex of the opposite edge lies along a Hex Grain of this hex (E12.71)',
+  'screen.creepRecord.notParallel': 'Its Barrage alignment must parallel the edge your units enter along (E12.71)',
+  'screen.creepRecord.modeFfe12': 'Corrects in the PFPh and DFPh ("FFE:1-2")',
+  'screen.creepRecord.modeFfe1': 'Corrects in the PFPh only ("FFE:1")',
+  'screen.creepRecord.modeHint': 'Switch between Corrections in your PFPh only and in your PFPh and DFPh (E12.71, E12.731)',
+  'screen.creepRecord.turns': '{n} Game Turns',
+  'screen.creepRecord.turnsHint': 'The Game Turns it is used, pre-Game Turns included (E12.71, E12.76)',
+  'screen.creepRecord.turnsMin': 'It is used for at least one Game Turn (E12.71)',
+  'screen.creepRecord.turnsMax': 'No more Game Turns than the scenario has',
+  'screen.creepRecord.record': 'Record',
+  'screen.creepRecord.recordHint': 'Record the Creeping Barrage, secretly (E12.71)',
+  'screen.creepCorrect.hint': '{battery} Corrects two hexes along its Hex Grain toward its Aiming Hex; two hexes qualify: click one on the map (E12.74).',
+  'screen.obaMission.notNow': 'Not now: wait for your own decision',
 
   /** The wheel of one chit in the stack card. */
   'screen.chit.deselect': 'Deselect',
@@ -2018,6 +2266,64 @@ export const screen = {
   'screen.hdChoice.tem': '{terrain} TEM +{tem}',
   'screen.hdChoice.temNeed': '{terrain} TEM +{tem} (hit on {need} or less)',
 
+  /**
+   * Full ASL Gun Duels (ASLRB C2.2401): `firer` declared Defensive First Fire at the moving `vehicle`; `drm` is its total
+   * Gun Duel DRM (Firer-Based and Acquisition To Hit DRM). A button is one Bounding First Fire answer: `ammo` and the
+   * vehicle's own Gun Duel `drm`.
+   */
+  'screen.gunDuel.hint':
+    '{firer} declares a shot at {vehicle} (Gun Duel DRM {drm}). Answer with a Gun Duel at the firer? The lower Gun Duel DRM fires first; equal ones roll off, both To Hit DR made first (ASLRB C2.2401).',
+  'screen.gunDuel.hintAgain':
+    '{firer} declares another shot at {vehicle} (Gun Duel DRM {drm}, its ROF counted). Answer with another Gun Duel? Each side\'s printed ROF counts as a negative DRM (ASLRB C2.2401).',
+  'screen.gunDuel.declareFirst': 'Gun Duel, {ammo} ({drm}): fire first',
+  'screen.gunDuel.declareSecond': 'Gun Duel, {ammo} ({drm}): fire after it',
+  'screen.gunDuel.declareDrOff': 'Gun Duel, {ammo} ({drm}): roll off',
+  'screen.gunDuel.declareHint': 'Bounding First Fire at the firer with no CA change; the shot that fires second is void if its firer is eliminated, broken, stunned or shocked first (ASLRB C2.2401)',
+  /** `mgs`: the vehicle's MGs answering together (C2.2401 "/other-FP"). */
+  'screen.gunDuel.declareMgFirst': 'Gun Duel, {mgs} ({drm}): fire first',
+  'screen.gunDuel.declareMgSecond': 'Gun Duel, {mgs} ({drm}): fire after it',
+  'screen.gunDuel.declareMgDrOff': 'Gun Duel, {mgs} ({drm}): roll off',
+  /**
+   * Full ASL C5.33: the vehicle (`vehicle`, its Gun Duel DRM `drm`) declared Bounding First Fire before spending any MP; the
+   * DEFENDER may answer with an attack of a unit in the Location it fires at. `attack` names that attack.
+   */
+  'screen.gunDuel.hintBff':
+    '{vehicle} declares Bounding First Fire before spending any MP (Gun Duel DRM {drm}). Declare a Gun Duel with the units it fires at? A lower Gun Duel DRM fires first; an equal one rolls off (ASLRB C5.33).',
+  'screen.gunDuel.attackShot': '{weapon} {ammo}',
+  'screen.gunDuel.attackPf': 'PF ({unit})',
+  'screen.gunDuel.bffFirst': 'Gun Duel, {attack} ({drm}): fire first',
+  'screen.gunDuel.bffDrOff': 'Gun Duel, {attack} ({drm}): roll off',
+  'screen.gunDuel.declareBffHint': 'Defensive First Fire at the vehicle before it spends any MP; the shot that fires second is void if its firer is eliminated, broken, stunned or shocked first (ASLRB C5.33, C2.2401)',
+  'screen.gunDuel.declineBffHint': "The vehicle's Bounding First Fire is resolved now",
+  'screen.gunDuel.decline': 'No Gun Duel',
+  'screen.gunDuel.declineHint': 'The Defensive First Fire shot is resolved now; the vehicle may still fire later in its move',
+
+  /**
+   * Full ASL Multiple Hits (ASLRB C3.8): `weapon` scored two hits at `target`. An option is one Effects DR: `dr` the dice
+   * ("3+3=6"); on a vehicle `location` (hull/turret), `facing`, `tk` the Final TK# and `result` what the DR does; on the
+   * Infantry Target Type `result` the IFT results per Location.
+   */
+  'screen.multipleHit.hintRoll':
+    '{weapon} hit {target} on Original Doubles: two hits (ASLRB C3.8). Roll the second IFT DR and use either, or keep the first? A rolled DR equal to the enemy SAN activates his Sniper even if not used (A14.1).',
+  'screen.multipleHit.hintPick': '{weapon} hit {target} on Original Doubles: two hits (ASLRB C3.8). Which Effects DR does the shot use?',
+  'screen.multipleHit.roll': 'Roll the second DR',
+  'screen.multipleHit.rollHint': 'Roll a second IFT DR, then use either one (ASLRB C3.8)',
+  'screen.multipleHit.keep': 'Keep the first: {option}',
+  'screen.multipleHit.keepHint': 'Use the first IFT DR and make no second (Q&A to ASLRB A14.1 & C3.8)',
+  'screen.multipleHit.useFirst': 'First hit: {option}',
+  'screen.multipleHit.useSecond': 'Second hit: {option}',
+  'screen.multipleHit.optionVtt': 'DR {dr}, {location} {facing}, TK {tk}: {result}',
+  'screen.multipleHit.optionItt': 'DR {dr}: {result}',
+  'screen.multipleHit.hull': 'hull',
+  'screen.multipleHit.turret': 'turret',
+  'screen.multipleHit.tk.kill': 'kill',
+  'screen.multipleHit.tk.shock': 'Shock',
+  'screen.multipleHit.tk.immobilized': 'Immobilized',
+  'screen.multipleHit.tk.possibleShock': 'possible Shock',
+  'screen.multipleHit.tk.stun': 'Stun',
+  'screen.multipleHit.tk.none': 'no effect',
+  'screen.multipleHit.tk.dud': 'dud',
+
   /** Wall Advantage at the end of the RPh (ASLRB B9.322). */
   'screen.waRph.hintAttacker':
     'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a roadblock, then go on (the ATTACKER first, then the DEFENDER; ASLRB B9.322).',
@@ -2137,6 +2443,8 @@ export const screen = {
   'screen.setupGuns.entry': '{gun} in {hex}: {arc}',
   'screen.setupGuns.ca': 'Covered Arc {spine}',
   'screen.setupGuns.needsCa': 'needs a Covered Arc',
+  'screen.setupGuns.inTow': 'in tow',
+  'screen.setupGuns.enPortee': 'en portee',
   'screen.setupGuns.hip': 'hidden (HIP)',
 
   /** Units set up hidden by special rule; `groups` lists the OB groups, joined by ", ". */
@@ -2335,11 +2643,18 @@ export const screen = {
     'Leave the map here (costs the MF of entering the offboard hex)',
   /** Manhandling a Gun: `gun` and `end` are bold, `m` the Gun's manhandling number. */
   'screen.moveComposer.manhandle':
-    'Manhandling {gun}: click a green hex to push it there (double MF, a DR against M{m}). Right-click the stack to {end}.',
+    'Manhandling {gun}: click a green hex to push it there, as it faces or turned a new way (double MF, a DR against M{m}). Right-click the stack to {end}.',
   'screen.moveComposer.endItsMove': 'end its move',
+  /** Pushing a manhandled Gun into the next hex (SK4 6.5); `hex` names it. */
+  'screen.manhandle.push': 'Push the Gun into {hex}',
+  'screen.manhandle.pushHint': 'The Gun keeps its Covered Arc. Double MF, a DR against its M# (SK4 6.5)',
+  'screen.manhandle.pushTurn': 'Push the Gun into {hex} and turn it',
+  'screen.manhandle.pushTurnHint':
+    'Pick its new Covered Arc on the ring, then the push is made: the Gun turns only if the push succeeds (SK4 6.5)',
+  'screen.manhandle.turnNote': 'push it into {hex} facing this way, if the push succeeds',
   /** `drms` lists the DRM every push takes, joined by ", ". */
   'screen.moveComposer.everyPush': 'Every push here: {drms}.',
-  'screen.moveComposer.noLaborCx': 'no Labor or CX',
+  'screen.moveComposer.noLaborCx': 'no Labor, CX, helper or Low Ammo DRM',
   'screen.moveComposer.pushRoadblock': 'A known roadblock hexside crossed adds +2 (ASLRB C10.3).',
   'screen.moveComposer.dashTo':
     'Dash to {hex} (ASLRB A4.63): more than one way leads there; click the amber road hex to cross it, or a numbered corner of a Woods-Road or Building-Road hex to Dash round its obstacle in Bypass (Q&A to A4.63). The stack steps into the road Location at once, and its next step can only be {hex}. Another amber hex changes the end hex; Esc goes back.',
@@ -2482,6 +2797,8 @@ export const screen = {
   'screen.decisionTitle.czOvr': 'Detection: overrun the SMC or go back?',
   'screen.decisionTitle.ovrEvade': 'Overrun: stay or slip away?',
   'screen.decisionTitle.ovrPlace': 'Overrun: where does the SMC go?',
+  'screen.decisionTitle.boreSight': 'Bore Sight Locations (C6.42)',
+  'screen.decisionTitle.bombard': 'Bombardment: designate the area (C1.81)',
   'screen.decisionTitle.sniperPlace': 'Place the Sniper counter (A14.2)',
   'screen.decisionTitle.sniperReposition': 'Reposition the Sniper counter (A14.2)',
   'screen.decisionTitle.sniperChoice': "Choose the Sniper's target (A14.2)",
@@ -2495,12 +2812,19 @@ export const screen = {
   'screen.decisionTitle.secretLength': 'Game length (secret)',
   'screen.decisionTitle.entryStretch': 'Where the force enters',
   'screen.decisionTitle.ccHex': 'Close Combat order',
+  'screen.decisionTitle.obaCancel': 'Cancel the Fire Mission?',
+  'screen.decisionTitle.obaPreReg': 'Pre-Registered hexes',
+  'screen.decisionTitle.creepRecord': 'Creeping Barrage record',
+  'screen.decisionTitle.creepCorrect': 'Creeping Barrage Correction',
+  'screen.decisionTitle.planeMistake': 'Mistaken Attack',
   'screen.decisionTitle.acq': 'Acquired Target',
   'screen.decisionTitle.ccAnnounce': 'Announce Withdrawals for Close Combat',
   'screen.decisionTitle.ccWithdraw': 'Withdraw from Close Combat',
   'screen.decisionTitle.ccArrange': 'Arrange leaders for Close Combat',
   'screen.decisionTitle.ccDeclare': 'Declare Close Combat',
   'screen.decisionTitle.surrender': 'Surrender: take the prisoners, or refuse (A20.21, A20.3)',
+  'screen.decisionTitle.multipleHit': 'Multiple Hits: which Effects DR? (C3.8)',
+  'screen.decisionTitle.gunDuel': 'Gun Duel? (C2.2401)',
   'screen.decisionTitle.hobHarden': 'Heat of Battle: Battle Harden, or refuse? (A15.3)',
   'screen.decisionTitle.integrity': 'Battlefield Integrity: attempt to regain ELR? (A16.3)',
   'screen.decisionTitle.berserkKeep': 'Berserk: which SW does it keep? (A15.431)',

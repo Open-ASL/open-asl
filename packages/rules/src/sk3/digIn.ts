@@ -110,7 +110,7 @@ export const digInModule: RuleModule = {
     r.event<{ weapon: PieceId; target: PieceId; dice: [number, number]; rule?: string }>({ type: 'ssr.dig-in.hullHit', apply() {} });
     // A hit on the hull of a dug-in AFV is a miss: no To Kill roll, no Collateral Attack, no Residual FP.
     r.procedure<ResolveHitFn>(OP.resolveHit, (next) => (ctx: Ctx, sc, hit, targets, results) => {
-      if (sc.shot.targetType === 'VTT' && hit.hit && isDugIn(ctx, sc.targetVehicle) && hitLocationOf(ctx, sc.targetVehicle!, hit.dice, hit.ch) === 'hull') {
+      if (sc.shot.targetType === 'VTT' && hit.hit && isDugIn(ctx, sc.targetVehicle) && (hit.location ?? hitLocationOf(ctx, sc.targetVehicle!, hit.locDice ?? hit.dice, hit.ch)) === 'hull') {
         const rule = digInParams(ctx, pieceOf(ctx, sc.targetVehicle!).side)?.rule;
         ctx.emit('ssr.dig-in.hullHit', { weapon: sc.weapon, target: sc.targetVehicle!, dice: hit.dice, ...(rule ? { rule } : {}) });
         return [];

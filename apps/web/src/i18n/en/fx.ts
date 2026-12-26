@@ -1,4 +1,5 @@
 import type { Catalog } from '..';
+import { fxOba } from './fxOba';
 
 /** The English text of the board's effects (src/fx). */
 export const fx = {
@@ -78,6 +79,9 @@ export const fx = {
   'fx.sniperBeats.effectPinned': 'PINNED',
   'fx.sniperBeats.effectStun': 'STUN',
   'fx.sniperBeats.effectStunRecall': 'STUN · RECALL',
+  'fx.sniperBeats.effectImmobilized': 'IMMOBILIZED',
+  'fx.sniperBeats.effectCrewBroken': 'CREW BROKEN',
+  'fx.sniperBeats.effectCrewPinned': 'CREW PINNED',
   'fx.sniperBeats.effectNone': 'NO EFFECT',
   'fx.sniperBeats.effectDummy': 'DUMMY STACK ELIMINATED',
   'fx.sniperBeats.effectDummies': 'DUMMIES ELIMINATED',
@@ -425,6 +429,12 @@ export const fx = {
   'fx.useGameFx.movedStops': 'moved, and stops',
   'fx.useGameFx.moved': 'moved',
   'fx.useGameFx.burningWreck': 'BURNING WRECK',
+  /** Full ASL: a vehicle's crew after its elimination (ASLRB D5.6) and its Immobilization TC (D5.5). */
+  'fx.useGameFx.crewBailsOut': 'BAILS OUT',
+  'fx.useGameFx.crewSurvives': 'crew survives',
+  'fx.useGameFx.crewLost': 'crew lost',
+  'fx.useGameFx.immobTcPassed': 'TC PASSED',
+  'fx.useGameFx.abandoned': 'ABANDONED',
   'fx.useGameFx.destroyedWord': 'DESTROYED',
   /** AF: Armor Factor. */
   'fx.useGameFx.aerialAf': 'Aerial AF',
@@ -584,4 +594,6 @@ export const fx = {
   /** Buttoned Up. */
   'fx.useGameFx.bu': 'BU',
   'fx.useGameFx.revealed': 'REVEALED',
+
+  ...fxOba,
 } as const satisfies Catalog;

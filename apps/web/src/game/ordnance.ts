@@ -1,6 +1,8 @@
 import type { HexId, PieceId, QueryEnv, SideId } from '@asl/engine';
 import {
+  caAimHex,
   AMMO_NAME,
+  canisterFp,
   hexName,
   ammoColumn,
   ammoKinds,
@@ -20,6 +22,7 @@ import {
   locOf,
   humanize,
   ordnanceDirectorIllegal,
+  spottedDirectorIllegal,
   personnelAt,
   pieceLabel,
   inCoveredArc,
@@ -34,6 +37,8 @@ import {
   heroChoice,
   heroWayIllegal,
   smallMortar,
+  crewServedGun,
+  rclPairFree,
   isHeroLike,
   vehicle,
   attackFp,
@@ -83,7 +88,10 @@ export function gunHexOf(env: QueryEnv, gunId: PieceId): HexId | null {
   if (g.loc.kind === 'hex') return g.loc.hex;
   if (g.loc.kind === 'held') {
     const h = env.state.pieces[g.loc.by];
-    return h?.loc.kind === 'hex' ? h.loc.hex : null;
+    if (h?.loc.kind === 'hex') return h.loc.hex;
+    // Full ASL: a Gun en portee fired by its Passenger crew stands in its vehicle's hex (ASLRB C10.54).
+    const v = h?.loc.kind === 'aboard' ? env.state.pieces[h.loc.by] : undefined;
+    return v?.loc.kind === 'hex' ? v.loc.hex : null;
   }
   return null;
 }
@@ -105,7 +113,8 @@ export function caChangeFor(env: QueryEnv, gunId: PieceId, target: HexId, helper
   const g = env.state.pieces[gunId];
   // A target named by its Location (a cave, ASLRB G11; an upper level) is turned to as its hex.
   const from = at ? map.hex(hexOfLoc(at)) : undefined;
-  const to = map.hex(hexOfLoc(target));
+  // Its own hex during the enemy MPh: turned to the hexside the mover came in through (SK4 3.2.4, `caAimHex`).
+  const to = at && g ? map.hex(caAimHex(env, hexOfLoc(at), target, g.side)) : undefined;
   if (!from || !g || !to) return null;
   // A Light Mortar or other SW has no Covered Arc to turn (SK4 4.5); nor a mortar a lone SMC fires as a light mortar (C9.2).
   if (shotWeaponOf(env, g)?.light || env.query('ordnance.asLightMortar', { weapon: gunId, ...(helper !== undefined ? { helper } : {}) }, false)) return null;
@@ -151,6 +160,59 @@ export interface ShotOption {
   available: boolean;
   /** The leader whose leadership DRM modifies this shot's To Hit DR (`directedShotOptions`). */
   director?: PieceId;
+  /** Full ASL: a Deliberate Immobilization attempt (ASLRB C5.7, Case G). */
+  deliberateImmobilization?: true;
+  /** Full ASL Spotted Fire: the mortar's Spotter (ASLRB C9.3; `spottedShotOptions`). */
+  spotter?: PieceId;
+  /** Full ASL: the shot credited one MP of the moving vehicle's Location, for a series at a worse Case J (ASLRB C6.17). */
+  mpSplit?: true;
+}
+
+/**
+ * The Vehicle Target Type shots again, each credited a single MP of the moving vehicle's Location (ASLRB C6.17 "may be
+ * applied in increments to a series of shots at it"): listed only in Defensive First Fire at a moving vehicle, and only
+ * where that gives more shots than the fewest MP for the best Case J (never in a Gun Duel).
+ */
+export function splitShotOptions(env: QueryEnv, gunId: PieceId, mode: FireMode, options: ShotOption[]): ShotOption[] {
+  const g = env.state.pieces[gunId];
+  const ms = moveState(env);
+  if (!g || !ms?.vehicle || !ms.hex || (mode !== 'first' && mode !== 'subsequentFirst' && mode !== 'fpf')) return options;
+  const out: ShotOption[] = [];
+  for (const o of options) {
+    out.push(o);
+    if (o.type !== 'VTT' || o.deliberateImmobilization || !o.available) continue;
+    const shot = { weapon: gunId, target: ms.hex, targetType: 'VTT' as const, ...(o.ammo ? { ammo: o.ammo } : {}), mpSplit: true as const };
+    if (env.query('ordnance.mpSplitIllegal', { shot, mode, side: g.side, moving: ms.units }, 'no')) continue;
+    out.push({ ...o, mpSplit: true, label: t('game.ordnance.mpSplit', { shot: o.label }), hint: t('game.ordnance.mpSplitHint') });
+  }
+  return out;
+}
+
+/**
+ * Defensive First Fire at a moving vehicle: each Vehicle Target Type shot (its "· one MP" twin and its Deliberate
+ * Immobilization one too) greyed with the engine's reason when the shot would be refused. The target is the moving
+ * vehicle's Location, so the refusal is known before it is picked: in full ASL C6.17 once the weapon's earlier shots there
+ * have used the MP the vehicle spent in that Location ("all MF/MP thusly expended ... may be applied in increments to a
+ * series of shots"), or a Deliberate Immobilization beyond six hexes (C5.71). `intensive`: the entries declare Intensive Fire.
+ */
+export function caseJShotLimits(env: QueryEnv, gunId: PieceId, mode: FireMode, options: ShotOption[], intensive: boolean): ShotOption[] {
+  const g = env.state.pieces[gunId];
+  const ms = moveState(env);
+  if (!g || !ms?.vehicle || !ms.hex || (mode !== 'first' && mode !== 'subsequentFirst' && mode !== 'fpf')) return options;
+  return options.map((o) => {
+    if (o.type !== 'VTT' || !o.available) return o;
+    const shot = {
+      weapon: gunId,
+      target: ms.hex!,
+      targetType: 'VTT' as const,
+      ...(o.ammo ? { ammo: o.ammo } : {}),
+      ...(intensive ? { intensive: true } : {}),
+      ...(o.mpSplit ? { mpSplit: true as const } : {}),
+      ...(o.deliberateImmobilization ? { deliberateImmobilization: true as const } : {}),
+    };
+    const why = env.query('ordnance.illegal', { shot, mode, side: g.side, moving: ms.units }, null);
+    return why ? { ...o, available: false, hint: humanize(env, why) } : o;
+  });
 }
 
 /**
@@ -170,7 +232,7 @@ export function directedShotOptions(env: QueryEnv, gunId: PieceId, options: Shot
     out.push(o);
     if (o.type === 'IFE') continue;
     for (const l of leaders) {
-      const why = ordnanceDirectorIllegal(env, gunId, l.id, g.side, o.type);
+      const why = ordnanceDirectorIllegal(env, gunId, l.id, g.side, o.type) ?? (o.spotter ? spottedDirectorIllegal(env, o.spotter, l.id) : null);
       if (why && /never a Gun/.test(why)) continue;
       const name = pieceLabel(env, l).replace(/^\S+ /, '');
       out.push({
@@ -191,7 +253,7 @@ export function fireMenuHint(env: QueryEnv, weapon: PieceId): string {
   return w && defOf(env, w).kind === 'sw' ? t('screen.gunFire.fireHintSw', { sw: pieceLabel(env, w).replace(/^\S+ /, '') }) : t('screen.gunFire.fireHint');
 }
 
-const TYPE_NAME = { ITT: 'game.ordnance.infantry', ATT: 'game.ordnance.area', IFE: 'game.ordnance.ife', VTT: 'game.ordnance.vehicle' } as const satisfies Record<TargetType, MessageKey>;
+const TYPE_NAME = { ITT: 'game.ordnance.infantry', ATT: 'game.ordnance.area', IFE: 'game.ordnance.ife', VTT: 'game.ordnance.vehicle', CAN: 'game.ordnance.canister' } as const satisfies Record<TargetType, MessageKey>;
 
 /** A shot's label: its Target Type and ammunition, and the Depletion Number of Special Ammo. */
 const shotLabel = (type: (typeof TYPE_NAME)[TargetType], ammo: string, depletion: number | undefined) =>
@@ -241,6 +303,22 @@ export function shotOptions(env: QueryEnv, gunId: PieceId, mode: FireMode): Shot
       out.push({ type: 'VTT', backblast: false, label: t('game.ordnance.vehicleHeatNoBackblast'), hint: vWhy ?? t('game.ordnance.buildingDrm', { effect: vEffect }), available: !vWhy });
       out.push({ type: 'VTT', backblast: true, label: t('game.ordnance.vehicleHeatBackblast'), hint: vWhy ?? t('game.ordnance.buildingBackblast', { effect: vEffect }), available: !vWhy });
     }
+    // Full ASL: the BAZ 45's WP, an Area Target Type shot on the same To Hit Table (ASLRB C13.46).
+    if (statics(env).scenario.ruleset === 'full-asl' && ammoKinds(d).includes('WP')) {
+      const wWhy = ammoUseIllegal(env, g, d, 'WP', 'ATT', mode);
+      const st = ammoStatus(env, g, d, 'WP');
+      const wEffect = t('game.ordnance.latwWpEffect', { toHit: latwToHit(d.latw.th), depletion: st.depletion ?? '—' });
+      const wp = (backblast?: boolean): ShotOption => ({
+        type: 'ATT',
+        ammo: 'WP',
+        ...(backblast !== undefined ? { backblast } : {}),
+        label: backblast === undefined ? shotLabel(TYPE_NAME.ATT, AMMO_NAME.WP, st.depletion) : t(backblast ? 'game.ordnance.wpBackblast' : 'game.ordnance.wpNoBackblast', { depletion: st.depletion ?? '—' }),
+        hint: wWhy ?? (backblast === undefined ? wEffect : backblast ? t('game.ordnance.buildingBackblast', { effect: wEffect }) : t('game.ordnance.buildingDrm', { effect: wEffect })),
+        available: !wWhy,
+      });
+      if (!inBuilding) out.push(wp());
+      else out.push(wp(false), wp(true));
+    }
     return out;
   }
   // Who takes the WP NMC: the units hit (SK4); in full ASL every unit in the Location, friendly ones too, but a non-CE CT AFV
@@ -255,6 +333,8 @@ export function shotOptions(env: QueryEnv, gunId: PieceId, mode: FireMode): Shot
     if (tables.gunColumn(d, type) === null && !(type === 'ATT' && d.ammo.ap && !d.ammo.he)) continue;
     if (d.type === 'MTR' && type === 'ITT') continue;
     for (const ammo of ammoKinds(d)) {
+      // Canister has its own entry below: it is fired at a vertex (ASLRB C8.4).
+      if (ammo === 'CANISTER') continue;
       const smoke = ammo === 'SMOKE' || ammo === 'WP';
       if (type === 'ITT' && smoke) continue;
       if (type === 'ATT' && !smoke && ammo !== 'HE' && !(ammo === 'AP' && dflt === 'AP')) continue;
@@ -280,7 +360,7 @@ export function shotOptions(env: QueryEnv, gunId: PieceId, mode: FireMode): Shot
   if (d.type !== 'MTR' && tables.toHit(d, 'VTT', 1)) {
     const vttDflt: AmmoKind = d.ammo.ap ? 'AP' : dflt;
     for (const ammo of [...new Set<AmmoKind>([vttDflt, ...ammoKinds(d)])]) {
-      if (ammo === 'SMOKE' || ammo === 'WP') continue;
+      if (ammo === 'SMOKE' || ammo === 'WP' || ammo === 'CANISTER') continue;
       const why = maWhy ?? ammoUseIllegal(env, g, d, ammo, 'VTT', mode) ?? noVehicle;
       const st = ammoStatus(env, g, d, ammo);
       const tk = (r: number) => tables.toKill(d, ammo as 'AP' | 'APCR' | 'APDS' | 'HEAT' | 'HE', r);
@@ -295,9 +375,28 @@ export function shotOptions(env: QueryEnv, gunId: PieceId, mode: FireMode): Shot
             : t('game.ordnance.vehicleHint', { ammo: AMMO_NAME[ammo], tk1: tk(1) ?? '—', tk6: tk(6) ?? '—', tk12: tk(12) ?? '—' })),
         available: !why,
       });
+      // Full ASL: the same round as a Deliberate Immobilization attempt, at +5 To Hit (ASLRB C5.7). Whether the target allows
+      // it (range, Hull Down, its lowest hull AF) is told when it is aimed at.
+      const tk0 = isMgOrdnance(d) ? null : tables.toKill(d, ammo as 'AP' | 'APCR' | 'APDS' | 'HEAT' | 'HE', 3);
+      if (statics(env).scenario.ruleset === 'full-asl' && !isMgOrdnance(d) && tk0 !== null) {
+        out.push({
+          type: 'VTT',
+          ...(ammo !== vttDflt ? { ammo } : {}),
+          deliberateImmobilization: true,
+          label: t('game.ordnance.deliberateImmobilization', { ammo: AMMO_NAME[ammo] }),
+          hint: why ?? t('game.ordnance.deliberateImmobilizationHint', { tk: tk0 }),
+          available: !why,
+        });
+      }
     }
   }
   if (d.ife) out.push({ type: 'IFE', label: t('game.ordnance.ifeLabel', { fp: d.ife }), hint: maWhy ?? t('game.ordnance.ifeHint'), available: !maWhy });
+  // Full ASL Canister (ASLRB C8.4): no Target Type; its vertex is picked on the map once it is lined up.
+  if (ammoKinds(d).includes('CANISTER')) {
+    const why = maWhy ?? ammoUseIllegal(env, g, d, 'CANISTER', 'CAN', mode);
+    const st = ammoStatus(env, g, d, 'CANISTER');
+    out.push({ type: 'CAN', ammo: 'CANISTER', label: t('game.ordnance.canisterLabel', { depletion: st.depletion ?? '—', fp: canisterFp(d.caliber) }), hint: why ? humanize(env, why) : t('game.ordnance.canisterHint'), available: !why });
+  }
   return out;
 }
 
@@ -390,7 +489,12 @@ export function smcGunWays(env: QueryEnv, gunId: PieceId, mode: FireMode, side: 
   }
   const helpers = smcGunHelpers(env, gunId, mode, side);
   const out: SmcGunWay[] = [];
-  if (smallMortar(gun(env, env.state.pieces[gunId]!)!))
+  const d = crewServedGun(env, env.state.pieces[gunId]);
+  // Full ASL: two SMC of a recoilless rifle's nationality fire it without penalty, but neither directs other fire this Player
+  // Turn (ASLRB C12.21); one who has already fired or directed other fire makes it a non-qualified shot as for any Gun.
+  if (d?.type === 'RCL' && helpers.length === 1 && rclPairFree(env, gunId, holder, helpers[0]))
+    return [{ kind: 'pair', label: t('screen.gunFire.rclPair', { pair: `${short(holder.id)} + ${short(helpers[0]!)}` }), helpers, disabled: !!why, hint: why ?? t('screen.gunFire.rclPairHint') }];
+  if (d && smallMortar(d))
     out.push({ kind: 'light', label: 'Fire (as a light mortar: no Multiple ROF)', helpers: [], disabled: !!why, hint: why ?? `${short(holder.id)} alone fires it as if a light mortar: no Covered Arc, normal leadership, no Multiple ROF (ASLRB C9.2, A21.13)` });
   const second = helpers.length === 1 ? short(helpers[0]!) : '…';
   const pairWhy = helpers.length ? why : (why ?? (out.length ? 'No other SMC here may fire it with him (ASLRB A21.13)' : null));

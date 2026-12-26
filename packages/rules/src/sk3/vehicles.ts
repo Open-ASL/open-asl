@@ -94,7 +94,8 @@ function placeVehicle(ctx: Ctx, id: PieceId, spec: NonNullable<SetupAction['vehi
   const d = p && vehicle(ctx, p);
   if (!p || !d) return;
   const tags: Record<string, number | boolean> = { [T3.vca]: spec.vca, [T2.ca]: d.turret === 'NT' ? spec.vca : (spec.tca ?? spec.vca) };
-  if (spec.ce ?? d.openTopped) tags[T3.ce] = true;
+  // An unarmored vehicle has no CE status (ASLRB D5.3): a CE asked for at setup is ignored.
+  if ((spec.ce ?? d.openTopped) && !ctx.query('vehicle.cannotCe', { vehicle: id }, null)) tags[T3.ce] = true;
   if (spec.dugIn) tags[T3.dugIn] = true;
   // All vehicles that start offboard start in Motion (SK4 3.3.2), and those a fixed setup starts in Motion.
   const motion = p.loc.kind === 'offboard' || !!spec.motion;

@@ -268,6 +268,27 @@ export const ASL_TESTBED_MOVEMENT_SCENARIO: ScenarioDef = {
 };
 
 /**
+ * T7H: the movement test bed with board u's orchards drawn as shellholes (ASLRB B2), for the shellhole entry options:
+ * Infantry pay one MF to enter one as Open Ground (FFMO there during that MPh, no shellhole TEM) or two MF to be in the
+ * shellhole (+1 TEM) (B2.4, B1.13). Dev fixtures in `packages/content/src/fixtures.ts`.
+ */
+export const ASL_TESTBED_SHELLHOLES_SCENARIO: ScenarioDef = {
+  ...ASL_TESTBED_MOVEMENT_SCENARIO,
+  id: 'asl-testbed-shellholes',
+  number: 'T7H',
+  title: 'T7H Full ASL Test Bed: Shellholes',
+  notes: [...ASL_TESTBED_MOVEMENT_SCENARIO.notes!, 'Shellholes: every orchard of board u is a shellhole hex instead (B2).'],
+  ssr: [
+    ...ASL_TESTBED_MOVEMENT_SCENARIO.ssr,
+    {
+      module: 'redraw-terrain',
+      params: { terrain: { orchard: 'shellholes' } },
+      text: 'Orchards are shellholes: +1 TEM for Infantry not Manhandling, 2 MF to enter, or 1 MF entered as Open Ground (B2.3, B2.4).',
+    },
+  ],
+};
+
+/**
  * The test bed for overstacking (full ASL A5.1, A5.5, A5.11, A5.12, A5.131, A4.72, A10.51, A10.62): the Germans add an 8-0,
  * a 7-0 and a 9-1 (five SMC in one Location count as a HS, A5.5), a 2-2-8 crew and a 2-4-7 HS (the A5.11 EX: two squads
  * and a crew, then a squad or a HS entering); Russians set up in O6 or O10 begin broken (a rout to an overstacked
@@ -1200,5 +1221,392 @@ export const ASL_TESTBED_VICTORY_SCENARIO: ScenarioDef = {
   ],
 };
 
+/**
+ * T26 Full ASL Test Bed: Ordnance (ASLRB C2–C6, C13). Board u, September 1944. The Germans set up on/between hexrows C and P
+ * with a Gun of every class the counter set has, each with its 2-2-8 crew (a 75L and a 50L AT Gun, a 75mm INF Gun, a 105mm
+ * ART Gun, a 20L and a 37L AA Gun with their IFE, an 81mm mortar, the 75mm and 105mm recoilless rifles), a light mortar, the
+ * LATW (PSK, ATR, PF), and three AFVs: the PzKpfw IVJ (Closed-Topped, Slow Traverse turret), the PSW 234/1 (Open-Topped) and
+ * the StuH 42 (non-turreted). The Americans enter wholly along the east edge on Turn 1 with an M4A3 and an M5A1 (Closed-Topped)
+ * and an M8 Armored Car (Open-Topped), a BAZ44, a MMG, a 60mm light mortar, and the 57mm (with a squad) and 75mm (with a
+ * crew) recoilless rifle SW (C12). A side setting up on the map against one entering wholly from
+ * offboard makes the Germans the Scenario Defender (Index "Scenario Attacker/Defender"), so they may Bore Sight (C6.41).
+ * Every force and rule here is test-bed data, written for the purpose. Two German transports (an Opel 6700 truck and a
+ * SdKfz 7 tractor, with a HS and LMG to carry) and an American 2½-ton truck carry Passengers (D6). The counter set has no
+ * PIAT for these sides, so none is here. Dev fixtures that jump to To Hit positions are in `packages/content/src/fixtures.ts`.
+ */
+export const ASL_TESTBED_ORDNANCE_SCENARIO: ScenarioDef = {
+  ...ASL_TESTBED_SCENARIO,
+  id: 'asl-testbed-ordnance',
+  number: 'T26',
+  title: 'T26 Full ASL Test Bed: Ordnance',
+  place: 'Training ground, Lorraine',
+  date: '15 September 1944',
+  month: 9,
+  turns: 5,
+  firstSide: 'am',
+  sides: [
+    { side: 'ge', name: 'German', nationality: 'ge', elr: 3, san: 3, setupFirst: true },
+    { side: 'am', name: 'American', nationality: 'am', elr: 3, san: 3 },
+  ],
+  notes: [
+    'Development test bed for the Full ASL rules: not a historical scenario, and not balanced.',
+    'Ordnance (C2-C6, C12, C13): a Gun of every class (AT, INF, ART, AA with IFE, mortar, recoilless rifle), a light mortar, the U.S. recoilless rifles, the PSK, ATR and PF, Closed- and Open-Topped AFVs and a non-turreted one, and trucks and a tractor that carry Passengers (D6). The Germans are the Scenario Defender (the Americans enter wholly from offboard), so each German Gun, AFV Main Armament, MMG/HMG and light mortar may Bore Sight one Location at setup (C6.4-C6.42).',
+  ],
+  forces: [
+    {
+      id: 'ge',
+      side: 'ge',
+      units: [
+        { def: 'ge.L91', count: 1 },
+        { def: 'ge.L81', count: 1 },
+        { def: 'ge.228c', count: 1, withSw: ['ge.AT75L'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.AT50L'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.INF75'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.AR105'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.AA20L4'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.AA37L8'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.MTR81s'] },
+        { def: 'ge.468', count: 1, withSw: ['ge.MTR'] },
+        { def: 'ge.467', count: 1, withSw: ['ge.PSK'] },
+        { def: 'ge.467', count: 1, withSw: ['ge.ATR', 'ge.MMG'] },
+        { def: 'ge.447', count: 1, withSw: ['ge.PF'] },
+        { def: 'ge.pzivj', count: 1 },
+        { def: 'ge.psw2341', count: 1 },
+        { def: 'ge.stuh42', count: 1 },
+      ],
+      setup: { kind: 'area', description: 'set up on/between hexrows C and P', hexes: hexesWhere('u', { rows: ['C', 'P'] }) },
+    },
+    {
+      id: 'am',
+      side: 'am',
+      units: [
+        { def: 'am.L91', count: 1 },
+        { def: 'am.L81', count: 1 },
+        { def: 'am.666', count: 1, withSw: ['am.BAZ44'] },
+        { def: 'am.747', count: 1, withSw: ['am.MMG'] },
+        { def: 'am.666', count: 1, withSw: ['am.MTR'] },
+        { def: 'am.666', count: 1 },
+        { def: 'am.M4A3', count: 1 },
+        { def: 'am.M5A1', count: 1 },
+        { def: 'am.M8AC', count: 1 },
+        { def: 'am.666', count: 1, withSw: ['am.RCL57'] },
+        { def: 'am.228c', count: 1, withSw: ['am.RCL75'] },
+      ],
+      setup: { kind: 'enter', turn: 1, edge: 'E', description: 'enter on Turn 1 along the east edge' },
+    },
+    {
+      // The recoilless rifle Guns (ASLRB C12), a force of their own so the crews above keep their numbers.
+      id: 'ge-rcl',
+      side: 'ge',
+      units: [
+        { def: 'ge.228c', count: 1, withSw: ['ge.RCL75s'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.RCL105'] },
+      ],
+      setup: { kind: 'area', description: 'set up on/between hexrows C and P', hexes: hexesWhere('u', { rows: ['C', 'P'] }) },
+    },
+    {
+      // Trucks and an unarmored tractor (ASLRB D1.5, D6.7): Passengers board, ride and unload (D6.4, D6.5); attacks on
+      // them use the ★ Vehicle line and the Unarmored To Kill line (A7.308, D6.71). A force of its own so the ids above stay.
+      id: 'ge-transport',
+      side: 'ge',
+      units: [
+        { def: 'ge.opel', count: 1 },
+        { def: 'ge.sdkfz7', count: 1 },
+        { def: 'ge.247h', count: 1, withSw: ['ge.LMG'] },
+      ],
+      setup: { kind: 'area', description: 'set up on/between hexrows C and P', hexes: hexesWhere('u', { rows: ['C', 'P'] }) },
+    },
+    {
+      id: 'am-transport',
+      side: 'am',
+      units: [{ def: 'am.ton212', count: 1 }],
+      setup: { kind: 'enter', turn: 1, edge: 'E', description: 'enter on Turn 1 along the east edge' },
+    },
+  ],
+  victoryText: 'The Americans win at game end if they Control at least two Level 1 hill hexes and have amassed at least 8 Casualty VP.',
+  victory: [
+    {
+      kind: 'all',
+      side: 'am',
+      of: [
+        { kind: 'controlHexes', side: 'am', hexes: TESTBED_HILL_HEXES, atLeast: 2, hexesLabel: 'Level 1 hill hexes' },
+        { kind: 'eliminateCvp', side: 'am', cvp: 8 },
+      ],
+    },
+  ],
+  ssr: [],
+};
+
+/**
+ * The test bed for Gun movement (full ASL C10): limbering, towing, unhooking and En Portee, set in 1942 so the 3.7cm PaK
+ * 35/36 may ride en portee on the Opel truck (German Ordnance Note P: 1941 to 8/43). The Germans move first from the west
+ * half of board u with a Gun of each kind the rules treat differently: the QSU PaK, the non-QSU 7.5cm INF Gun, the circled-M#
+ * 10.5cm ART (only the SdKfz 7 and 11, T4 and T6, may tow it; the Opel's T7 is too high), and the 2cm FlaK with Limbered
+ * Fire; the Russians hold the east half with a horse-drawn 76mm ART that no truck may tow. Dev fixtures are in
+ * `packages/content/src/fixtures.ts`.
+ */
+export const ASL_TESTBED_TOWING_SCENARIO: ScenarioDef = {
+  ...ASL_TESTBED_SCENARIO,
+  id: 'asl-testbed-towing',
+  number: 'T28',
+  title: 'T28 Full ASL Test Bed: Towing and Portee',
+  place: 'Training ground, Eastern Front',
+  date: '10 June 1942',
+  month: 6,
+  turns: 5,
+  firstSide: 'ge',
+  sides: [
+    { side: 'ge', name: 'German', nationality: 'ge', elr: 3, san: 3 },
+    { side: 'ru', name: 'Russian', nationality: 'ru', elr: 3, san: 3, setupFirst: true },
+  ],
+  notes: [
+    'Development test bed for the Full ASL rules: not a historical scenario, and not balanced.',
+    'Gun movement (C10): a Gun is limbered or unlimbered by its crew (a crew, a HS or five SMC, C10.111) in a fire phase (C10.2), pushed with the Manhandling DRM of C10.3, hooked up and unhooked by a Stopped truck or tractor for half (two-thirds for a circled M#) of its MP (C10.11, C10.12), towed at +1 MP a hex (C10.1), and the 3.7cm PaK carried en portee on an Opel truck (C10.5). A vehicle may also be abandoned by its crew and retaken (D5.41, D5.42).',
+  ],
+  forces: [
+    {
+      id: 'ru',
+      side: 'ru',
+      units: [
+        { def: 'ru.L81', count: 1 },
+        { def: 'ru.447', count: 3, withSw: ['ru.LMG'] },
+        { def: 'ru.228c', count: 1, withSw: ['ru.AR76s'] },
+        { def: 'ru.228c', count: 1, withSw: ['ru.AT45L'] },
+        { def: 'ru.ZIS5', count: 1 },
+      ],
+      setup: { kind: 'area', description: 'set up on/between hexrows S and GG', hexes: hexesWhere('u', { rows: ['S', 'GG'] }) },
+    },
+    {
+      id: 'ge',
+      side: 'ge',
+      units: [
+        { def: 'ge.L91', count: 1 },
+        { def: 'ge.228c', count: 1, withSw: ['ge.AT37L'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.INF75'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.AR105'] },
+        { def: 'ge.228c', count: 1, withSw: ['ge.AA20L4'] },
+        { def: 'ge.467', count: 2 },
+        { def: 'ge.opel', count: 2 },
+        { def: 'ge.sdkfz7', count: 1 },
+        { def: 'ge.sdkfz11', count: 1 },
+        // With the 9-1, five SMC: a crew for a Gun's movement (C10.111).
+        { def: 'ge.L80', count: 4 },
+      ],
+      setup: { kind: 'area', description: 'set up on/between hexrows A and H', hexes: hexesWhere('u', { rows: ['A', 'H'] }) },
+    },
+  ],
+  victoryText: 'The Germans win at game end if they Control at least two Level 1 hill hexes.',
+  victory: [{ kind: 'controlHexes', side: 'ge', hexes: TESTBED_HILL_HEXES, atLeast: 2, hexesLabel: 'Level 1 hill hexes' }],
+  ssr: [],
+};
+
 /** The scenarios that play under the Full ASL ruleset. */
-export const ASL_SCENARIOS: ScenarioDef[] = [ASL_TESTBED_SCENARIO, ASL_TESTBED_FIRE_SCENARIO, ASL_TESTBED_MINES_SCENARIO, ASL_TESTBED_PILLBOX_SCENARIO, ASL_TESTBED_VEHICLES_SCENARIO, ASL_TESTBED_DEPLOY_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_STACKING_SCENARIO, ASL_TESTBED_BRITISH_SCENARIO, ASL_TESTBED_MORALE_SCENARIO, ASL_TESTBED_CC_SCENARIO, ASL_TESTBED_PRISONERS_SCENARIO, ASL_TESTBED_HOB_SCENARIO, ASL_TESTBED_INTEGRITY_SCENARIO, ASL_TESTBED_CONCEALMENT_SCENARIO, ASL_TESTBED_SEARCH_SCENARIO, ASL_TESTBED_CONCEALMENT_VEHICLES_SCENARIO, ASL_TESTBED_FLAME_SCENARIO, ASL_TESTBED_DEMOLITION_SCENARIO, ASL_TESTBED_SMOKE_SCENARIO, ASL_TESTBED_RUSSIANS_SCENARIO, ASL_TESTBED_COMMONWEALTH_SCENARIO, ASL_TESTBED_LATE_WAR_SCENARIO, ASL_TESTBED_VICTORY_SCENARIO];
+/**
+ * The test bed for Offboard Artillery (full ASL C1): two boards stacked, v on top and u below. The Germans set up on board
+ * v's hexes numbered 1-8 (Friendly Board Edge north), the Russians on board u (south); the Germans move first. Each side has
+ * a battery called by a leader with a radio: a German 105mm battery (Normal ammunition, 8B/3R, with WP) and a Russian 122mm battery
+ * with Scarce ammunition (5B/2R plus a red: 5B/3R; the 1942 Russian radio has Contact 7). The Germans also have an 81mm
+ * battalion mortar battery Pre-Registered (8B/3R plus a black) on a Field Phone that a leader may set up hidden; the
+ * Russians a 76mm battery with Plentiful ammunition called by an Offboard Observer at Level 2 of GG5 (6B/2R; Contact and
+ * Maintenance automatic). Targets stand in the stone and wooden buildings, woods and open ground between. Dev fixtures
+ * are in `packages/content/src/fixtures.ts`.
+ */
+export const ASL_TESTBED_ARTILLERY_SCENARIO: ScenarioDef = {
+  ...ASL_TESTBED_SCENARIO,
+  id: 'asl-testbed-artillery',
+  number: 'T27',
+  title: 'T27 Full ASL Test Bed: Artillery',
+  place: 'Training ground, Eastern Front',
+  date: '20 September 1942',
+  boards: [
+    { board: 'v', position: '0,0' },
+    { board: 'u', position: '0,1' },
+  ],
+  month: 9,
+  turns: 6,
+  firstSide: 'ge',
+  sides: [
+    { side: 'ru', name: 'Russian', nationality: 'ru', elr: 3, san: 3, setupFirst: true },
+    { side: 'ge', name: 'German', nationality: 'ge', elr: 3, san: 3 },
+  ],
+  notes: [
+    'Development test bed for the Full ASL rules: not a historical scenario, and not balanced.',
+    'Offboard Artillery (C1): at the start of his PFPh, or of the DFPh, each side may call each of its batteries: the leader possessing its radio or Field Phone, in Good Order, makes a Radio Contact DR (Maintenance DR, -1, if he held Contact from a preceding phase; -2 for battalion mortar OBA). Contact made, a Battery Access chit is drawn from that battery\'s Draw Pile in front of both players: black gives Access, red does not, and the second red drawn loses the battery for the scenario (C1.2-C1.22). An Original 12 breaks a radio down; a Field Phone is eliminated by its X12, or by a cut line (C1.23). The Observer may do nothing else that phase, nor move in the next MPh after using it in the PFPh (C1.6).',
+  ],
+  forces: [
+    {
+      id: 'ru',
+      side: 'ru',
+      units: [
+        { def: 'ru.L91', count: 1, withSw: ['ru.Radio'] },
+        { def: 'ru.L81', count: 1 },
+        { def: 'ru.447', count: 1, withSw: ['ru.MMG'] },
+        { def: 'ru.447', count: 1, withSw: ['ru.LMG'] },
+        { def: 'ru.447', count: 4 },
+        { def: 'ru.426', count: 2 },
+      ],
+      setup: { kind: 'area', description: 'set up on board u', hexes: hexesWhere('u', { numbered: [1, 10] }) },
+    },
+    {
+      id: 'ge',
+      side: 'ge',
+      units: [
+        { def: 'ge.L92', count: 1, withSw: ['ge.Radio'] },
+        { def: 'ge.L81', count: 1, withSw: ['ge.Phone'] },
+        { def: 'ge.L80', count: 1 },
+        { def: 'ge.467', count: 1, withSw: ['ge.MMG'] },
+        { def: 'ge.467', count: 1, withSw: ['ge.LMG'] },
+        { def: 'ge.467', count: 4 },
+      ],
+      setup: { kind: 'area', description: 'set up on board v hexes numbered 1-8', hexes: hexesWhere('v', { numbered: [1, 8] }) },
+    },
+  ],
+  victoryText: 'The Russians win at game end if they Control at least three of the seven multi-hex stone buildings of board u on/between hexrows I and P.',
+  victory: [{ kind: 'controlBuildings', side: 'ru', buildings: TESTBED_VC_BUILDINGS, atLeast: 3 }],
+  ssr: [
+    {
+      module: 'oba',
+      params: {
+        rule: 'SSR 1',
+        batteries: [
+          { id: 'ge-105', side: 'ge', caliber: 105, ammo: 'normal', radio: 'ge.Radio', wp: true },
+          { id: 'ge-81', side: 'ge', caliber: 81, battalionMortar: true, preRegistered: true, radio: 'ge.Phone', edge: 'N' },
+          { id: 'ru-122', side: 'ru', caliber: 122, ammo: 'scarce', radio: 'ru.Radio' },
+          { id: 'ru-76', side: 'ru', caliber: 76, ammo: 'plentiful', offboard: { hex: 'uGG5', level: 2 } },
+        ],
+      },
+      text: 'German OBA: one 100+mm battery (Normal ammunition; it has WP, C1.71) on the radio, and one 80+mm battalion mortar battery (Pre-Registered) on the Field Phone. Russian OBA: one 120+mm battery (Scarce ammunition) on the radio, and one 70+mm battery (Plentiful ammunition) called by an Offboard Observer at Level 2 of GG5 (C1.63).',
+    },
+    {
+      module: 'hidden-units',
+      params: { side: 'ge', quota: 1, rule: 'SSR 2' },
+      text: 'One German squad, and any leader with it (the Field Phone\'s, say: C1.23), may set up using HIP (A12.3).',
+    },
+  ],
+};
+
+/**
+ * T27B: T27's boards and forces with the two SSR/DYO-only OBA rules. The German player is entitled to a pre-game
+ * Bombardment (C1.8) of board u, or of two adjacent halfboards; the Russian radio calls a 120+mm Rocket OBA battery (C1.9)
+ * instead of T27's 120+mm howitzers. Dev fixtures are in `packages/content/src/fixtures.ts`.
+ */
+export const ASL_TESTBED_BOMBARDMENT_SCENARIO: ScenarioDef = {
+  ...ASL_TESTBED_ARTILLERY_SCENARIO,
+  id: 'asl-testbed-bombardment',
+  number: 'T27B',
+  title: 'T27B Full ASL Test Bed: Bombardment and Rocket OBA',
+  notes: [
+    ...(ASL_TESTBED_ARTILLERY_SCENARIO.notes ?? []),
+    'Bombardment (C1.8): after setup the German player designates board u or v, or two adjacent halfboards; six dr spare the rows they name, and every other hex of the area takes its checks: buildings rubbled, vehicles and weapons knocked out, every unit a 2MC with its TEM as a negative DRM.',
+    'Rocket OBA (C1.9): no SR, no Accuracy dr (Error is automatic), no Correction; one HE Fire Mission, with Harassing Fire\'s Blast Area at full FP.',
+  ],
+  ssr: [
+    {
+      ...ASL_TESTBED_ARTILLERY_SCENARIO.ssr![0]!,
+      params: {
+        rule: 'SSR 1',
+        batteries: [
+          { id: 'ge-105', side: 'ge', caliber: 105, ammo: 'normal', radio: 'ge.Radio', wp: true },
+          { id: 'ge-81', side: 'ge', caliber: 81, battalionMortar: true, preRegistered: true, radio: 'ge.Phone', edge: 'N' },
+          { id: 'ru-rkt', side: 'ru', caliber: 120, rocket: true, radio: 'ru.Radio' },
+          { id: 'ru-76', side: 'ru', caliber: 76, ammo: 'plentiful', offboard: { hex: 'uGG5', level: 2 } },
+        ],
+      },
+      text: 'German OBA: one 100+mm battery (Normal ammunition; it has WP, C1.71) on the radio, and one 80+mm battalion mortar battery (Pre-Registered) on the Field Phone. Russian OBA: one 120+mm Rocket OBA battery (C1.9) on the radio, and one 70+mm battery (Plentiful ammunition) called by an Offboard Observer at Level 2 of GG5 (C1.63).',
+    },
+    ASL_TESTBED_ARTILLERY_SCENARIO.ssr![1]!,
+    { module: 'bombardment', params: { firer: 'ge', rule: 'SSR 3' }, text: 'The German player is entitled to a pre-game Bombardment (C1.8).' },
+  ],
+};
+
+/**
+ * T27C: T27's boards with Barrages (E12). The German 105mm battery records two Pre-Registered hexes, each of which may be
+ * made Barrage-capable (E12.2: two hexes adjacent to it, not to each other, the same alignment for both), and has WP for
+ * a WP Barrage (E12.6); the Germans, the Scenario Attacker entering from the north, also have a 105mm Creeping Barrage
+ * (E12.7) recorded before all setup and Correcting itself south toward its Aiming Hex on the south edge. The Russians keep
+ * their 122mm battery and the Offboard Observer's 76mm battery. Dev fixtures are in `packages/content/src/fixtures.ts`.
+ */
+export const ASL_TESTBED_BARRAGE_SCENARIO: ScenarioDef = {
+  ...ASL_TESTBED_ARTILLERY_SCENARIO,
+  id: 'asl-testbed-barrage',
+  number: 'T27C',
+  title: 'T27C Full ASL Test Bed: Barrages',
+  notes: [
+    ...(ASL_TESTBED_ARTILLERY_SCENARIO.notes ?? []),
+    'Barrage (E12): before setup the German player records two Pre-Registered hexes for his 105mm battery and may make each Barrage-capable by recording two hexes adjacent to it and not to each other. A FFE placed directly on such a hex may be a Barrage: nine hexes in a line along that Hex Grain on the Barrage column, a +1 Hindrance; or a SMOKE or WP Barrage.',
+    'Observation Plane (E7.6): the German 150mm battery\'s Observer is a plane just off the north edge. At the start of his PFPh/DFPh, before its Contact DR, it must pass a Sighting TC (Morale Level 8, with the E7.3 DRM) vs an enemy unit in the seven-hex Blast Area it plans, seen from any north edge hex he names; an Original 12 Recalls it, a Final DR of 12 or more gives the Russian player a Mistaken Attack with it vs the nearest German unit.',
+    'Creeping Barrage (E12.7): before all setup the German player secretly records a Pre-Registered hex, its Barrage alignment parallel to the north edge, an Aiming Hex on the south edge, PFPh-only or PFPh-and-DFPh Corrections, and how many Game Turns it is used. It falls in pre-Game Turns, then Corrects two hexes toward the Aiming Hex in each German PFPh (and DFPh), without Observer or radio, until it Lifts.',
+  ],
+  forces: [
+    ASL_TESTBED_ARTILLERY_SCENARIO.forces[0]!,
+    {
+      ...ASL_TESTBED_ARTILLERY_SCENARIO.forces[1]!,
+      units: [
+        { def: 'ge.L92', count: 1, withSw: ['ge.Radio'] },
+        { def: 'ge.L81', count: 1 },
+        { def: 'ge.L80', count: 1 },
+        { def: 'ge.467', count: 1, withSw: ['ge.MMG'] },
+        { def: 'ge.467', count: 1, withSw: ['ge.LMG'] },
+        { def: 'ge.467', count: 4 },
+      ],
+    },
+  ],
+  ssr: [
+    {
+      ...ASL_TESTBED_ARTILLERY_SCENARIO.ssr![0]!,
+      params: {
+        rule: 'SSR 1',
+        batteries: [
+          { id: 'ge-105', side: 'ge', caliber: 105, ammo: 'normal', radio: 'ge.Radio', wp: true, preRegistered: 2 },
+          { id: 'ge-cb', side: 'ge', caliber: 105, creeping: { edge: 'N' } },
+          { id: 'ge-plane', side: 'ge', caliber: 150, ammo: 'normal', plane: { contact: 8 } },
+          { id: 'ru-122', side: 'ru', caliber: 122, ammo: 'scarce', radio: 'ru.Radio' },
+          { id: 'ru-76', side: 'ru', caliber: 76, ammo: 'plentiful', offboard: { hex: 'uGG5', level: 2 } },
+        ],
+      },
+      text: 'German OBA: one 100+mm battery (Normal ammunition; it has WP, C1.71) on the radio with two Pre-Registered hexes, which may be Barrage-capable (E12.2); one 100+mm Creeping Barrage (E12.7) entering from the north edge; and one 150+mm battery observed by an Observation Plane (E7.6: inherent radio, Contact 8) from any hex of the north edge. Russian OBA: one 120+mm battery (Scarce ammunition) on the radio, and one 70+mm battery (Plentiful ammunition) called by an Offboard Observer at Level 2 of GG5 (C1.63).',
+    },
+    ASL_TESTBED_ARTILLERY_SCENARIO.ssr![1]!,
+  ],
+};
+
+/**
+ * T27N: T27 at night (E1, Base NVR 3). The German 81mm battalion mortar battery has IR (E1.93) and the Russians man an
+ * 82mm mortar that has IR listed (C8.7): IR is fired at the start of a PFPh/DFPh once its firer sees an enemy unit or a
+ * Gunflash has been placed (E1.91), and Illuminates six hexes until the end of the Player Turn. Dev fixtures are in
+ * `packages/content/src/fixtures.ts`.
+ */
+export const ASL_TESTBED_NIGHT_SCENARIO: ScenarioDef = {
+  ...ASL_TESTBED_ARTILLERY_SCENARIO,
+  id: 'asl-testbed-night',
+  number: 'T27N',
+  title: 'T27N Full ASL Test Bed: Artillery at Night',
+  notes: [
+    ...(ASL_TESTBED_ARTILLERY_SCENARIO.notes ?? []),
+    'Night (E1), Base NVR 3: a unit sees no farther than three hexes, except Illuminated Locations and Gunflashes. Every unit that fires reveals its Location as a Gunflash to any unit with a LOS to it (First/Final Fire until the end of the AFPh, other fire until the end of the Player Turn); fire at a Gunflash beyond the firer\'s NVR is as vs a concealed target.',
+    'IR (E1.93): at the start of his PFPh or DFPh a mortar with IR makes a Usage dr (4 or less), then a To Hit DR for malfunction only, and places its IR in a Gunflash/Known enemy hex in its LOS or along that LOS (white Extent of Error halved), or exactly 6, 12, ... hexes away; OBA with IR declares an IR Fire Mission with its Contact attempt and fires its IR as a SR. An IR Illuminates six hexes until the end of the Player Turn.',
+  ],
+  forces: [
+    { ...ASL_TESTBED_ARTILLERY_SCENARIO.forces[0]!, units: [...ASL_TESTBED_ARTILLERY_SCENARIO.forces[0]!.units, { def: 'ru.228c', count: 1, withSw: ['ru.MTR82s'] }] },
+    ASL_TESTBED_ARTILLERY_SCENARIO.forces[1]!,
+  ],
+  ssr: [
+    {
+      ...ASL_TESTBED_ARTILLERY_SCENARIO.ssr![0]!,
+      params: {
+        rule: 'SSR 1',
+        batteries: [
+          { id: 'ge-105', side: 'ge', caliber: 105, ammo: 'normal', radio: 'ge.Radio', wp: true },
+          { id: 'ge-81', side: 'ge', caliber: 81, battalionMortar: true, preRegistered: true, radio: 'ge.Phone', edge: 'N', ir: true },
+          { id: 'ru-122', side: 'ru', caliber: 122, ammo: 'scarce', radio: 'ru.Radio' },
+          { id: 'ru-76', side: 'ru', caliber: 76, ammo: 'plentiful', offboard: { hex: 'uGG5', level: 2 } },
+        ],
+      },
+      text: 'German OBA: one 100+mm battery (Normal ammunition; it has WP, C1.71) on the radio, and one 80+mm battalion mortar battery (Pre-Registered; it has IR, E1.93) on the Field Phone. Russian OBA: one 120+mm battery (Scarce ammunition) on the radio, and one 70+mm battery (Plentiful ammunition) called by an Offboard Observer at Level 2 of GG5 (C1.63). The Russian 82mm mortar has IR (C8.7).',
+    },
+    ...ASL_TESTBED_ARTILLERY_SCENARIO.ssr!.slice(1),
+    { module: 'night', params: { baseNvr: 3 }, text: 'Night (E1): the Base NVR is three hexes. Night rules apply as far as Open ASL implements them: the NVR, Gunflashes and Illumination by IR.' },
+  ],
+};
+
+export const ASL_SCENARIOS: ScenarioDef[] = [ASL_TESTBED_SCENARIO, ASL_TESTBED_FIRE_SCENARIO, ASL_TESTBED_MINES_SCENARIO, ASL_TESTBED_PILLBOX_SCENARIO, ASL_TESTBED_VEHICLES_SCENARIO, ASL_TESTBED_DEPLOY_SCENARIO, ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_SHELLHOLES_SCENARIO, ASL_TESTBED_STACKING_SCENARIO, ASL_TESTBED_BRITISH_SCENARIO, ASL_TESTBED_MORALE_SCENARIO, ASL_TESTBED_CC_SCENARIO, ASL_TESTBED_PRISONERS_SCENARIO, ASL_TESTBED_HOB_SCENARIO, ASL_TESTBED_INTEGRITY_SCENARIO, ASL_TESTBED_CONCEALMENT_SCENARIO, ASL_TESTBED_SEARCH_SCENARIO, ASL_TESTBED_CONCEALMENT_VEHICLES_SCENARIO, ASL_TESTBED_FLAME_SCENARIO, ASL_TESTBED_DEMOLITION_SCENARIO, ASL_TESTBED_SMOKE_SCENARIO, ASL_TESTBED_RUSSIANS_SCENARIO, ASL_TESTBED_COMMONWEALTH_SCENARIO, ASL_TESTBED_LATE_WAR_SCENARIO, ASL_TESTBED_VICTORY_SCENARIO, ASL_TESTBED_ORDNANCE_SCENARIO, ASL_TESTBED_ARTILLERY_SCENARIO, ASL_TESTBED_BOMBARDMENT_SCENARIO, ASL_TESTBED_BARRAGE_SCENARIO, ASL_TESTBED_NIGHT_SCENARIO, ASL_TESTBED_TOWING_SCENARIO];

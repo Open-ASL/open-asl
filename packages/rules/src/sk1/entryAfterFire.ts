@@ -76,9 +76,10 @@ export const entryAfterFireModule: RuleModule = {
         event,
         handler: (ctx, ev) => fired(ctx, [...ev.payload.attack.parts].sort()[0]),
       });
-    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos'])
+    // A Canister shot too (full ASL, ASLRB C8.4).
+    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos', 'sk2.ordnance.canister'])
       r.on<{ weapon: PieceId }>({
-        id: `ssr.entry-after-fire.${event === 'sk2.ordnance.shot' ? 'shot' : 'shot-noLos'}`,
+        id: `ssr.entry-after-fire.${event === 'sk2.ordnance.shot' ? 'shot' : event === 'sk2.ordnance.noLos' ? 'shot-noLos' : 'canister'}`,
         event,
         handler: (ctx, ev) => fired(ctx, ev.payload.weapon),
       });

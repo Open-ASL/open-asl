@@ -32,6 +32,12 @@ declare module '@asl/engine' {
   interface QueryCatalog {
     /** Who may set up hidden units and how: the `hidden-units` SSR's parameters, or what a rule pack grants (SK4 8.1.8.5). */
     'hiddenUnits.params': { ctx: Record<string, never>; value: HiddenUnitsParams | null };
+    /**
+     * A unit's own right to set up hidden, whatever the special rules grant (full ASL: a Field Phone and its Observer, ASLRB
+     * C1.23): `{ why: null }` where it may hide at `hex` with the weapons `sw` assigns it, `{ why }` where it has the right but
+     * not there; null where it has none (the default: only a special rule hides units).
+     */
+    'hidden.ownRight': { ctx: { unit: PieceId; hex: HexId; sw: Record<PieceId, PieceId> }; value: { why: string | null } | null };
   }
 }
 
@@ -64,6 +70,8 @@ export function hiddenUnitsParams(env: QueryEnv): HiddenUnitsParams | null {
 
 /** Why `unit` may not set up hidden in `hex`, or null (the weapons it holds hide with it). */
 export function hideIllegal(env: QueryEnv, unit: PieceId, hex: HexId, sw: Record<PieceId, PieceId> = {}): string | null {
+  const own = hidesByOwnRight(env, unit, hex, sw);
+  if (own) return own.why;
   const p = hiddenUnitsParams(env);
   const u = env.state.pieces[unit];
   if (!p || !u || u.side !== p.side) return 'Only the units a special rule names may set up hidden';
@@ -79,6 +87,10 @@ export function hideIllegal(env: QueryEnv, unit: PieceId, hex: HexId, sw: Record
   }
   return null;
 }
+
+/** A unit's own right to set up hidden (`hidden.ownRight`), or null where only a special rule could hide it. */
+export const hidesByOwnRight = (env: QueryEnv, unit: PieceId, hex: HexId, sw: Record<PieceId, PieceId> = {}): { why: string | null } | null =>
+  env.state.pieces[unit] ? env.query('hidden.ownRight', { unit, hex, sw }, null) : null;
 
 /** Personnel and vehicles may hide; weapons hide with the unit holding them. */
 export const hideableUnit = (env: QueryEnv, p: Piece) => !!(mmc(env, p) || smc(env, p) || isVehicleDef(defOf(env, p)));
@@ -131,9 +143,10 @@ export const hiddenUnitsModule: RuleModule = {
           if (why) return why;
         }
         // A quota (SK4 8.1.8.5): so many squad equivalents of MMC; a SMC hides only with a hidden MMC in its hex.
+        // A unit hiding by its own right (a Field Phone's Observer, ASLRB C1.23) counts against no quota.
         const quota = hiddenUnitsParams(env)?.quota;
         if (quota !== undefined && a.hidden?.length) {
-          const hidden = a.hidden.map((id) => env.state.pieces[id]).filter((p): p is Piece => !!p);
+          const hidden = a.hidden.filter((id) => !hidesByOwnRight(env, id, a.placements[id] ?? '', a.sw)).map((id) => env.state.pieces[id]).filter((p): p is Piece => !!p);
           const mmcs = hidden.filter((p) => mmc(env, p));
           const se = env.query('hidden.quotaSquadEquivalents', { units: mmcs.map((p) => p.id) }, squadEquivalents(env, mmcs));
           if (se > quota) return `Only ${quota} squad equivalent${quota === 1 ? '' : 's'} may set up hidden (${hiddenUnitsParams(env)?.rule ?? 'SSR'}): ${se} chosen`;
@@ -173,9 +186,10 @@ export const hiddenUnitsModule: RuleModule = {
           for (const id of [...ev.payload.attack.parts, ...(ev.payload.attack.directors ?? [])].sort()) revealFirer(ctx, id);
         },
       });
-    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos'])
+    // A Canister shot too (full ASL, ASLRB C8.4).
+    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos', 'sk2.ordnance.canister'])
       r.on<{ weapon: PieceId }>({
-        id: event === 'sk2.ordnance.shot' ? 'ssr.hidden-units.shot' : 'ssr.hidden-units.shot-noLos',
+        id: event === 'sk2.ordnance.shot' ? 'ssr.hidden-units.shot' : event === 'sk2.ordnance.noLos' ? 'ssr.hidden-units.shot-noLos' : 'ssr.hidden-units.canister',
         event,
         handler(ctx, ev) {
           revealFirer(ctx, ev.payload.weapon);

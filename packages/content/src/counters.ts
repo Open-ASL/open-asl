@@ -1,4 +1,4 @@
-import { CZ_DEF, CZ_DEF_ID, CZ5_DEF, CZ5_DEF_ID, UNKNOWN_DEF, UNKNOWN_DEF_ID, vehicleMgDefs, type CounterDef, type GunDef, type MmcDef, type SmcDef } from '@asl/rules';
+import { CZ_DEF, CZ_DEF_ID, CZ5_DEF, CZ5_DEF_ID, UNKNOWN_DEF, UNKNOWN_DEF_ID, vehicleMgDefs, type CounterDef, type GunDef, type MmcDef, type SmcDef, type SpecialAmmoDef } from '@asl/rules';
 import generated from './generated/counters.json';
 import assets from './generated/assets.json';
 
@@ -89,8 +89,40 @@ export const BPV: Record<string, number> = {
  * which ammunition a Gun has: the To Hit chart's notes do, and are applied here, as are the SK
  * counters' own printed values (`SK_PRINTED`) and the MMC's BPV (`BPV`).
  */
+/**
+ * Canister (ASLRB C8.4) is full ASL ammunition: the Starter Kit counters print none and SK4 6.2 lists no such ammo, so the
+ * counter sets of the Starter Kits leave it out and the full ASL set puts it back (`withCanister`).
+ */
+const isCanister = (a: SpecialAmmoDef) => a.kind === 'CANISTER';
+function withoutCanister(d: CounterDef): CounterDef {
+  if (d.kind === 'gun' && d.specialAmmo?.some(isCanister)) {
+    const rest = d.specialAmmo.filter((a) => !isCanister(a));
+    const { specialAmmo: _sa, ...base } = d;
+    return (rest.length ? { ...base, specialAmmo: rest } : base) as CounterDef;
+  }
+  if (d.kind === 'vehicle' && d.ma?.specialAmmo?.some(isCanister)) {
+    const rest = d.ma.specialAmmo.filter((a) => !isCanister(a));
+    const { specialAmmo: _sa, ...ma } = d.ma;
+    return { ...d, ma: rest.length ? { ...ma, specialAmmo: rest } : ma };
+  }
+  return d;
+}
+
+/** The full ASL counter set's Canister entries, as the counters print them (ASLRB C8.4). */
+export function withCanister(counters: Record<string, CounterDef>): Record<string, CounterDef> {
+  const raw = generated as unknown as Record<string, CounterDef>;
+  const out = { ...counters };
+  for (const [id, d] of Object.entries(out)) {
+    const g = raw[id];
+    if (d.kind === 'gun' && g?.kind === 'gun' && g.specialAmmo?.some(isCanister)) out[id] = { ...d, specialAmmo: [...(d.specialAmmo ?? []), ...g.specialAmmo.filter(isCanister)] };
+    else if (d.kind === 'vehicle' && d.ma && g?.kind === 'vehicle' && g.ma?.specialAmmo?.some(isCanister)) out[id] = { ...d, ma: { ...d.ma, specialAmmo: [...(d.ma.specialAmmo ?? []), ...g.ma.specialAmmo.filter(isCanister)] } };
+  }
+  return out;
+}
+
 export const COUNTERS: Record<string, CounterDef> = Object.fromEntries(
-  Object.entries(generated as unknown as Record<string, CounterDef>).map(([id, d]) => {
+  Object.entries(generated as unknown as Record<string, CounterDef>).map(([id, raw]) => {
+    const d = withoutCanister(raw);
     const def =
       d.kind === 'gun' && AP_ONLY_GUNS.has(id)
         ? ({ ...d, ammo: { he: false, ap: true } } as GunDef)
@@ -256,6 +288,12 @@ export const aslExtraCounters = (base: Record<string, CounterDef> = {}): Record<
   }
   // An Assault Engineer is elite already: Battle Hardened, it becomes Fanatic and stays an Assault Engineer (A15.3, A25.01).
   for (const id of Object.keys(AE_BPV)) out[id] = { ...(out[id] as MmcDef), battleHardening: 'fanatic' };
+  // Each army's radio and Field Phone (C1.2, C1.23): the counters an OBA battery's Observer uses.
+  for (const id of Object.keys(COUNTERS)) if (/\.(Radio|Phone)$/.test(id)) out[id] = { ...COUNTERS[id]! };
+  // The recoilless rifles (C12): the German Guns and the U.S. SW.
+  for (const d of Object.values(COUNTERS)) if (isRcl(d)) out[d.id] = { ...d };
+  // The PFk (C13.3, by SSR) and the Russian Molotov Projector (C13.6).
+  for (const d of Object.values(COUNTERS)) if (isAslLatw(d)) out[d.id] = { ...d };
   return out;
 };
 
@@ -388,6 +426,11 @@ function counterIds(chart: Record<string, string[][]>, nations: string[], extra:
 /** Counters in the SK1 counter mix (nationality chart + leaders + SW, and the American .50 cal HMG). */
 export const SK1_COUNTER_IDS: string[] = counterIds(SK1_NATIONALITY_CHART, ['ge', 'ru', 'am'], ['am.HMG50']);
 
+/** A recoilless rifle counter (full ASL, ASLRB C12): a German Gun or a U.S. SW. */
+const isRcl = (d: CounterDef): boolean => (d.kind === 'gun' || d.kind === 'sw') && d.type === 'RCL';
+/** A LATW counter of full ASL alone: the PFk (ASLRB C13.3) and the Molotov Projector (C13.6). */
+const isAslLatw = (d: CounterDef): boolean => d.kind === 'sw' && (d.id === 'ge.PFk' || d.type === 'MOLP');
+
 /**
  * The SK2 additions: British, Allied Minor and Italian infantry, then every crew, Gun, Light Mortar and Bazooka imported
  * (those with a row on the ASLSK To Hit Chart; see tools/vasl-import). The Polish crew with the eagle is full ASL only
@@ -398,7 +441,8 @@ export const SK2_COUNTER_IDS: string[] = counterIds(
   ['br', 'al', 'it'],
   Object.values(COUNTERS)
     .filter((d) => !(d.id in POLISH_COUNTERS))
-    .filter((d) => d.kind === 'crew' || d.kind === 'gun' || (d.kind === 'sw' && (d.type === 'MTR' || !!d.latw)))
+    // Recoilless rifles, the PFk and the Molotov Projector are full ASL's alone (ASLRB C12, C13.3, C13.6; `aslExtraCounters`).
+    .filter((d) => (d.kind === 'crew' || d.kind === 'gun' || (d.kind === 'sw' && (d.type === 'MTR' || !!d.latw))) && !isRcl(d) && !isAslLatw(d))
     .map((d) => d.id)
     .sort(),
 );

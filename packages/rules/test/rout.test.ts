@@ -15,10 +15,10 @@ const stepTargets = (engine: Engine, s: GameState, side: string, unit: string, l
 
 /** Board y, American (attacker) routs first. */
 describe('Rout Phase', () => {
-  it('a rout may not end in a building that is not the nearest shelter, and the refusal names the one it must reach (SK1 3.6)', () => {
+  it('a rout takes the fewest MF to the nearest shelter: no detour through a building on the way, and the refusal names the one it must reach (SK1 3.6)', () => {
     // N5 is open, in the LOS of the German squad in P5. M6 is a Woods-Road hex entered along the road for 1 MF, farther
     // from the German than N5, so it is the nearest shelter and may not be ignored. The stone building M5 costs 2 MF:
-    // the rout may pass through it on the way to M6, but not end there.
+    // through it, M6 costs more than the 1 MF straight along the road, so the rout may not go that way.
     const { engine, state } = makeEngine({
       startPhase: 'RtPh',
       terrain: { yM6: { terrain: 'woods', features: ['road:dirt', 'woods-road'] }, yM5: { terrain: 'building-stone', buildingId: 'b-M5' }, yN5: { terrain: 'open', features: ['road:dirt'] } },
@@ -28,15 +28,15 @@ describe('Rout Phase', () => {
         { id: 'g', def: 'ge.467', side: 'ge', hex: 'yP5' },
       ],
     });
-    expect(stepTargets(engine, state, 'am', 'r')).toContain('yM5');
-    const inBuilding = act(engine, state, stepTo(engine, state, 'am', 'r', 'yM5')!).state;
-    expect(engine.legalActions(inBuilding, 'am').some((a) => a.type === 'rout.stop')).toBe(false);
-    // The refusal says where the rout must end and that this building is not it, not merely that it must go on.
-    expect(engine.validate(inBuilding, { type: 'rout.stop', unit: 'r', side: 'am', decisionId: engine.currentDecision(inBuilding)!.id })).toMatch(
-      /^Rout must go on to the nearest legal building or woods hex \(M6\); M5 is not it/,
+    // Along the road, or into its woods: either way M6, and only M6.
+    expect([...new Set(stepTargets(engine, state, 'am', 'r'))]).toEqual(['yM6']);
+    // The refusal names the shelter and says why: 2 MF into M5 against 1 MF for M6.
+    expect(engine.validate(state, { type: 'rout.step', unit: 'r', to: 'yM5', side: 'am', decisionId: engine.currentDecision(state)!.id })).toMatch(
+      /^Rout must take the fewest MF to the nearest legal building or woods hex \(SK1 3\.6\) \(M6\): M5 is a building or woods hex too, but 2 MF away against 1 for M6/,
     );
-    // M6 ends it.
-    const there = act(engine, inBuilding, stepTo(engine, inBuilding, 'am', 'r', 'yM6')!).state;
+    // M6, entered as woods, ends it.
+    const there = act(engine, state, { type: 'rout.step', unit: 'r', to: 'yM6', woods: true }).state;
+    expect(there.pieces['r']!.loc).toEqual({ kind: 'hex', hex: 'yM6' });
     expect(engine.legalActions(there, 'am').some((a) => a.type === 'rout.stop')).toBe(true);
   });
 
@@ -119,9 +119,35 @@ describe('Rout Phase', () => {
     expect(must({}, { cx: true })).toBe(false);
   });
 
-  it('the player picks the path: Open Ground under the enemy guns is a legal (and Interdicted) way to a building the cover hex also reaches', () => {
-    // From L3 the broken leader may make for the stone building in K4 (2 MF) at once,
-    // or step into the open in K3 first, under the guns of the American squad in N3, and reach K4 from there.
+  it('a rout keeps to the fewest MF all the way: either of two equal paths, never a sidestep that arrives later within its 6 MF (SK1 3.6)', () => {
+    // N5 open, in the German's view; M5 and M6 open; the L5 woods the nearest shelter, 3 MF through M5 or M6. A first
+    // step into N4 or N6 would still reach L5 within 6 MF, but not by the fewest MF.
+    const { engine, state } = makeEngine({
+      startPhase: 'RtPh',
+      dice: [1, 1, 1, 1],
+      terrain: { yM5: { terrain: 'open' }, yM6: { terrain: 'open' }, yL5: { terrain: 'woods' } },
+      pieces: [
+        { id: 'r', def: 'am.747', side: 'am', hex: 'yN5', tags: { broken: true, dm: true } },
+        { id: 'g', def: 'ge.467', side: 'ge', hex: 'yP5' },
+      ],
+    });
+    expect(stepTargets(engine, state, 'am', 'r')).toEqual(['yM5', 'yM6']);
+    const id = engine.currentDecision(state)!.id;
+    for (const h of ['yN4', 'yN6']) {
+      expect(engine.validate(state, { type: 'rout.step', unit: 'r', to: h, side: 'am', decisionId: id })).toBe(
+        'Rout must take the fewest MF to the nearest legal building or woods hex (SK1 3.6) (L5); the way there is through M5 or M6',
+      );
+    }
+    // Midway the same holds: from M6, only L5 (M5 or a step back would be a detour).
+    const m6 = act(engine, state, stepTo(engine, state, 'am', 'r', 'yM6')!).state;
+    expect(stepTargets(engine, m6, 'am', 'r')).toEqual(['yL5']);
+    const l5 = act(engine, m6, stepTo(engine, m6, 'am', 'r', 'yL5')!).state;
+    expect(l5.pieces['r']!.loc).toEqual({ kind: 'hex', hex: 'yL5' });
+  });
+
+  it('the rout takes the fewest MF: no detour through Open Ground to a building it can enter at once (SK1 3.6)', () => {
+    // From L3 the broken leader makes for the stone building in K4 (2 MF) at once. Stepping into the open K3 first
+    // would bring it there for 3 MF: not the way to the nearest building in MF.
     const build = (dice: number[]) =>
       makeEngine({
         startPhase: 'RtPh',
@@ -137,13 +163,10 @@ describe('Rout Phase', () => {
     const s0 = state;
     const targets = stepTargets(engine, s0, 'ge', 'gL');
     expect(targets).toContain('yK4');
-    expect(targets).toContain('yK3');
+    expect(targets).not.toContain('yK3');
     expect(targets.some((h) => h === 'yM3' || h === 'yM4' || h === 'yM2')).toBe(false);
-    // Through K3: Interdicted there (NMC vs morale 8, a 12 is rolled: eliminated).
-    const bad = act(engine, s0, stepTo(engine, s0, 'ge', 'gL', 'yK3')!);
-    expect(bad.events.some((e) => e.type === 'dice.rolled')).toBe(true);
-    expect(bad.state.pieces['gL']!.loc.kind).toBe('eliminated');
-    // The careful way: K4, where the rout may stop or go on into the next building hex J3 (SK1 3.6).
+    expect(engine.validate(s0, { type: 'rout.step', unit: 'gL', to: 'yK3', side: 'ge', decisionId: engine.currentDecision(s0)!.id })).toMatch(/^Rout must take the fewest MF/);
+    // K4, where the rout may stop or go on into the next building hex J3 (SK1 3.6).
     const careful = build([]);
     const c0 = careful.state;
     const c1 = act(careful.engine, c0, stepTo(careful.engine, c0, 'ge', 'gL', 'yK4')!);
@@ -614,8 +637,8 @@ describe('Rout Phase', () => {
     const { engine, state } = makeEngine({
       startPhase: 'RtPh',
       terrain: { yM5: { terrain: 'woods' }, yK5: { terrain: 'woods' }, yO5: { terrain: 'building-stone', buildingId: 'B1' } },
-      // The Interdiction NMCs entering L5 and N5 in the German's view: DR 2, passed.
-      dice: [1, 1, 1, 1],
+      // The Interdiction NMCs entering L5, M6 and N5 in the German's view: DR 2, passed.
+      dice: [1, 1, 1, 1, 1, 1],
       pieces: [
         { id: 'a1', def: 'am.747', side: 'am', hex: 'yM5', tags: { broken: true, dm: true } },
         { id: 'g1', def: 'ge.467', side: 'ge', hex: 'yH5' },
@@ -625,12 +648,12 @@ describe('Rout Phase', () => {
     let s = act(engine, state, stepTo(engine, state, 'am', 'a1', 'yL5')!).state;
     const env = engine.env(s);
     expect(activeRout(env)).toMatchObject({ destinations: ['yK5', 'yO5'], seen: [], spent: 1 });
-    // From L5 the German is in view and K5 is closer to him: closed. O5 is still in reach, back through M5 (6 MF).
-    expect(stepTargets(engine, s, 'am', 'a1')).not.toContain('yK5');
-    expect(stepTargets(engine, s, 'am', 'a1')).toContain('yM5');
+    // From L5 the German is in view and K5 is closer to him: closed. O5 is still in reach, the fewest MF from here
+    // through the open M6 and N5 (4 MF; back through the M5 woods would be 5).
+    expect(stepTargets(engine, s, 'am', 'a1')).toEqual(['yM6']);
     expect([...activeRoutEnds(env)!]).toEqual(['yO5']);
-    s = act(engine, s, stepTo(engine, s, 'am', 'a1', 'yM5')!).state;
-    // Back in the start hex it may not stop: it walks on to the building.
+    s = act(engine, s, stepTo(engine, s, 'am', 'a1', 'yM6')!).state;
+    // In the open it may not stop: it walks on to the building.
     expect(engine.legalActions(s, 'am').some((a) => a.type === 'rout.stop')).toBe(false);
     expect([...activeRoutEnds(engine.env(s))!]).toEqual(['yO5']);
     for (const h of ['yN5', 'yO5']) s = act(engine, s, stepTo(engine, s, 'am', 'a1', h)!).state;

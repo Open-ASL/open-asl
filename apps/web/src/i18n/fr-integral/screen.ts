@@ -574,7 +574,7 @@ export const screen = {
     'Un blindé enterré ne quitte jamais son hexagone de mise en place et ne change jamais d’arc de tir du véhicule ; +{drm} au jet pour toucher contre lui, et tout coup au but sur la caisse est un échec ({rule})',
   'screen.vehicleMove.smokeMortarHere': 'Mortier fumigène ici (sM{n})',
   'screen.vehicleMove.smokeMortarHereHint':
-    'Un jet de deux dés ≤ {n} (+1 équipage protégé, +2 tant que le véhicule n’est pas stoppé, plus toute gêne visuelle sur le trajet) place ici une fumée dispersée (+2) pour 1 point de mouvement ; un échec ne coûte rien (SK4 7.5)',
+    'Un jet de deux dés ≤ {n} (+1 équipage protégé, +2 tant que le véhicule n’est pas stoppé, plus toute gêne visuelle sur le trajet) place ici une fumée dispersée (+2) pour 1 point de mouvement ; un échec ne coûte rien ({rule})',
   'screen.vehicleMove.endMoversDelayHint':
     '{mover} dépense ici en attente les points de mouvement qui lui restent et finit son mouvement ; ce véhicule peut ensuite se déplacer',
   'screen.vehicleMove.movesAsHint':
@@ -616,9 +616,9 @@ export const screen = {
     'Arc de tir de la tourelle : {spine} · choisissez un sommet d’hexagone sur la carte',
   'screen.vehicleMove.smokeMortar': 'Mortier fumigène (sM{n})',
   'screen.vehicleMove.smokeMortarHint':
-    'Faites un clic droit sur un hexagone situé à 1 à 3 hexagones, dans la ligne de vue et l’arc de tir de la tourelle du blindé, et choisissez « Mortier fumigène ici » (SK4 7.5)',
+    'Faites un clic droit sur un hexagone situé à 1 à 3 hexagones, dans la ligne de vue et l’arc de tir de la tourelle du blindé, et choisissez « Mortier fumigène ici » ({rule})',
   'screen.vehicleMove.smokeDispenserHint':
-    'Un jet de deux dés ≤ {n} (+1 équipage protégé) place une fumée dispersée (+2) dans cet hexagone pour 1 point de mouvement ; un échec ne coûte rien (SK4 7.5)',
+    'Un jet de deux dés ≤ {n} (+1 équipage protégé) place une fumée dispersée (+2) dans cet hexagone pour 1 point de mouvement ; un échec ne coûte rien ({rule})',
   'screen.vehicleMove.exitMp': 'Sortir de la carte · {mp} PM',
   'screen.vehicleMove.exitEdgeHint':
     'Quitter la carte par ce bord (ou : cliquez sur l’hexagone au-delà)',
@@ -804,16 +804,16 @@ export const screen = {
   'screen.pfWay.directedHint':
     'Son modificateur de commandement s’applique au jet pour toucher ; il ne dirige aucun autre tir dans cette phase',
   'screen.pfWay.left': {
-    one: '{count} tir de Panzerfaust restant dans ce scénario ; d’abord un test de Panzerfaust, jet d’un dé ≤ 3 (SK4 4.4.2), puis choisissez l’hexagone cible',
+    one: '{count} tir de Panzerfaust restant dans ce scénario ; d’abord un test de Panzerfaust, jet d’un dé ≤ 3 ({rule}), puis choisissez l’hexagone cible',
     other:
-      '{count} tirs de Panzerfaust restants dans ce scénario ; d’abord un test de Panzerfaust, jet d’un dé ≤ 3 (SK4 4.4.2), puis choisissez l’hexagone cible',
+      '{count} tirs de Panzerfaust restants dans ce scénario ; d’abord un test de Panzerfaust, jet d’un dé ≤ 3 ({rule}), puis choisissez l’hexagone cible',
   },
   'screen.gunFire.swFiredOwnFp':
     '{sw} a tiré dans cette phase (une arme de soutien ne peut pas faire de tir intensif) ; l’unité qui la porte peut encore tirer avec sa propre puissance de feu',
   'screen.gunFire.swFiredOwnFpToo':
     '{sw} a tiré dans cette phase (une arme de soutien ne peut pas faire de tir intensif) ; l’unité qui la porte a aussi tiré avec sa propre puissance de feu dans cette phase',
   'screen.gunFire.swHolderFirstFire':
-    'L’unité qui porte {sw} reçoit le marqueur de tir initial, et {sw} avec elle (SK4 3.3.3) ; une arme de soutien ne peut pas faire de tir intensif',
+    'L’unité qui porte {sw} reçoit le marqueur de tir initial, et {sw} avec elle ({rule}) ; une arme de soutien ne peut pas faire de tir intensif',
   'screen.gunFire.ifeFpf': '{name} : {ife} en tir final de protection',
   'screen.gunFire.ifeSff': '{name} : {ife} en tir initial subséquent',
   'screen.gunFire.intensive': 'Tir intensif : {name}',
@@ -828,14 +828,14 @@ export const screen = {
   'screen.gunFire.intensiveCrewHintAsl':
     'Son équipage porte le marqueur de tir initial : un tir intensif sur un hexagone adjacent, +2 au jet pour toucher, facteur de panne -2 (A8.4, C5.6)',
   'screen.gunFire.ifeAdjacentHint':
-    'Sous marqueur de tir initial : il tire sur une unité adjacente avec la moitié de sa puissance de feu en équivalent infanterie (doublée à bout portant), facteur de panne -2 (SK4 3.3.3, 6.8)',
+    'Sous marqueur de tir initial : il tire sur une unité adjacente avec la moitié de sa puissance de feu en équivalent infanterie (doublée à bout portant), facteur de panne -2 ({rule})',
   'screen.gunFire.againIntensive': '{name} à nouveau (tir intensif)',
   'screen.gunFire.againIntensiveHint':
-    'Un canon sous marqueur de tir initial ne tire à nouveau qu’en tir intensif (SK4 3.3.3)',
+    'Un canon sous marqueur de tir initial ne tire à nouveau qu’en tir intensif ({rule})',
   'screen.gunFire.ifeFpfHint':
-    'Tir final de protection comme une mitrailleuse : moitié de la puissance de feu (doublée à bout portant), facteur de panne -2 ; son équipage subit ensuite un test de moral normal sur le jet original (SK4 3.3.1, 6.8)',
+    'Tir final de protection comme une mitrailleuse : moitié de la puissance de feu (doublée à bout portant), facteur de panne -2 ; son équipage subit ensuite un test de moral normal sur le jet original ({rule})',
   'screen.gunFire.ifeSffHint':
-    'Tir initial subséquent comme une mitrailleuse : moitié de la puissance de feu, facteur de panne -2 ; pas de tir intensif (SK4 6.8)',
+    'Tir initial subséquent comme une mitrailleuse : moitié de la puissance de feu, facteur de panne -2 ; pas de tir intensif ({rule})',
   'screen.street.hint':
     'Tir de réaction en combat rapproché sur {vehicle} : d’abord le test avant attaque contre un blindé, puis une attaque en combat rapproché contre lui à -1 d’embuscade de combat de rue (+2 tant qu’il n’est pas stoppé) ; le véhicule ne riposte pas, et l’unité revient en {hex} (A11.8, D7.211)',
   'screen.street.hintLeader':
@@ -851,12 +851,12 @@ export const screen = {
     'il ne tire plus dans cette phase et ne se déplace pas pendant ce tour de joueur (C3.22)',
   'screen.vehicleTurn.note': 'sans point de mouvement ; {after}',
   'screen.vehicleTurn.hint':
-    'Tourner sans point de mouvement à la fin de la phase, au lieu de tirer (SK4 3.3.2) ; {after}. Choisissez un sommet d’hexagone sur la carte.',
+    'Tourner sans point de mouvement à la fin de la phase, au lieu de tirer ({rule}) ; {after}. Choisissez un sommet d’hexagone sur la carte.',
   'screen.vehicleTurn.bothHint':
-    'Tourner la caisse et la tourelle ensemble sans point de mouvement à la fin de la phase, au lieu de tirer (SK4 3.3.2) ; {after}. Choisissez le sommet d’hexagone de la caisse, puis celui de la tourelle.',
+    'Tourner la caisse et la tourelle ensemble sans point de mouvement à la fin de la phase, au lieu de tirer ({rule}) ; {after}. Choisissez le sommet d’hexagone de la caisse, puis celui de la tourelle.',
   'screen.vehicleFire.mgs': 'tirer avec les mitrailleuses ({mgs})',
   'screen.vehicleFire.mgsHint':
-    'Mitrailleuse de caisse par l’arc de la caisse, mitrailleuse coaxiale par l’arc de la tourelle, mitrailleuse antiaérienne seulement si l’équipage est exposé ; choisissez ensuite la cible. Une cible hors d’un arc fait d’abord tourner la caisse pour la mitrailleuse de caisse (la tourelle tourne avec elle) et la tourelle pour la mitrailleuse coaxiale ; en tir combiné, l’attaque subit le plus mauvais modificateur de changement d’arc de tir (SK4 7.8)',
+    'Mitrailleuse de caisse par l’arc de la caisse, mitrailleuse coaxiale par l’arc de la tourelle, mitrailleuse antiaérienne seulement si l’équipage est exposé ; choisissez ensuite la cible. Une cible hors d’un arc fait d’abord tourner la caisse pour la mitrailleuse de caisse (la tourelle tourne avec elle) et la tourelle pour la mitrailleuse coaxiale ; en tir combiné, l’attaque subit le plus mauvais modificateur de changement d’arc de tir ({rule})',
   'screen.vehicleFire.ife':
     'tirer avec l’armement principal en équivalent infanterie + les mitrailleuses ({ma} équiv. inf. {ife} + {mgs})',
   'screen.vehicleFire.ifeHint':

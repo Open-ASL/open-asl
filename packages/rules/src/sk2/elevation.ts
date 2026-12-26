@@ -85,6 +85,8 @@ const isMortar = (env: QueryEnv, piece: PieceId): boolean => {
 /** Height Advantage for the target hex of an IFT attack: non-mortar fire from below. */
 export function heightAdvantage(env: QueryEnv, attack: FireAttackCtx): boolean {
   if (attack.parts.some((p) => isMortar(env, p.piece))) return false;
+  // Full ASL: Indirect Fire (OBA, ASLRB C.1) gets no Height Advantage (B10.31).
+  if (attack.ordnance?.indirect && !attack.parts.length) return false;
   const firerLocs = [...new Set(attack.parts.map((p) => locOf(env.state, env.state.pieces[p.firer]!)).filter((h): h is LocId => !!h))];
   return heightAdvantageHex(env, attack.target, firerLocs, attack.moving);
 }
@@ -154,7 +156,7 @@ export const elevationModule: RuleModule = {
       ref: 'SK4 1.1.1',
       label: '+1 Height Advantage TEM',
       // Never on top of another positive TEM: an emplaced crew or a crew behind its gunshield keeps those.
-      when: ({ attack, unit }, env) => heightAdvantage(env, attack) && emplacementDrm(env, unit) === 0 && gunshieldDrm(env, unit, attack) === 0,
+      when: ({ attack, unit }, env) => heightAdvantage(env, attack) && emplacementDrm(env, unit, attack) === 0 && gunshieldDrm(env, unit, attack) === 0,
       apply: (v) => v + 1,
     });
     // On the Infantry Target Type the TEM went on the To Hit DR.

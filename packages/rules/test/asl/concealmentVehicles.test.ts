@@ -241,6 +241,32 @@ describe('A12.121, A12.122: gain for the vehicle row', () => {
     const t = endTurn([{ ...tank(), tags: { vca: 0, ca: 0, wreck: true } }], woods('zK5'));
     expect(concealed(t.state, 'pz')).toBe(false);
   });
+
+  it('an Abandoned vehicle never gains one: empty, it counts as broken (A12.1, A12.12); with a Passenger aboard, not while Abandoned (Q&A to A12.2)', () => {
+    const abandoned = { ...tank(), tags: { vca: 0, ca: 0, abandoned: true } };
+    expect(concealed(endTurn([abandoned, ru('r1', 'zK9')], woods('zK5', 'zK7')).state, 'pz')).toBe(false);
+    expect(concealed(endTurn([abandoned, { id: 'g1', def: 'ge.467', side: 'ge', aboard: 'pz' }, ru('r1', 'zK9')], woods('zK5', 'zK7')).state, 'pz')).toBe(false);
+  });
+
+  // A12.1: "A vehicle that has neither an inherent crew, nor Passenger(s), nor Rider(s), is considered 'broken' for '?'
+  // gain/loss purposes (i.e., such a vehicle can neither force loss of '?' nor block placement of '?')".
+  it('an enemy vehicle Abandoned and empty does not deny the gain; crewed, or with a Passenger aboard, it does (A12.1)', () => {
+    const rv = (tags: PieceSpec['tags']): PieceSpec => ({ id: 'rv', def: 'ge.pzivf2', side: 'ru', hex: 'zK9', tags: { vca: 0, ca: 0, ...tags } });
+    expect(concealed(endTurn([tank(), rv({ abandoned: true })], woods('zK5')).state, 'pz')).toBe(true);
+    expect(concealed(endTurn([tank(), rv({})], woods('zK5')).state, 'pz')).toBe(false);
+    expect(concealed(endTurn([tank(), rv({ abandoned: true }), { id: 'r2', def: 'ru.447', side: 'ru', aboard: 'rv' }], woods('zK5')).state, 'pz')).toBe(false);
+  });
+});
+
+describe('A12.1: an Abandoned vehicle with nothing aboard forces no "?" loss', () => {
+  it('Case H needs a crewed vehicle: an empty Abandoned one arriving in LOS takes nothing; a crewed one does', () => {
+    const rv = (tags: PieceSpec['tags']): PieceSpec => ({ id: 'rv', def: 'ge.pzivf2', side: 'ru', hex: 'zCC5', tags: { vca: 0, ca: 0, ...tags } });
+    const empty = bed([...pz(), rv({ abandoned: true })]);
+    expect(concealed(run(empty.engine, empty.state, { type: 'test.tag', id: 'rv', tags: { ca: 1 } }).state, 'pz')).toBe(true);
+    const crewed = bed([...pz(), rv({ abandoned: true })]);
+    const t = run(crewed.engine, crewed.state, { type: 'test.tag', id: 'rv', tags: { abandoned: null } });
+    expect(concealed(t.state, 'pz')).toBe(false);
+  });
 });
 
 describe('the row of a unit (A12.121)', () => {

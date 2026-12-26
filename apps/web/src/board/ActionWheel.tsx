@@ -251,6 +251,13 @@ function Wheel({ at, title, items, onClose }: Props) {
       x1 = Math.max(x1, x + el.offsetWidth);
       y1 = Math.max(y1, y + el.offsetHeight);
     }
+    // The note saying why a greyed entry cannot be chosen hangs under the ring, centred on it: it is kept on the board too.
+    const note = w.querySelector<HTMLElement>('.aw-why');
+    if (note) {
+      x0 = Math.min(x0, -note.offsetWidth / 2);
+      x1 = Math.max(x1, note.offsetWidth / 2);
+      y1 = Math.max(y1, note.offsetTop + note.offsetHeight);
+    }
     // The visible part of the pane, in its own pixels.
     const r = bd.getBoundingClientRect();
     const left = Math.max(r.left, 0) - r.left + EDGE;
@@ -262,7 +269,7 @@ function Wheel({ at, title, items, onClose }: Props) {
     const bottom = Math.min(r.bottom, window.innerHeight) - r.top - EDGE - strip;
     const fit = (c: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(Math.max(c, lo), hi));
     setCentre({ x: fit(at.x, left - x0, right - x1), y: fit(at.y, top - y0, bottom - y1) });
-  }, [at.x, at.y, level, sizes]);
+  }, [at.x, at.y, level, sizes, why]);
   const moved = Math.hypot(centre.x - at.x, centre.y - at.y);
 
   const n = level.list.length;

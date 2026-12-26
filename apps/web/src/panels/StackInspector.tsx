@@ -5,7 +5,7 @@ import { controlLine } from '../game/victory';
 import type { HexId, Piece, PieceId, QueryEnv } from '@asl/engine';
 import { isCz, leaderName, czAt, entrenchmentAt, entrenchmentName, entrenchmentRoom, hexName, isEntrenched, locKey, realConcealedAt, stunLabel } from '@asl/rules';
 import { AMMO_NAME, haltedUnits, hexOfLoc, isCaveLoc, ppOf, terrainOf, acquisitionsAt, ammoOut, coveredArc, defOf, fireMarker, gunIdent, isWeaponDef, levelOfLoc, locOf, locationsOf, moveState, shownFireMarker, smokeDrm, smokeGrenades, stackOrder, swHeldBy, unitsInHex, unpossessedWeaponsAt, unpossessedWeaponsInHex, type Statics } from '@asl/rules';
-import { counterImage, hasBack, markerImage } from '../game/assets';
+import { counterFace, hasBack, markerImage } from '../game/assets';
 import { ownCzNote, qmarkArt, standInNote } from '../game/cz58Entries';
 import { counterNotes, latwToHit } from '../game/counterNotes';
 import { defLabel, nationName, pieceLabel } from '../game/describe';
@@ -60,6 +60,10 @@ const STATUS = [
   ['ti', 'panels.stackInspector.statusTi'],
   ['wa', 'panels.stackInspector.statusWa'],
   ['manhandled', 'panels.stackInspector.statusManhandled'],
+  // Full ASL Gun movement (ASLRB C10.2, C10.1, C10.5); an in-tow Gun wears this instead of "Passenger".
+  ['limbered', 'panels.stackInspector.statusLimbered'],
+  ['inTow', 'panels.stackInspector.statusInTow'],
+  ['portee', 'panels.stackInspector.statusPortee'],
   // Full ASL: what a unit or leader did this RPh, so his other RPh actions are closed (ASLRB A1.31, A1.32, A3.1, A10.7).
   ['rphAction', 'panels.stackInspector.statusRphAction'],
   // SK3 vehicles.
@@ -72,6 +76,8 @@ const STATUS = [
   ['stun', 'panels.stackInspector.statusStun'],
   ['recall', 'panels.stackInspector.statusRecall'],
   ['wreck', 'panels.stackInspector.statusWreck'],
+  // Full ASL: no crew aboard (ASLRB D5.4, D5.41).
+  ['abandoned', 'panels.stackInspector.statusAbandoned'],
   ['bff', 'panels.stackInspector.statusBff'],
   ['lowAmmo', 'panels.stackInspector.statusLowAmmo'],
   ['maDisabled', 'panels.stackInspector.statusMaDisabled'],
@@ -140,7 +146,9 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
       return [...mine.filter((p) => isVeh(p) && p.tags['wreck']), ...stackOrder(env, mine.filter((p) => !isVeh(p))), ...mine.filter((p) => isVeh(p) && !p.tags['wreck'])].reverse();
     })
     // Full ASL: a Guard's prisoners listed directly above it (ASLRB A20.5), read-only.
-    .flatMap((u) => [...Object.values(env.state.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === u.id).sort((a, b) => (a.id < b.id ? -1 : 1)), u]);
+    .flatMap((u) => [...Object.values(env.state.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === u.id).sort((a, b) => (a.id < b.id ? -1 : 1)), u])
+    // Full ASL: a vehicle's Passengers, and the weapons lying in it, listed directly above it (ASLRB D6.3, D6.31), read-only.
+    .flatMap((u) => [...Object.values(env.state.pieces).filter((x) => x.loc.kind === 'aboard' && x.loc.by === u.id).sort((a, b) => (a.id < b.id ? 1 : -1)), u]);
   /** A unit's SW, top first: a SW lies above the Gun it is possessed with. */
   const heldTopDown = (u: Piece) =>
     swHeldBy(env.state, u.id)
@@ -204,7 +212,8 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
     // Turned over, the counter shows its other face: the back of one showing its front, the front of one already flipped.
     const turn = hasBack(p.defId);
     const showsBack = flipped !== (turn && turnedHere.has(p.id));
-    const img = counterImage(p.defId, showsBack);
+    // Full ASL: a limbered Gun shows its limbered side, as on the board (ASLRB C10.2).
+    const img = counterFace(p.defId, showsBack, p.tags['limbered'] === true);
     const fire = shownFireMarker(p);
     const mine = p.side === actingSide;
     const holder = swWithHolder && nested && p.loc.kind === 'held' ? p.loc.by : undefined;
@@ -246,7 +255,7 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
             {d.kind === 'vehicle' && (
               <span className="muted small">
                 {' '}
-                {gunIdent(env, p) ? `${gunIdent(env, p)} · ` : ''}{t('panels.stackInspector.mp', { n: d.mp })} · {t('panels.stackInspector.af', { front: d.af.hull.front, side: d.af.hull.side })}{d.ma ? ` · ${d.ma.caliber}${d.ma.barrel ?? ''}${d.ma.rof ? ` ${t('panels.stackInspector.rof', { n: d.ma.rof })}` : ''}` : ''}
+                {gunIdent(env, p) ? `${gunIdent(env, p)} · ` : ''}{t('panels.stackInspector.mp', { n: d.mp })} · {d.unarmored ? t('panels.stackInspector.unarmored') : t('panels.stackInspector.af', { front: d.af.hull.front, side: d.af.hull.side })}{d.pp ? ` · ${t('panels.stackInspector.ppCapacity', { n: d.pp })}` : ''}{d.ma ? ` · ${d.ma.caliber}${d.ma.barrel ?? ''}${d.ma.rof ? ` ${t('panels.stackInspector.rof', { n: d.ma.rof })}` : ''}` : ''}
                 {p.tags['vca'] !== undefined ? ` · ${t('panels.stackInspector.vca', { dir: spineName(env, Number(p.tags['vca'])) })}` : ''}
                 {d.turret !== 'NT' && p.tags['ca'] !== undefined && p.tags['ca'] !== p.tags['vca'] ? ` · ${t('panels.stackInspector.tca', { dir: spineName(env, Number(p.tags['ca'])) })}` : ''}
                 {p.tags['acqHex'] ? ` · ${t('panels.stackInspector.acquiredHex', { hex: hexName(env, String(p.tags['acqHex'])), level: String(p.tags['acqLevel']) })}` : ''}
@@ -285,6 +294,11 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
           {p.loc.kind === 'hex' && p.tags['prepared'] === p.loc.hex && (
             <span className="tag tag-dugIn" title={t('panels.stackInspector.preparedTitle')}>
               {t('panels.stackInspector.statusDugIn')}
+            </span>
+          )}
+          {p.loc.kind === 'aboard' && !p.tags['inTow'] && (
+            <span className="tag tag-aboard" title={t('panels.stackInspector.aboardTitle')}>
+              {t('panels.stackInspector.aboard')}
             </span>
           )}
           {ammoOut(p).length > 0 && <span className="tag tag-malf">{t('panels.stackInspector.outOf', { ammo: ammoOut(p).map((k) => AMMO_NAME[k]).join(', ') })}</span>}

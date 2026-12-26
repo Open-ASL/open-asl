@@ -6,7 +6,7 @@ import { smokeDrmAt } from '../sk1/terrain';
 import { fortifiedKnownTo, fortifiedRevealed, fortifiedState, isFortified, revealFortified } from '../sk1/fortified';
 import { fortifiedPossibleTo } from './fortified';
 import { isHidden } from '../sk2/status';
-import { isCe, isMovingTarget, isWreck } from '../sk3/status';
+import { isAbandoned, isCe, isMovingTarget, isWreck } from '../sk3/status';
 import { isConcealed } from '../sk4/status';
 import { czAt, realConcealedAt, removeDummies, removeDummyStack } from './concealment';
 import { CZ_START_ANSWER, type CzStartAnswerFn, type CzWindowData } from './czWindow';
@@ -51,6 +51,14 @@ import { SNIPER_ATTACK, SNIPER_DONE, SNIPER_EXT, SNIPER_MOVED_EVENT, askSniperWi
  * - A14.22: "All units are eligible Sniper targets except AFV with no Vulnerable PRC, units in subterranean ... or
  *   Interior-Building Locations, prisoners, or hidden/friendly/Aerial units. Enemy PRC are Vulnerable to Sniper attack if
  *   they are CE". A CE crew is targeted through its AFV.
+ * - A14.22, A14.33: "Enemy PRC are Vulnerable to Sniper attack if they ... occupy a Partially Armored AFV or unarmored
+ *   vehicle", and the unarmored vehicle itself is a target: three kinds of target in its Location, the vehicle (`<id>`,
+ *   kind `vehicle`), its Inherent crew (`vc:<id>`, kind `crew`) while it has one (not Abandoned), and each Passenger. "An
+ *   unarmored vehicle with no PRC (14.33) can be considered an ineligible target at the Option of the Sniper player": an
+ *   empty Abandoned one is never offered (the option is always taken; a Sniper attack could only immobilize it). The
+ *   Sniper may choose "a Vulnerable Inherent Crew; or an unarmored vehicle" before Random Selection (A14.2 EXC). "An
+ *   unarmored vehicle and its PRC cannot be attacked by the same Sniper dr": each is a target of its own, and a tie that
+ *   names more than one gives each after the first a new Sniper dr. No Partially Armored AFV is in the counter set.
  * - A14.23: among concealed and unconcealed possible targets a concealed stack is one possible target for Random
  *   Selection; a concealed stack chosen (so, or because all are concealed) has its owner "declare the number (only) of
  *   eligible possible targets that stack contains. If it contains none (i.e., is a Dummy stack), it is automatically
@@ -167,7 +175,7 @@ export interface SniperComparedEvent {
   tem: Record<LocId, number>;
   lowest: LocId[];
 }
-export type SniperTargetKind = 'unit' | 'crew' | 'concealed' | 'dummy' | 'dummies' | 'sniper';
+export type SniperTargetKind = 'unit' | 'crew' | 'vehicle' | 'concealed' | 'dummy' | 'dummies' | 'sniper';
 export interface SniperTargetEvent {
   side: SideId;
   loc: LocId;
@@ -187,7 +195,7 @@ export interface SniperHit {
   loc: LocId;
   target: SniperToken;
   kind: SniperTargetKind;
-  /** The unit attacked (an AFV for its crew); absent for the enemy Sniper and for Dummies. */
+  /** The unit attacked (an AFV, or an unarmored vehicle, for its crew); absent for the enemy Sniper and for Dummies. */
   unit?: PieceId;
   /** The enemy Sniper's side, when it is the target. */
   enemySniper?: SideId;
@@ -229,25 +237,54 @@ const cubeDistance = (a: Cube, b: Cube) => Math.max(Math.abs(a.q - b.q), Math.ab
  */
 export const sniperSees = (env: QueryEnv, p: Piece, side: SideId): boolean => isVisibleTo(env, p, side) && isInspectableBy(env, p, side);
 
-/** A unit's kind as a target, or null when it is no Sniper target (A14.22): Personnel, or an AFV for its CE crew. */
-function targetKind(env: QueryEnv, p: Piece): 'unit' | 'crew' | null {
-  if (p.loc.kind !== 'hex' || isHidden(p) || isPrisoner(p)) return null;
+const isUnarmoredDef = (d: ReturnType<typeof defOf>): boolean => isVehicleDef(d) && !!(d as { unarmored?: boolean }).unarmored;
+/** The Passengers of a vehicle (A14.22 PRC). */
+const passengersIn = (env: QueryEnv, v: PieceId): Piece[] => Object.values(env.state.pieces).filter((q) => q.loc.kind === 'aboard' && q.loc.by === v && isPersonnelDef(defOf(env, q))).sort(byId);
+/** An unarmored vehicle's Inherent crew is a Sniper target of its own while it has one (A14.22, A14.33). */
+const hasInherentCrew = (env: QueryEnv, p: Piece): boolean => isUnarmoredDef(defOf(env, p)) && !isWreck(p) && !isAbandoned(p);
+
+/**
+ * A unit's kind as a target, or null when it is no Sniper target (A14.22, A14.33): Personnel (a Passenger of an unarmored
+ * vehicle too), an AFV for its CE crew, an unarmored vehicle with PRC as itself.
+ */
+function targetKind(env: QueryEnv, p: Piece): 'unit' | 'crew' | 'vehicle' | null {
+  if (isHidden(p) || isPrisoner(p)) return null;
   const d = defOf(env, p);
+  if (p.loc.kind === 'aboard') {
+    // PRC "Vulnerable to Sniper attack if they ... occupy a Partially Armored AFV or unarmored vehicle" (A14.22).
+    const v = env.state.pieces[p.loc.by];
+    return isPersonnelDef(d) && !!v && v.loc.kind === 'hex' && !isHidden(v) && !isWreck(v) && isUnarmoredDef(defOf(env, v)) ? 'unit' : null;
+  }
+  if (p.loc.kind !== 'hex') return null;
   if (isPersonnelDef(d)) return 'unit';
-  // "AFV with no Vulnerable PRC" are no target; a CE crew is. Unarmored vehicles (and the Partially Armored AFV and Inherent
-  // crews of A14.22 and A14.33) are not in the counter set: none is a target here.
-  if (isVehicleDef(d) && !isWreck(p) && !(d as { unarmored?: boolean }).unarmored && isCe(p)) return 'crew';
+  // "AFV with no Vulnerable PRC" are no target; a CE crew is.
+  if (isVehicleDef(d) && !isWreck(p) && !isUnarmoredDef(d) && isCe(p)) return 'crew';
+  // An unarmored vehicle with PRC (its crew or Passengers); one with none is ineligible at the Sniper's option (A14.22).
+  if (isUnarmoredDef(d) && !isWreck(p) && (hasInherentCrew(env, p) || passengersIn(env, p.id).length > 0)) return 'vehicle';
   return null;
 }
+
+/** One possible target: a unit, or the Inherent crew of an unarmored vehicle (`crew`, A14.33). */
+type Entry = { p: Piece; crew?: true };
+/** Each eligible piece as its targets: an unarmored vehicle with a crew is two, itself and its crew. */
+const entriesOf = (env: QueryEnv, pieces: Piece[]): Entry[] => pieces.flatMap((p) => (targetKind(env, p) === 'vehicle' && hasInherentCrew(env, p) ? [{ p }, { p, crew: true as const }] : [{ p }]));
+/** The token of a target the Sniper side sees. */
+const seenToken = (e: Entry): SniperToken => (e.crew ? `${CREW_PREFIX}${e.p.id}` : e.p.id);
+/** The token prefix of an unarmored vehicle's Inherent crew (A14.33). */
+export const CREW_PREFIX = 'vc:';
+/** The kind a target entry is attacked as. */
+const entryKind = (env: QueryEnv, e: Entry): SniperTargetKind => (e.crew ? 'crew' : (targetKind(env, e.p) ?? 'unit'));
 
 /** Whether `p` is an eligible Sniper target of the enemy of `side` (A14.22). */
 export const isSniperTarget = (env: QueryEnv, p: Piece, side: SideId): boolean => p.side !== side && targetKind(env, p) !== null;
 
 /** What a Location's concealed stack of `enemy` holds for the Sniper (A14.23): its eligible real units and its Dummies. */
-function czContents(env: QueryEnv, loc: LocId, enemy: SideId): { cz: number; real: Piece[]; eligible: Piece[]; dummies: number } {
+function czContents(env: QueryEnv, loc: LocId, enemy: SideId): { cz: number; real: Piece[]; eligible: Entry[]; dummies: number } {
   const cz = czAt(env, loc, enemy).length;
   const real = realConcealedAt(env, loc, enemy);
-  const eligible = real.filter((p) => targetKind(env, p) !== null);
+  // A concealed unarmored vehicle holds its crew and Passengers beneath the same "?" (A12.2).
+  const inside = real.flatMap((p) => [p, ...(isUnarmoredDef(defOf(env, p)) ? passengersIn(env, p.id) : [])]);
+  const eligible = entriesOf(env, inside.filter((p) => targetKind(env, p) !== null));
   // The "?" over real units is theirs; any other is a Dummy (A12.11).
   const dummies = real.length ? Math.max(0, cz - 1) : cz;
   return { cz, real, eligible, dummies };
@@ -257,10 +294,10 @@ function czContents(env: QueryEnv, loc: LocId, enemy: SideId): { cz: number; rea
  * The concealed stack's eligible possible targets, in the order the Sniper names them (`cz:1`, `cz:2`, ...): its
  * eligible real units (by id), then its Dummies as one (Q&A [K33] to A.9, A14.23 & E1.4). An empty list: a Dummy stack.
  */
-function czTargets(env: QueryEnv, loc: LocId, enemy: SideId): ({ unit: Piece } | { dummies: true })[] {
+function czTargets(env: QueryEnv, loc: LocId, enemy: SideId): ({ unit: Piece; crew?: true } | { dummies: true })[] {
   const c = czContents(env, loc, enemy);
   if (!c.real.length) return [];
-  return [...c.eligible.map((unit) => ({ unit })), ...(c.dummies ? [{ dummies: true as const }] : [])];
+  return [...c.eligible.map((e) => ({ unit: e.p, ...(e.crew ? { crew: true as const } : {}) })), ...(c.dummies ? [{ dummies: true as const }] : [])];
 }
 
 /** Whether a Location's concealed stack is a possible target (A14.23): a Dummy stack, or one holding an eligible target. */
@@ -280,10 +317,15 @@ const enemySniperIn = (env: QueryEnv, side: SideId, hex: HexId): boolean => {
   return !!enemy && hasSniper(env, enemy) && sniperHex(env, enemy) === hex;
 };
 
-/** The units of the enemy of `side` directly in `loc` that are eligible and not concealed. */
+/** The units of the enemy of `side` directly in `loc` (or aboard an unarmored vehicle there) that are eligible and not concealed. */
 function openTargets(env: QueryEnv, side: SideId, loc: LocId): Piece[] {
+  const at = (p: Piece): boolean => {
+    if (p.loc.kind === 'hex') return isAt(p, loc);
+    const v = p.loc.kind === 'aboard' ? env.state.pieces[p.loc.by] : undefined;
+    return !!v && v.loc.kind === 'hex' && isAt(v, loc) && !isConcealed(v);
+  };
   return Object.values(env.state.pieces)
-    .filter((p) => p.side !== side && p.loc.kind === 'hex' && isAt(p, loc) && !isConcealed(p) && targetKind(env, p) !== null)
+    .filter((p) => p.side !== side && at(p) && !isConcealed(p) && targetKind(env, p) !== null)
     .sort(byId);
 }
 
@@ -308,10 +350,10 @@ export function locationTargets(env: QueryEnv, side: SideId, loc: LocId): Sniper
   const out: SniperToken[] = [];
   if (enemySniperIn(env, side, hexOfLoc(loc))) out.push(SNIPER_COUNTER);
   if (interiorBuildingHex(env, hexOfLoc(loc))) return out;
-  const open = openTargets(env, side, loc);
-  const seen = open.filter((p) => sniperSees(env, p, side));
-  const unseen = open.filter((p) => !sniperSees(env, p, side));
-  out.push(...seen.map((p) => p.id), ...unseen.map((_, k) => `u:${k + 1}`));
+  const open = entriesOf(env, openTargets(env, side, loc));
+  const seen = open.filter((e) => sniperSees(env, viewPiece(env, e.p), side));
+  const unseen = open.filter((e) => !sniperSees(env, viewPiece(env, e.p), side));
+  out.push(...seen.map(seenToken), ...unseen.map((_, k) => `u:${k + 1}`));
   if (czIsTarget(env, loc, enemy)) out.push(SNIPER_CZ);
   return out;
 }
@@ -324,17 +366,35 @@ export function tokenTarget(env: QueryEnv, side: SideId, loc: LocId, token: Snip
   if (token.startsWith('cz:')) {
     const t = czTargets(env, loc, enemy)[Number(token.slice(3)) - 1];
     if (!t) throw new Error(`no concealed target ${token} in ${loc}`);
-    return 'dummies' in t ? { target: token, kind: 'dummies' } : { target: token, kind: 'concealed', unit: t.unit.id };
+    if ('dummies' in t) return { target: token, kind: 'dummies' };
+    // A concealed unarmored vehicle's crew or the vehicle itself is attacked as such once it is named (A14.33).
+    const k = t.crew ? 'crew' : targetKind(env, t.unit);
+    return { target: token, kind: k === 'crew' || k === 'vehicle' ? k : 'concealed', unit: t.unit.id };
   }
-  const open = openTargets(env, side, loc);
-  const p = token.startsWith('u:') ? open.filter((q) => !sniperSees(env, q, side))[Number(token.slice(2)) - 1] : open.find((q) => q.id === token);
-  if (!p) throw new Error(`no Sniper target ${token} in ${loc}`);
-  return { target: token, kind: targetKind(env, p) === 'crew' ? 'crew' : 'unit', unit: p.id };
+  const open = entriesOf(env, openTargets(env, side, loc));
+  const e = token.startsWith('u:')
+    ? open.filter((q) => !sniperSees(env, viewPiece(env, q.p), side))[Number(token.slice(2)) - 1]
+    : open.find((q) => seenToken(q) === token);
+  if (!e) throw new Error(`no Sniper target ${token} in ${loc}`);
+  const kind = entryKind(env, e);
+  return { target: token, kind: kind === 'crew' || kind === 'vehicle' ? kind : 'unit', unit: e.p.id };
 }
 
-/** Tokens the Sniper may choose before Random Selection (A14.2 EXC): the enemy Sniper counter and the CE crews he sees. */
+/** The piece the Sniper side must see to be shown a target: a Passenger is seen as its vehicle is. */
+const viewPiece = (env: QueryEnv, p: Piece): Piece => (p.loc.kind === 'aboard' ? (env.state.pieces[p.loc.by] ?? p) : p);
+
+/**
+ * Tokens the Sniper may choose before Random Selection (A14.2 EXC): "the enemy Sniper counter; a Vulnerable Inherent Crew;
+ * or an unarmored vehicle", those he sees (a CE crew of an AFV, an unarmored vehicle's crew, the unarmored vehicle).
+ */
 function pickable(env: QueryEnv, side: SideId, loc: LocId, tokens: SniperToken[]): SniperToken[] {
-  return tokens.filter((t) => t === SNIPER_COUNTER || (!t.includes(':') && t !== SNIPER_CZ && env.state.pieces[t] && targetKind(env, env.state.pieces[t]!) === 'crew'));
+  return tokens.filter((t) => {
+    if (t === SNIPER_COUNTER) return true;
+    if (t.startsWith(CREW_PREFIX)) return true;
+    if (t.includes(':') || t === SNIPER_CZ || !env.state.pieces[t]) return false;
+    const k = targetKind(env, env.state.pieces[t]!);
+    return k === 'crew' || k === 'vehicle';
+  });
 }
 
 // ---------------------------------------------------------------- the TEM comparison (A14.21)
@@ -370,7 +430,8 @@ export function sniperTem(env: QueryEnv, side: SideId, loc: LocId, token: Sniper
   } else {
     const t = tokenTarget(env, side, loc, token);
     const p = env.state.pieces[t.unit!]!;
-    if (t.kind === 'crew') tem = 0;
+    // A crew, an unarmored vehicle and its Passengers have no in-hex TEM (D9.3: an unarmored vehicle gives none).
+    if (t.kind === 'crew' || t.kind === 'vehicle' || p.loc.kind === 'aboard') tem = 0;
     else if (!isPillboxLoc(loc) && isEntrenched(p) && entrenchmentKnownTo(env, hex, side)) tem = 2;
     else tem = base();
   }
@@ -545,7 +606,7 @@ function randomSelect(ctx: Ctx, side: SideId, loc: LocId, pool: SniperToken[], n
   return chosen;
 }
 
-const tokenName = (t: SniperToken): string => (t === SNIPER_CZ ? 'concealed stack' : t.startsWith('cz:') ? `concealed unit ${t.slice(3)}` : t.startsWith('u:') ? `unseen unit ${t.slice(2)}` : t);
+const tokenName = (t: SniperToken): string => (t === SNIPER_CZ ? 'concealed stack' : t.startsWith('cz:') ? `concealed unit ${t.slice(3)}` : t.startsWith('u:') ? `unseen unit ${t.slice(2)}` : t.startsWith(CREW_PREFIX) ? `crew of ${t.slice(CREW_PREFIX.length)}` : t);
 
 function randomIn(ctx: Ctx, seq: Pick<SniperSequence, 'side' | 'dr' | 'hex' | 'loc'>, tokens: SniperToken[]) {
   // The enemy Sniper counter is no unit: it is the target only by the Sniper player's choice (A14.2 EXC, A14.31).

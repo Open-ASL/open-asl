@@ -21,13 +21,26 @@ describe('building levels table (ASLRB B23.21–23)', () => {
     }
   });
 
-  it('a building is a Two Story House exactly when it is multi-hex (no stairwell is drawn on boards t–z)', () => {
+  it('a building is a Two Story House exactly when it is multi-hex (the one stairwell drawn is board 3 M2)', () => {
     for (const [board, table] of Object.entries(BUILDING_LEVELS)) {
       for (const [id, b] of Object.entries(table)) {
+        if (id === '3-B6') continue;
         expect(b.kind, `${board} ${id}`).toBe(b.hexes.length > 1 ? 'two' : 'single');
         expect(b.stairwells, id).toBeUndefined();
       }
     }
+  });
+
+  it('board 3: M2-N1-N2 is a Multi-Story Building with its stairwell in M2; four Two Story Houses (B23.22, B23.23)', () => {
+    expect(BUILDING_LEVELS['3']!['3-B6']).toEqual({ kind: 'multi', hexes: ['3M2', '3N1', '3N2'], stairwells: ['3M2'], vasl: 42 });
+    const map = buildMap([{ board: '3', x: 0, y: 0 }]);
+    const upper = (n: number) => [...map.hexes()].filter((h) => h.building?.upper === n).map((h) => h.id).sort();
+    expect(upper(2)).toEqual(['3M2', '3N1', '3N2']);
+    expect(upper(1)).toEqual(['3L4', '3M5', '3R3', '3R5', '3R6', '3S3', '3T6', '3U6']);
+    expect(map.hex('3M2')?.building).toEqual({ upper: 2, stairwell: 'printed' });
+    expect(map.hex('3N2')?.building).toEqual({ upper: 2 });
+    expect(map.hex('3N2')?.obstacleHeight).toBe(2.5);
+    expect(map.hex('3O5')?.building).toBeUndefined();
   });
 
   it('board u: the 17 hexes of its eight Two Story Houses have level 1 and an inherent stairwell', () => {

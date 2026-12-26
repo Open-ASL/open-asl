@@ -326,6 +326,8 @@ export const screen = {
 
   /** The fire preview in the orders panel. */
   'screen.firePreview.selectFirers': 'Select firing units or SW',
+  /** The previewed attack is at the units Climbing at a corner of the hex (ASLRB B11.42). */
+  'screen.firePreview.atCorner': 'At the {corner} corner of the cliff: the units on its face there, no TEM of the hex',
   'screen.firePreview.snap':
     'Snap Shot at {hexside}: ½ FP (Area Fire), no TEM, FFNAM or FFMO; traced to both corners of the hexside',
   'screen.firePreview.losLater': 'LOS and hindrances are checked when you fire',
@@ -734,6 +736,28 @@ export const screen = {
     'As if the bunker were a trench: one MF, no FFNAM, FFMO or Snap Shot (ASLRB B30.8, B27.54)',
   /** `mf` is the step's cost, or ? when unknown. */
   'screen.moveWheel.intoMf': 'Into {hex} ({mf} MF)',
+
+  /** Climbing a cliff hexside in full ASL (ASLRB B11.4). `cliff` names the hexside as two hexes; `drm` lists the DRM of the Falling DR, each after ", ". */
+  'screen.climb.tag': 'Climb · all MF',
+  'screen.climb.cornerHintUp':
+    'Climb the {cliff} cliff at this corner (ascending): all MF; Final Falling DR 9 or less gains a level, 10 or 11 none, 12 eliminates the unit{drm}; CX and Hazardous Movement on the face; fire at it is traced to this corner (ASLRB B11.4, B11.41, B11.42)',
+  'screen.climb.cornerHintDown':
+    'Climb the {cliff} cliff at this corner (descending): all MF; Final Falling DR 9 or less gains a level, 10 or 11 none, 12 eliminates the unit{drm}; CX and Hazardous Movement on the face; fire at it is traced to this corner (ASLRB B11.4, B11.41, B11.42)',
+  'screen.climb.pickCorner':
+    'Click a ▲ or ▼ handle at a corner of the cliff hexside to Climb there; Esc to go back to moving (ASLRB B11.42)',
+  'screen.climb.entry': 'Climb…',
+  'screen.climb.entryHintOnFace':
+    'All MF, then right-click the stack to Climb up or down a level. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)',
+  'screen.climb.entryHintBeside':
+    'All MF, then click a ▲ or ▼ handle at a corner of the cliff hexside: fire at the stack is traced to that corner. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)',
+  'screen.climb.upLevel': 'Climb up a level (all MF)',
+  'screen.climb.downLevel': 'Climb down a level (all MF)',
+  'screen.climb.levelHint':
+    'Final Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated{drm} (ASLRB B11.41, B11.43)',
+  /** Leaving the cliff face (ASLRB B11.432, B11.434): `unit` is the unit that leaves. */
+  'screen.climb.overTop': 'Advance over the cliff top into {hex} ({unit})',
+  'screen.climb.stepOff': 'Step off the cliff face ({unit})',
+  'screen.climb.offHint': 'Off the Climb counter, CX (ASLRB B11.432, B11.434)',
   'screen.moveWheel.groundHint': 'Onto the ground of the hex, outside the pillbox',
   'screen.moveWheel.minimumMoveHint':
     'One hex as the whole MPh, at any cost; it counts the full cost as spent (ASLRB A4.134)',
@@ -792,6 +816,11 @@ export const screen = {
   /** `roadblock` names its hexside, as two hexes. */
   'screen.firstFire.roadblock':
     'Enemy units are crossing the roadblock {roadblock} into {where} (+1 MF; the +2 wall TEM against a firer without Wall Advantage over it, ASLRB B29.3, B9.31).',
+  /** A printed wall or hedge (ASLRB B9.3, B9.4): `hexside` names it, as two hexes. A wall's TEM is +2, a hedge's +1. */
+  'screen.firstFire.wall':
+    'Enemy units are crossing the wall {hexside} into {where} (+1 MF; the +2 wall TEM against a firer without Wall Advantage over it, ASLRB B9.3, B9.31).',
+  'screen.firstFire.hedge':
+    'Enemy units are crossing the hedge {hexside} into {where} (+1 MF; the +1 hedge TEM against a firer without Wall Advantage over it, ASLRB B9.3, B9.31).',
   /** `name` is the entrenchment (foxhole, trench…). */
   'screen.firstFire.goingBeneath':
     'Enemy units are going beneath the {name} in {where} (+2 TEM and no FFMO once there, ASLRB B27.3, B27.42).',
@@ -1465,6 +1494,27 @@ export const screen = {
   'screen.fireWheel.ftHexHint':
     'An IFT attack on the hex: it never harms a Buttoned Up AFV, only a CE crew (SK4 4.2, 7.7)',
   'screen.fireWheel.atHexHint': 'Resolve the declared fire against this hex',
+  /** The same entry when enemy units are Climbing in the hex: they are fired on at their corner (ASLRB B11.42). */
+  'screen.fireWheel.atHexFaceHint':
+    'Resolve the declared fire against the units standing in this hex: it reaches no unit on the cliff face (ASLRB B11.42)',
+  /** Fire at the units Climbing at one corner of the hex: `corner` names it by its three hexes, `units` are those units. */
+  'screen.fireWheel.atCorner': 'Fire at the {corner} corner of the cliff: {units}',
+  'screen.fireWheel.atCornerHint':
+    "Fire at the units Climbing at this corner: the LOS is traced to the corner at each unit's level, and the fire reaches only the units on the cliff face there that are seen; no TEM of the hex (ASLRB B11.42)",
+  /** A corner of a hex's cliff face as a target, in a label that names targets ("Spraying Fire (A9.5) at …"; "… and …"). */
+  'screen.fireWheel.cornerOfHex': 'the {corner} corner of the cliff in {hex}',
+  'screen.fireWheel.previewCorner': 'Preview attack at the {corner} corner of the cliff',
+  /** A Gun's shot at the units Climbing at one corner of the hex (ASLRB B11.42). */
+  'screen.fireWheel.gunAtCorner': 'Fire at the {corner} corner of the cliff: {units}',
+  'screen.fireWheel.gunTurnAtCorner': 'Turn the Gun and fire at the {corner} corner of the cliff: {units}',
+  'screen.fireWheel.gunAtCornerHint':
+    'The shot is traced to this corner and a hit is on the units Climbing there alone: no TEM of the hex on the To Hit DR, -2 for their Hazardous Movement (ASLRB B11.42)',
+  'screen.fireWheel.gunPreviewCorner': 'Preview shot at the {corner} corner of the cliff',
+  /** A Climbing unit as the corner entry lists it: `level` is its Climb counter's level. */
+  'screen.fireWheel.climberAtLevel': '{unit} (level {level})',
+  /** A left click on a hex with enemy units on its cliff face opens the wheel (ASLRB B11.42). */
+  'screen.fireWheel.climbersOpenWheel':
+    'Enemy units on the cliff face here: right-click the hex to fire at the hex or at a corner of the cliff',
   'screen.fireWheel.atPillbox': 'Fire at the pillbox',
   'screen.fireWheel.atPillboxUnknown': 'Fire at the pillbox (contents unknown)',
   /** `units` lists the enemy units seen there. */
@@ -2324,9 +2374,9 @@ export const screen = {
 
   /** Wall Advantage at the end of the RPh (ASLRB B9.322). */
   'screen.waRph.hintAttacker':
-    'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a roadblock, then go on (the ATTACKER first, then the DEFENDER; ASLRB B9.322).',
+    'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a wall, hedge or roadblock, then go on (the ATTACKER first, then the DEFENDER; ASLRB B9.322).',
   'screen.waRph.hintDefender':
-    'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a roadblock, then go on (the DEFENDER, after the ATTACKER; ASLRB B9.322).',
+    'End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a wall, hedge or roadblock, then go on (the DEFENDER, after the ATTACKER; ASLRB B9.322).',
   'screen.waRph.done': 'Done with Wall Advantage',
 
   /** Full ASL Infantry OVR (ASLRB A4.151): `units` lists the overrunning units. */

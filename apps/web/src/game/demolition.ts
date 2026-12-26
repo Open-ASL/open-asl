@@ -50,6 +50,8 @@ export interface DcThrower extends DcThrowerChoice {
   hex: HexId;
   /** At a predesignated AFV: this thrower's own Position DRM, which hangs on his hexside (A23.5, C7.346). */
   position?: { drm: number; notes: string[] };
+  /** His own Location is not attacked: he throws from two or more levels above the target (A23.6 EXC). */
+  spared: boolean;
 }
 
 /** A Throw DC wheel entry: its target Location, the AFV it predesignates (if any), the throwers, and whether it throws, asks, or is greyed. */
@@ -119,8 +121,7 @@ export function locWords(env: QueryEnv, loc: LocId): string {
 function throwWords(env: QueryEnv, th: DcThrower, mode: FireMode, name: string): string {
   const from = locOf(env.state, env.state.pieces[th.unit]!)!;
   const afph = dcThrownAfph(env, mode, th.unit, th.dc);
-  const spared = throwerSpared(env, from, th.decl.target);
-  const own = spared ? t('game.demolition.ownSpared') : t(afph ? 'game.demolition.ownAttackedAfph' : 'game.demolition.ownAttacked', { location: locWords(env, from) });
+  const own = th.spared ? t('game.demolition.ownSpared') : t(afph ? 'game.demolition.ownAttackedAfph' : 'game.demolition.ownAttacked', { location: locWords(env, from) });
   return t('game.demolition.throws', { name, x: th.x, own });
 }
 
@@ -136,13 +137,14 @@ export function dcThrowEntries(
   side: SideId,
   refusal: (d: FireDeclaration) => string | null,
   name: (id: PieceId) => string,
-  opts: { moving?: PieceId[] } = {},
+  opts: { moving?: PieceId[]; /** Full ASL: Thrown at the units Climbing at this corner of the hex (ASLRB B11.42): its words and theirs. */ face?: { corner: number; label: string; units: string } } = {},
 ): DcThrowEntry[] {
   const throwersFor = (vehicleId?: PieceId): DcThrower[] =>
-    dcThrowerChoices(env, target, mode, side, { ...(vehicleId ? { vehicle: vehicleId } : {}), ...(opts.moving ? { moving: opts.moving } : {}) }).map((c) => ({
+    dcThrowerChoices(env, target, mode, side, { ...(vehicleId ? { vehicle: vehicleId } : {}), ...(opts.moving ? { moving: opts.moving } : {}), ...(opts.face ? { face: opts.face.corner } : {}) }).map((c) => ({
       ...c,
       why: refusal(c.decl),
       hex: hexOfLoc(locOf(env.state, env.state.pieces[c.unit]!)!),
+      spared: throwerSpared(env, locOf(env.state, env.state.pieces[c.unit]!)!, c.decl, side, opts.moving),
       ...(vehicleId ? { position: dcThrowPositionDrm(env, c.dc, c.unit, vehicleId, mode, !!opts.moving?.includes(vehicleId)) } : {}),
     }));
   const entry = (label: string, vehicleId: PieceId | undefined, lead: (th: DcThrower | null) => string): DcThrowEntry | null => {
@@ -163,6 +165,13 @@ export function dcThrowEntries(
     }
     return { label, target, ...(vehicleId ? { vsVehicle: vehicleId } : {}), throwers, live, disabled: live.length === 0, hint };
   };
+  // At a corner of a cliff face: the one entry, on the units Climbing there (no AFV is predesignated at a corner).
+  if (opts.face) {
+    const atCorner = entry(t('game.demolition.throwAtCorner', { corner: opts.face.label, units: opts.face.units }), undefined, (th) =>
+      t(th && dcThrownAfph(env, mode, th.unit, th.dc) ? 'game.demolition.cornerLeadAfph' : 'game.demolition.cornerLead'),
+    );
+    return atCorner ? [atCorner] : [];
+  }
   const out: DcThrowEntry[] = [];
   const plain = entry(t('game.demolition.throw'), undefined, (th) => {
     const afph = th ? dcThrownAfph(env, mode, th.unit, th.dc) : false;

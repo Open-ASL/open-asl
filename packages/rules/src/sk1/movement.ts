@@ -65,6 +65,7 @@ declare module '@asl/engine' {
      */
     'move.stepCost': { ctx: { ms: MoveState; to: LocId; declared?: number; woods?: boolean; bypass?: HexId[]; beneath?: boolean; noTb?: boolean; mines?: MineEntry; /** Full ASL: a shellhole hex entered at the Open Ground rate (ASLRB B2.4). */ openGround?: boolean }; value: number };
     /** Full ASL: further `move.step` forms into `to` (a step that goes straight beneath an entrenchment, ASLRB B27.4); none in the Starter Kit. */
+    'move.roadTerrainChoice': { ctx: { to: LocId }; value: boolean };
     'move.stepVariants': { ctx: { ms: MoveState; to: LocId }; value: { type: 'move.step'; to: LocId; beneath?: true; noTb?: true; mines?: MineEntry; hexsides?: [number, number]; ovr?: OvrNtc; openGround?: true }[] };
     /** Fields a rules module adds to a stack's state as it starts moving (full ASL: its entrenchment position); `{}` in the Starter Kit. */
     'move.startState': { ctx: { units: PieceId[] }; value: Partial<MoveState> };
@@ -1655,7 +1656,7 @@ function roadSideTo(env: QueryEnv, ms: MoveState, to: LocId): boolean {
  * Roads and Orchard-Road, ASLRB B3.43, B14.6). The `woods` flag of `move.step` makes that choice in either hex.
  */
 export function woodsRoadChoice(env: QueryEnv, ms: MoveState, to: LocId): boolean {
-  return !ms.vehicle && isGroundLoc(to) && !statics(env).map.offboardHex(to) && (isWoodsRoad(env, to) || isOrchardRoad(env, to)) && roadSideTo(env, ms, to);
+  return !ms.vehicle && isGroundLoc(to) && !statics(env).map.offboardHex(to) && (isWoodsRoad(env, to) || isOrchardRoad(env, to) || env.query('move.roadTerrainChoice', { to }, false)) && roadSideTo(env, ms, to);
 }
 
 function stepCost(env: QueryEnv, ms: MoveState, to: LocId, woods = false, noTb = false, openGround = false) {

@@ -203,12 +203,12 @@ import { carryEntries, hardenCauseText, hardenEntries, hardenMark, hardenQuestio
 import { elrShown, integrityCell, regainAsk } from './game/integrity';
 import { choiceMarks, noQuarterBadges, prisonerEntries, surrenderClick, surrenderHover, surrenderView, type PrisonerEntry } from './game/prisoners';
 import { counterImage, markerImage } from './game/assets';
-import { gunCrewRefusal, setupTowIllegal, hasLeftMap, limberFireBar, passengersOf, pushCost as pushCostOf, streetBuildings, towedGunOf } from '@asl/rules';
+import { gunCrewRefusal, setupTowIllegal, hasLeftMap, limberFireBar, passengersOf, pushCost as pushCostOf, streetBuildings, towedGunOf, withoutBoard } from '@asl/rules';
 import { DirectorPicker, GunComposer } from './panels/GunComposer';
 import type { SmokeThrow } from '@asl/rules';
 import { DISRUPTED_NO_LOW_CRAWL, VOL_BREAK_DECISION, ammoShortage, isDisrupted } from '@asl/rules';
 import { maBffRefusal, maRmgRefusal, recallPrepRefusal, vehicleMgUnavailable, entrenchDrm, entrenchHexIllegal, entrenchers, entrenchmentKnownTo, entrenchmentMf, entrenchmentName, entrenchmentRoom, isEntrenched, smc, stackEntrenchment, mineStepChoices, mineTbThrough, removeMinesIllegal, sideToward as mineSideToward, lastMineAttacks } from '@asl/rules';
-import { WIRE_DROP_DECISION, HD_CHOICE_DECISION, MULTIPLE_HIT_DECISION, GUN_DUEL_DECISION, type GunDuelQuestion, type MultipleHitQuestion, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
+import { WIRE_DROP_DECISION, HD_CHOICE_DECISION, MULTIPLE_HIT_DECISION, GUN_DUEL_DECISION, type GunDuelQuestion, type MultipleHitQuestion, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult, cliffBetween, climbersIllegal, climbFace, climbLevel, fallingDrm, isClimbing, printedWallBetween, WA_WINDOW_DECISION, WA_CLAIM_DECISION } from '@asl/rules';
 import { canisterAims, canisterOutlook, enemyVehicleAt, heroOwnFpForfeit, isHeroLike, shotContext } from '@asl/rules';
 import { ewdMoveHint } from './game/nationality';
 import { isCommissarCounter, humanWaveState, hwPending, hwWindowIllegal, hwWindowsPending, ACQ_CHOICE_DECISION, CONCEAL_RTPH_DECISION, OBA_CANCEL_CHOICE_DECISION, OBA_CANCEL_MISSION_ACTION, OBA_PREREG_ACTION, OBA_PREREG_DECISION, preRegBatteries, preRegCount, backblastFrom, mmc, squadEquivalents, LEADER_PTC_DECISION, ONCE_DR_DECISION, actionIllegal, onceDrRules, ordnanceWeaponIllegal, ordnanceShotLimit, banzaiStepRefusal, banzaiSteps, banzaiState, banzaiWindowsPending, concealRtphUnits, concealmentActive, declareIllegal as banzaiIllegal, dcChargeOptions, isJapanese, obConcealment, redactState } from '@asl/rules';
@@ -227,7 +227,7 @@ import { BORE_SIGHT_DECISION, boreSightIllegal, boreSightRange, boreSightState, 
 import { BOMBARD_ACTION, BOMBARD_DECISION, areaHexes, bombardAreas } from '@asl/rules';
 import { bombardAreaName } from './fx/oba/obaLabels';
 import { sniperChoiceUi, sniperHudMark, sniperOrderEntries, sniperPlaceUi } from './game/sniper';
-import { EXIT_ENTRY, EXIT_HINT, previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveIntoEntry, ovrStep, shellholeOgEntry, shortName as moveShortName, tpbfPanel } from './game/movementEntries';
+import { EXIT_ENTRY, EXIT_HINT, previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveIntoEntry, ovrStep, shellholeOgEntry, shortName as moveShortName, tpbfPanel, climbEntry } from './game/movementEntries';
 import { advanceNote, overstackBadges, overstackStepNote, vehicleTargets } from './game/overstacking';
 import { ccStateOf, isGroundLoc, arcSpine, bunkerTrenches, inPillboxCa, pillboxCcUnits, pillboxKnownToSide, pillboxLoc, pillboxMf, possiblePillbox } from '@asl/rules';
 import { BoardView, type BoardOverlay, type FireHex, type FortHex, type FortifiedHex, type HexBadge, type HexControl, type Placement, type RubbleHex } from './board/BoardView';
@@ -648,6 +648,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** Full ASL Spraying Fire (ASLRB A9.5): the second Location of the attack being previewed at `target`, if it is a spray. */
   const [sprayWith, setSprayWith] = useState<string | null>(null);
   /**
+   * Full ASL Climbing (ASLRB B11.42): the attack being previewed is at the units on a cliff face, at a corner of the target
+   * hex (`face`) or of a spray's second Location (`sprayFace`). It holds for that target and spray only.
+   */
+  const [faceAim, setFaceAim] = useState<{ target: string; spray: string | null; face?: number; sprayFace?: number } | null>(null);
+  /** A target as the panel names it: the Location, or the corner of its hex's cliff face an attack is aimed at. */
+  const aimName = (loc: string, face?: number) => (face === undefined ? hexLabel(loc) : t('screen.fireWheel.cornerOfHex', { corner: cornerLabel(statics.map, hexOfLoc(loc), face), hex: hexLabel(loc) }));
+  const faceAimAt = (at: string | null, spray: string | null = null) => (faceAim && at !== null && faceAim.target === at && faceAim.spray === spray ? faceAim : null);
+  /**
    * Full ASL MG rules: the MGs of the declared group that lay a Fire Lane with this Defensive First Fire attack (ASLRB A9.22),
    * the second SMC firing a SMC's MG with him (A9.12), and the Fire Lane placement hovered in the `fireLane` step.
    */
@@ -807,7 +815,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [declared, setDeclared] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lowCrawl, setLowCrawl] = useState(false);
-  const [mode, setMode] = useState<'normal' | 'smoke' | 'dc' | 'bffMg' | 'dash'>('normal');
+  const [mode, setMode] = useState<'normal' | 'smoke' | 'dc' | 'bffMg' | 'dash' | 'climb'>('normal');
   /** Full ASL Dash (ASLRB A4.63): the end hex chosen when two road hexes lead to it; the road hex is clicked next. */
   const [dashTo, setDashTo] = useState<HexId | null>(null);
   useEffect(() => {
@@ -851,7 +859,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // Esc leaves picking a Smoke or DC target for ordinary moving; in a Dash with its end hex chosen, it goes back to the end hexes.
   // With a wheel open (a grenade's Location wheel, say), Esc closes only the wheel: the wheel's own Esc does that.
   useEffect(() => {
-    if (mode !== 'smoke' && mode !== 'dc' && mode !== 'dash') return;
+    if (mode !== 'smoke' && mode !== 'dc' && mode !== 'dash' && mode !== 'climb') return;
     if (wheel) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -2069,6 +2077,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!last || last.hex !== ms.hex || last.mp !== ms.mfHere) return null;
     return roadblockBetween(env, ms.from, ms.hex) ? `${hexLabel(ms.from)}–${hexLabel(ms.hex)}` : null;
   };
+  /** The printed wall or hedge the moving stack has just crossed (ASLRB B9.3, B9.4), named for the First Fire prompt. */
+  const wallCrossed = (): { kind: 'wall' | 'hedge'; where: string } | null => {
+    if (!fullAslRules || !ms?.hex || !ms.from || ms.hexesEntered === 0) return null;
+    const last = ms.trail?.[ms.trail.length - 1];
+    if (!last || last.hex !== ms.hex || last.mp !== ms.mfHere) return null;
+    const kind = printedWallBetween(env, ms.from, ms.hex);
+    return kind ? { kind, where: `${hexLabel(ms.from)}–${hexLabel(ms.hex)}` } : null;
+  };
   /** The Wire Exit drs for a prompt: each unit's dr, the MF it paid and where it ended (ASLRB B26.4). */
   const wireDrText = (drs: WireExitResult[]) =>
     drs.map((r) => t(r.outcome === 'beneath' ? 'screen.wire.drBeneath' : 'screen.wire.drOnTop', { unit: pieceLabel(env, state.pieces[r.unit]).replace(/^\S+ /, ''), dr: r.dr, mf: r.mf })).join('; ');
@@ -2870,10 +2886,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const snapAt = (loc: string): [HexId, HexId] | null => (decision?.kind === 'firstFire' ? env.query('fire.snapSide', { target: loc }, null) : null);
   const fireDecl: FireDeclaration | null = useMemo(() => {
     if (!(isFireDecision && target && selected.size > 0)) return null;
-    if (sprayWith) return { ...buildDecl(target), spray: sprayWith };
+    const aim = snapAim ? null : faceAimAt(target, sprayWith);
+    const aimed = { ...(aim?.face !== undefined ? { face: aim.face } : {}), ...(aim?.sprayFace !== undefined ? { sprayFace: aim.sprayFace } : {}) };
+    if (sprayWith) return { ...buildDecl(target), spray: sprayWith, ...aimed };
     const snap = snapAim ? snapAt(target) : null;
-    return snap ? snapDeclFor(target, snap).decl : buildDecl(target);
-  }, [isFireDecision, target, selected, directors, heroicFirers, state, env, snapAim, sprayWith]);
+    return snap ? snapDeclFor(target, snap).decl : { ...buildDecl(target), ...aimed };
+  }, [isFireDecision, target, selected, directors, heroicFirers, state, env, snapAim, sprayWith, faceAim]);
 
   /** Shoot the declared fire group at `at`: refused (with the reason shown) when the rules do not allow it. */
   /**
@@ -2917,6 +2935,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const illegal = fireRefusal(decl, ms ? firstFireTargetsAt(env, ms, decl.target) : undefined);
     if (illegal) {
       setTarget(at);
+      setFaceAim(decl.face !== undefined && decl.dcThrow === undefined ? { target: at, spray: null, face: decl.face } : null);
       setError(illegal);
       return;
     }
@@ -2997,6 +3016,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (why) {
       setTarget(at);
       setSprayWith(spray);
+      setFaceAim(decl.face !== undefined || decl.sprayFace !== undefined ? { target: at, spray, ...(decl.face !== undefined ? { face: decl.face } : {}), ...(decl.sprayFace !== undefined ? { sprayFace: decl.sprayFace } : {}) } : null);
       setError(why);
       return;
     }
@@ -3005,15 +3025,21 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /**
    * The Spraying Fire entries of the wheel on a target hex (full ASL; none in the Starter Kit): for each target Location
    * there, a group of the Locations it may be sprayed with, each disabled with the engine's reason, or one disabled entry
-   * when the group cannot spray at all (ASLRB A9.5, A9.52, A7.34).
+   * when the group cannot spray at all (ASLRB A9.5, A9.52, A7.34). Full ASL Climbing (B11.42): with `face` the first target
+   * is the units on the cliff face at that corner of the hex, and a second Location's own corners are entries beside it.
    */
-  function sprayItems(targets: string[]): WheelItem[] {
+  function sprayItems(targets: string[], face?: { corner: number; label: string }): WheelItem[] {
     if (!fullAsl || !owner || selected.size === 0) return [];
+    const cornerName = (l: string, corner: string) => t('screen.fireWheel.cornerOfHex', { corner, hex: hexLabel(l) });
+    const corners = (l: string) => (decision?.kind === 'firstFire' || !isGroundLoc(l) ? [] : climbCornersAt(l).map((c) => ({ corner: c.corner, name: cornerName(l, cornerLabel(statics.map, l, c.corner)), who: c.names })));
     return targets.flatMap((tl) => {
-      const base = buildDecl(tl);
+      const base: FireDeclaration = { ...buildDecl(tl), ...(face ? { face: face.corner } : {}) };
       const moving = ms ? firstFireTargetsAt(env, ms, tl) : undefined;
-      const entries = sprayEntries(env, base, (l) => hexLabel(l), enemyNames, (d) => fireRefusal(d, moving));
-      const label = targets.length > 1 ? t('screen.fire.entryAt', { label: t('screen.spray.label'), loc: locName(tl) }) : t('screen.spray.label');
+      const entries = sprayEntries(env, base, (l) => hexLabel(l), enemyNames, (d) => fireRefusal(d, moving), { corners, ...(face ? { targetName: cornerName(tl, face.label) } : {}) });
+      const aimOf = (e: { sprayFace?: number }) => ({ ...(face ? { face: face.corner } : {}), ...(e.sprayFace !== undefined ? { sprayFace: e.sprayFace } : {}) });
+      const label = face
+        ? t('screen.fire.entryAt', { label: t('screen.spray.label'), loc: cornerName(tl, face.label) })
+        : targets.length > 1 ? t('screen.fire.entryAt', { label: t('screen.spray.label'), loc: locName(tl) }) : t('screen.spray.label');
       const refusal = sprayRefusal(entries);
       if (refusal) return [action(label, () => {}, { icon: '⁂', disabled: true, hint: refusal })];
       // Full ASL Defensive First Fire: a spraying MG may lay a Fire Lane (ASLRB A9.22; Q&A to A9.5), one entry per MG.
@@ -3023,10 +3049,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         group(
           label,
           sprayGroupItems(entries, lanes, {
-            fire: (e) => sprayFireAt(tl, e.spray),
+            fire: (e) => sprayFireAt(tl, e.spray, aimOf(e)),
             lane: (e) => sprayFireAt(tl, e.decl.spray!, { ...(e.decl.fireLane ? { fireLane: e.decl.fireLane } : {}), ...(e.decl.mgHelpers ? { mgHelpers: e.decl.mgHelpers } : {}) }),
-            preview: (e) => { setTarget(tl); setSprayWith(e.spray); setSnapAim(false); },
-            previewing: (e) => target === tl && sprayWith === e.spray,
+            preview: (e) => { setTarget(tl); setSprayWith(e.spray); setSnapAim(false); setFaceAim(face || e.sprayFace !== undefined ? { target: tl, spray: e.spray, ...aimOf(e) } : null); },
+            previewing: (e) => target === tl && sprayWith === e.spray && faceAimAt(tl, e.spray)?.face === face?.corner && faceAimAt(tl, e.spray)?.sprayFace === e.sprayFace,
           }),
           { icon: '⁂', hint: t('screen.spray.hint') },
         ),
@@ -3069,7 +3095,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         ? 'bounding'
         : FIRE_MODE[phase]!;
   /** The shot the lined-up Gun would take at `at` (turning first when the target is outside its arc). */
-  const buildShot = (at: HexId, targetUnit?: PieceId): OrdnanceShot | null => {
+  const buildShot = (at: HexId, targetUnit?: PieceId, face?: number): OrdnanceShot | null => {
     if (!gunShot) return null;
     // Canister (full ASL, ASLRB C8.4): the vertex picked on the map.
     if (gunShot.targetType === 'CAN') return gunShot.canister ?? null;
@@ -3081,6 +3107,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       weapon: gunShot.gun,
       target: at,
       targetType: gunShot.targetType,
+      // Full ASL Climbing: at the units on the cliff face at this corner of the hex (ASLRB B11.42).
+      ...(face !== undefined && gunShot.targetType !== 'VTT' ? { face } : {}),
       ...(gunShot.targetType === 'VTT' && named ? { targetUnit: named } : {}),
       ...(ca !== null ? { ca } : {}),
       ...(gunShot.intensive ? { intensive: true } : {}),
@@ -3196,9 +3224,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       setBffMgs([]);
     }
   };
-  const fireGunAt = (at: HexId, targetUnit?: PieceId, explicit?: OrdnanceShot) => {
+  const fireGunAt = (at: HexId, targetUnit?: PieceId, face?: number, explicit?: OrdnanceShot) => {
     if (!owner || !decision || !gunShot) return;
-    const shot = explicit ?? buildShot(at, targetUnit);
+    const shot = explicit ?? buildShot(at, targetUnit, face);
     if (!shot) return;
     const bounding = gunMode() === 'bounding';
     // Defensive First Fire asks the engine itself, which adds the shots the moving stack's MF there allow (SK1 3.3.1).
@@ -3208,6 +3236,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         : plain(env.query('ordnance.illegal', { shot, mode: gunMode(), side: owner, ...(ms && !bounding ? { moving: firstFireTargets(env, ms) } : {}) }, null));
     if (illegal) {
       setTarget(at);
+      setFaceAim(face !== undefined ? { target: at, spray: null, face } : null);
       setError(illegal);
       return;
     }
@@ -3234,7 +3263,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   };
   const gunPreview = useMemo(() => {
     if (!gunShot || !owner || !target) return null;
-    const shot = buildShot(target);
+    const shot = buildShot(target, undefined, faceAimAt(target)?.face);
     const p = shot ? thPreview(env, shot, gunMode(), owner, gunMode() === 'bounding' || !ms ? undefined : firstFireTargets(env, ms)) : null;
     // Full ASL: a vehicle Hull Down to the shot (beneath a trench, B27.52; behind a roadblock, B9.36) is named: only a turret hit counts.
     if (p && shot && shot.targetType === 'VTT' && !p.illegal) {
@@ -3243,7 +3272,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     }
     return p;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gunShot, owner, target, env, state, ms, decision, phase]);
+  }, [gunShot, owner, target, env, state, ms, decision, phase, faceAim]);
   /** A Canister shot's preview (full ASL, ASLRB C8.4): its FP and each Location it attacks, with that Location's DRM. */
   const gunCanisterPreview = useMemo(() => {
     if (gunShot?.targetType !== 'CAN' || !gunShot.canister || !owner) return null;
@@ -3255,7 +3284,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** An IFE shot's preview: on the IFT like a MG (ASLRB C2.29), so FP, column and DRM, as the fire preview shows them. */
   const gunIfePreview = useMemo(() => {
     if (!gunShot || gunShot.targetType !== 'IFE' || !owner || !target) return null;
-    const shot = buildShot(target);
+    const shot = buildShot(target, undefined, faceAimAt(target)?.face);
     if (!shot) return null;
     try {
       return ifePreview(env, shot, gunMode(), owner, !ms ? undefined : firstFireTargets(env, ms));
@@ -3263,7 +3292,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gunShot, owner, target, env, state, ms, decision, phase]);
+  }, [gunShot, owner, target, env, state, ms, decision, phase, faceAim]);
   /** Everyone standing in a hex (units and vehicles; held weapons excluded). */
   const unitsHereOf = (hex: HexId): Piece[] => Object.values(state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex && !isWeaponDef(defOf(env, p)));
   /** A vehicle's MGs that have not fired and are not malfunctioned or disabled: `vehicleMgsReady` those whose crew may fire them now. */
@@ -3323,7 +3352,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const f = attackFp(env, a);
             const d = withoutSecrets(env.explain('fire.drm', { attack: a }, 0));
             const notes = fpNotes(env, a).flatMap((n) => (n.label ? [n.label] : []));
-            return { loc: a.target, fp: f, column: iftColumn(env, f), drm: d.value, notes: [...new Set([...notes, ...d.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!)])], residualOnly: !!a.spray?.residualOnly };
+            return { loc: a.target, ...(a.face !== undefined ? { face: a.face } : {}), fp: f, column: iftColumn(env, f), drm: d.value, notes: [...new Set([...notes, ...d.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!)])], residualOnly: !!a.spray?.residualOnly };
           })
         : undefined;
       return {
@@ -3336,7 +3365,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         drmRange: targetDrmRange(env, attack, drm.value),
         parts: [
           // Full ASL Snap Shot (ASLRB A8.15): say what it is aimed at and why its numbers differ.
-          ...(fireDecl.snap ? [t('screen.firePreview.snap', { hexside: fireDecl.snap.map((h) => h.replace(/^[a-z]+/, '')).join('-') })] : []),
+          ...(fireDecl.snap ? [t('screen.firePreview.snap', { hexside: fireDecl.snap.map((h) => withoutBoard(h)).join('-') })] : []),
+          // Full ASL Climbing (ASLRB B11.42): the attack is at the units on the cliff face at a corner of the hex.
+          ...(fireDecl.face !== undefined && !fireDecl.spray ? [t('screen.firePreview.atCorner', { corner: cornerLabel(statics.map, hexOfLoc(fireDecl.target), fireDecl.face) })] : []),
           ...drm.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!),
           // A target's own DRM (-1 vs a FT possessor) is on its result alone: named per unit (SK1 4.2, ASLRB A22.4).
           ...targetOwnDrms(env, attack, drm.value),
@@ -3561,7 +3592,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     return { x: c.x + o.x, y: c.y + o.y };
   }
   /** "R3" for "uR3". */
-  const short = (h: HexId) => h.replace(/^[a-z]+/, '');
+  const short = (h: HexId) => withoutBoard(h);
   /** The hex across hexside `k` of `hex`. */
   const acrossSideOf = (hex: HexId, k: number) => sideHex(statics.map, hex, k) ?? '?';
 
@@ -3644,10 +3675,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
       return out;
     }
-    if (!ms?.hex || !owner || decision?.kind !== 'phase' || decision.owner !== owner || phase !== 'MPh' || mode !== 'normal') return out;
+    if (!ms?.hex || !owner || decision?.kind !== 'phase' || decision.owner !== owner || phase !== 'MPh' || (mode !== 'normal' && mode !== 'climb')) return out;
     const best = new Map<string, { a: Omit<Action, 'side' | 'decisionId'>; to: HexId; via: HexId[]; cost: number; at: number; sides: number[] }>();
     for (const a of legal) {
-      if (a.type !== 'move.step' || !a['bypass']) continue;
+      if (mode !== 'normal' || a.type !== 'move.step' || !a['bypass']) continue;
       const to = a['to'] as HexId;
       const via = a['bypass'] as HexId[];
       const p = bypassPlan(env, ms, to, via);
@@ -3685,6 +3716,31 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         active: bypassPick?.id === id,
         hint: t('screen.bypass.hint', { text }),
         onClick: () => setBypassPick({ id, action: b.a, text }),
+      });
+    }
+    // Full ASL Climbing (ASLRB B11.4): once "Climb…" is chosen, a stack beside a cliff that has spent no MF has the two
+    // corners of the cliff hexside as handles, and nothing else on the map to click; the one picked is where fire at it is
+    // traced to (B11.42).
+    for (const a of legal) {
+      if (mode !== 'climb' || a.type !== 'move.climb') continue;
+      const across = a['across'] as HexId;
+      const corner = a['corner'] as number;
+      const dir = a['dir'] as 'up' | 'down';
+      if (ms.units.some((u) => isClimbing(state.pieces[u]))) continue;
+      const lower = (statics.map.hex(ms.hex)?.elevation ?? 0) <= (statics.map.hex(across)?.elevation ?? 0) ? ms.hex : across;
+      const upper = lower === ms.hex ? across : ms.hex;
+      out.push({
+        id: `climb-${across}-${corner}`,
+        hex: lower,
+        corner,
+        glyph: dir === 'up' ? '▲' : '▼',
+        tone: 'turret',
+        tag: t('screen.climb.tag'),
+        hint: t(dir === 'up' ? 'screen.climb.cornerHintUp' : 'screen.climb.cornerHintDown', { cliff: `${short(lower)}–${short(upper)}`, drm: fallingDrm(env, lower).notes.map((n) => `, ${n}`).join('') }),
+        onClick: () => {
+          setMode('normal');
+          run({ type: 'move.climb', across, corner, dir }, true);
+        },
       });
     }
     return out;
@@ -3891,7 +3947,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           hint: step.confirm.enabled ? t('screen.search.confirmHint', { label: step.confirm.label }) : t('screen.search.leaveOutExactly', { count: data.leaveOut }),
           onClick: () => step.confirm.enabled && run({ type: 'search.hexes', leaveOut: step.confirm.leaveOut }),
         });
-        return { selectedHex: own, highlights, selectedPieces: new Set<PieceId>(), los: null, controls, badges: [{ hex: own, text: t('screen.search.ownAlways', { title: step.title, hex: own.replace(/^[a-z]+/, '') }) }] };
+        return { selectedHex: own, highlights, selectedPieces: new Set<PieceId>(), los: null, controls, badges: [{ hex: own, text: t('screen.search.ownAlways', { title: step.title, hex: withoutBoard(own) }) }] };
       }
       highlights.set(own, AMBER);
       return { selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, badges: [{ hex: own, text: t('screen.search.theirChoice', { side: sideNameOf(env, decision.owner), dr: data.dr, n: data.leaveOut }) }] };
@@ -4520,7 +4576,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     for (const a of legal) {
       // Full ASL: the stairs of the stack's own hex are a wheel entry, not a green hex (ASLRB B23.4).
       // A Bypass is a corner handle, not a green hex; the obstacle a stack in Bypass may enter is green (full ASL).
-      if ((a.type === 'move.step' || a.type === 'move.manhandle') && mode !== 'smoke' && mode !== 'dc' && mode !== 'dash' && !a['bypass'] && (hexOfLoc(a['to'] as string) !== ms?.hex || (ms?.bypass && a['to'] === ms.bypass.hex))) highlights.set(hexOfLoc(a['to'] as string), GREEN);
+      if ((a.type === 'move.step' || a.type === 'move.manhandle') && mode !== 'smoke' && mode !== 'dc' && mode !== 'dash' && mode !== 'climb' && !a['bypass'] && (hexOfLoc(a['to'] as string) !== ms?.hex || (ms?.bypass && a['to'] === ms.bypass.hex))) highlights.set(hexOfLoc(a['to'] as string), GREEN);
       // Full ASL Voluntary Break (ASLRB A10.41): every hex holding a unit that may break now.
       if (a.type === 'rout.volBreak') {
         const h = hexOfId(state, a['unit'] as string);
@@ -4896,6 +4952,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         fireBffMgsAt(hex);
         return;
       }
+      if (mode === 'climb') {
+        setError(t('screen.climb.pickCorner'));
+        return;
+      }
       if (mode === 'dash') {
         // A Dash names the road hex and the end hex (A4.63): when two road hexes lead to the clicked end hex, the road
         // hex is clicked next.
@@ -5221,8 +5281,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           return;
         }
         if (gunShot) {
+          // Full ASL: enemy units on a cliff face here are shot at at their corner: the wheel says which (ASLRB B11.42).
+          if (declared && gunShot.targetType !== 'VTT' && fireCornersAt(hex).length) {
+            setPeek(null);
+            setSelectedHex(hex);
+            if (e.screen) setWheel({ hex, at: e.screen });
+            else setError(t('screen.fireWheel.climbersOpenWheel'));
+            return;
+          }
           if (declared) fireGunAt(at);
-          else setTarget(at);
+          else { setTarget(at); setFaceAim(null); }
           return;
         }
         // A Panzerfaust lined up fires the PF, never the unit's own FP.
@@ -5239,6 +5307,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setSelectedHex(hex);
           if (e.screen) setWheel({ hex, at: e.screen });
           else setError(t('screen.fire.severalAfvsFt'));
+          return;
+        }
+        // Full ASL: enemy units on a cliff face here are fired on at their corner, the hex's own units at the hex: the
+        // wheel says which (ASLRB B11.42).
+        if (declared && fireCornersAt(hex).length) {
+          setPeek(null);
+          setSelectedHex(hex);
+          if (e.screen) setWheel({ hex, at: e.screen });
+          else setError(t('screen.fireWheel.climbersOpenWheel'));
           return;
         }
         if (declared) fireAt(at, ftAfvs[0]);
@@ -5422,6 +5499,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (mines.length) return t('screen.firstFire.mines', { where, attacks: mines.map((m) => t(m.way === 'exit' ? 'screen.firstFire.mineLeaving' : 'screen.firstFire.mineEntering', { hex: hexLabel(m.hex) })).join(t('screen.firstFire.minesJoin')) });
     const rb = roadblockCrossed();
     if (rb) return t('screen.firstFire.roadblock', { roadblock: rb, where });
+    const wl = wallCrossed();
+    if (wl) return t(wl.kind === 'wall' ? 'screen.firstFire.wall' : 'screen.firstFire.hedge', { hexside: wl.where, where });
     const se = ms && fullAslRules ? stackEntrenchment(env, ms) : null;
     const trail = ms?.trail ?? [];
     const inPlace = !!ms?.hex && trail.length > 0 && trail[trail.length - 1]!.hex === ms.hex && (ms.hexesEntered === 0 || trail.filter((t) => t.hex === ms.hex).length >= 2);
@@ -5607,6 +5686,25 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const firstFireAt = (hex: HexId): string | null => (decision?.kind === 'firstFire' && ms?.hex === hex ? moveLoc(ms) : null);
   const locName = (l: string) =>
     isCaveLoc(l) ? t('screen.loc.cave', { hex: hexLabel(hexOfLoc(l)) }) : l === connection ? t('screen.loc.connection') : isPillboxLoc(l) ? t('screen.loc.pillbox') : levelOfLoc(l) ? t('screen.loc.level', { level: levelOfLoc(l) }) : pillboxKnownToSide(env, l, owner ?? null) ? t('screen.loc.outsidePillbox') : t('screen.loc.ground');
+  /** Full ASL: the corners of `hex` with enemy units on a cliff face the player sees, and who is at each (ASLRB B11.42). */
+  const climbCornersAt = (hex: HexId): { corner: number; names: string }[] => {
+    const at = new Map<number, string[]>();
+    for (const p of Object.values(shown.pieces).sort((a, b) => a.id.localeCompare(b.id))) {
+      const f = p.side !== owner && p.loc.kind === 'hex' && p.loc.hex === hex && !isWeaponDef(defOf(env, p)) ? climbFace(p) : null;
+      if (f) at.set(f.corner, [...(at.get(f.corner) ?? []), t('screen.fireWheel.climberAtLevel', { unit: pieceLabel(env, p).replace(/^\S+ /, ''), level: climbLevel(p) })]);
+    }
+    return [...at.entries()].sort((a, b) => a[0] - b[0]).map(([corner, names]) => ({ corner, names: names.join(', ') }));
+  };
+  /**
+   * The corners of `hex` a fire declaration there may be made at (ASLRB B11.42): each with enemy units on the cliff face;
+   * in Defensive First Fire the one the moving stack Climbs at, the fire being at that stack.
+   */
+  const fireCornersAt = (hex: HexId): { corner: number; names: string }[] => {
+    if (decision?.kind !== 'firstFire') return climbCornersAt(hex);
+    const moving = ms?.hex === hex ? ms.units.map((u) => shown.pieces[u]).filter((p) => p?.loc.kind === 'hex' && p.loc.hex === hex) : [];
+    if (!moving.length || !moving.every((p) => p && climbFace(p))) return [];
+    return climbCornersAt(hex).filter((c) => moving.some((p) => climbFace(p!)?.corner === c.corner));
+  };
   const enemyNames = (l: string) =>
     Object.values(shown.pieces)
       .filter((p) => p.side !== owner && p.loc.kind === 'hex' && locOf(shown, p) === l && !isWeaponDef(defOf(env, p)))
@@ -5622,7 +5720,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (locs.length < 2) {
       const at = firstFireAt(hex) ?? locs[0] ?? hex;
       const pb = isPillboxLoc(at) ? (enemyNames(at) ? t('screen.preview.pillbox') : t('screen.preview.pillboxUnknown')) : '';
-      return [action(pb ? t('screen.preview.attackAt', { label: pb }) : t('screen.preview.attack'), () => { setTarget(at); setSnapAim(false); setSprayWith(null); }, { icon: '◎', active: target === at && !snapAim, disabled: noFirers, hint: pb ? t('screen.preview.pillboxOnly', { hint }) : hint })];
+      return [action(pb ? t('screen.preview.attackAt', { label: pb }) : t('screen.preview.attack'), () => { setTarget(at); setSnapAim(false); setSprayWith(null); setFaceAim(null); }, { icon: '◎', active: target === at && !snapAim && !faceAimAt(at), disabled: noFirers, hint: pb ? t('screen.preview.pillboxOnly', { hint }) : hint })];
     }
     // Full ASL (B30.34): an attack on a pillbox hex reaches the pillbox only when the pillbox is its target Location, and
     // the other way round; an Area Target Type shot reaches both (said in the ordnance panel).
@@ -5631,7 +5729,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const outside = !isPillboxLoc(l) && locName(l) === t('screen.loc.outsidePillbox');
       const label = isPillboxLoc(l) ? (names ? t('screen.preview.pillboxNames', { names }) : t('screen.preview.pillboxUnknown')) : outside ? t('screen.preview.outsideNames', { names }) : t('screen.preview.locNames', { loc: locName(l), names });
       const scoped = isPillboxLoc(l) ? t('screen.preview.pillboxOnly', { hint }) : outside ? t('screen.preview.outsideOnly', { hint }) : hint;
-      return action(t('screen.preview.attackAt', { label }), () => { setTarget(l); setSprayWith(null); }, { icon: '◎', active: target === l, disabled: noFirers, hint: scoped });
+      return action(t('screen.preview.attackAt', { label }), () => { setTarget(l); setSprayWith(null); setFaceAim(null); }, { icon: '◎', active: target === l && !faceAimAt(l), disabled: noFirers, hint: scoped });
     });
   }
   /** Rout steps up or down the stairs of the unit's own hex (full ASL: rout by Location, ASLRB A10.51, B23.4). */
@@ -6493,6 +6591,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     return [action(t('screen.infantryMove.dash'), () => { start(false, false); setMode('dash'); }, { disabled: !!why, hint: why ?? ewdHint(t('screen.infantryMove.dashHint')) })];
                   })()
                 : []),
+              // Full ASL Climbing (ASLRB B11.4): beside a cliff, start the move and pick the corner of the cliff hexside to climb
+              // at; a stack on the face starts its move and has the level entries on its wheel.
+              ...(fullAslRules && (units.some((u) => isClimbing(state.pieces[u])) || statics.map.neighbors(hex).some((h) => cliffBetween(env, hex, h)))
+                ? (() => {
+                    const onFace = units.some((u) => isClimbing(state.pieces[u]));
+                    const why = haltedMove ?? moveErr ?? plain(climbersIllegal(env, units));
+                                        return [action(t('screen.climb.entry'), () => { start(false, false); if (!onFace) setMode('climb'); }, { disabled: !!why, hint: why ?? ewdHint(t(onFace ? 'screen.climb.entryHintOnFace' : 'screen.climb.entryHintBeside')) })];
+                  })()
+                : []),
             ], { icon: '⚑' }),
           );
           // Full ASL: a concealed stack splits (A12.11): "Split off…" a unit, then how many of the stack's "?" go with it (the
@@ -6586,6 +6693,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           else if (dts.length) items.push(group(t('screen.infantryMove.lateDoubleTime'), dts.map(dtItem), { icon: '»' }));
           const de = dashEntry(env);
           if (de) items.push(action(de.label, () => setMode(mode === 'dash' ? 'normal' : 'dash'), { icon: '⇢', active: mode === 'dash', disabled: !!de.disabled, hint: de.disabled ?? de.hint }));
+          // Climbing (ASLRB B11.4): beside a cliff, the corners of its hexside to pick from.
+          const ce = climbEntry(env);
+          if (ce) items.push(action(ce.label, () => setMode(mode === 'climb' ? 'normal' : 'climb'), { icon: '▲', active: mode === 'climb', disabled: !!ce.disabled, hint: plain(ce.disabled) ?? ce.hint }));
           // Searching (ASLRB A12.152): one MF more where the stack stands, its last act; greyed with the engine's reason.
           const se = searchEntry(env, plain(session.check({ type: 'move.search' })));
           if (se) items.push(action(se.label, () => run({ type: 'move.search' }), { icon: '⌕', disabled: !!se.disabled, hint: se.disabled ?? se.hint }));
@@ -6876,7 +6986,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         // Canister (full ASL, ASLRB C8.4): each vertex this hex is part of, fired from the wheel or picked for the composer.
         for (const a of canisterNow.filter((x) => x.hexes.includes(hex))) {
           const turn = a.shot.ca !== undefined;
-          items.push(action(t(turn ? 'screen.canister.turnFire' : 'screen.canister.fire', { vertex: a.label }), () => fireGunAt(hexOfLoc(a.shot.target), undefined, a.shot), { icon: '✦', disabled: !!a.why, hint: a.why ?? t('screen.canister.fireHint') }));
+          items.push(action(t(turn ? 'screen.canister.turnFire' : 'screen.canister.fire', { vertex: a.label }), () => fireGunAt(hexOfLoc(a.shot.target), undefined, undefined, a.shot), { icon: '✦', disabled: !!a.why, hint: a.why ?? t('screen.canister.fireHint') }));
           if (!a.why)
             items.push(action(t('screen.canister.preview', { vertex: a.label }), () => { setGunShot({ ...gunShot, canister: a.shot }); setTarget(hexOfLoc(a.shot.target)); }, { icon: '◎', active: gunShot.canister?.target === a.shot.target && gunShot.canister.canister?.corner === a.shot.canister?.corner }));
         }
@@ -6899,12 +7009,25 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const cave = caveFireTarget(env, hex, []);
           const seenAt = cave ? enemyLocsIn(hex) : [];
           const aims = cave ? [hex, cave].filter((l) => l === cave || gunShot.targetType === 'ATT' || seenAt.includes(l)) : [hex];
-          for (const l of aims) {
+          // Defensive First Fire at a stack on a cliff face is at its corner: the entries below (ASLRB B11.42).
+          const dffCorners = decision.kind === 'firstFire' && gunShot.targetType !== 'VTT' ? fireCornersAt(hex) : [];
+          for (const l of dffCorners.length ? [] : aims) {
             const where = cave ? (l === cave ? locName(cave) : 'the hill') : 'this hex';
             const caveHint = l === cave ? ` (${caves?.rule ?? 'SSR'}: any HE KIA eliminates the Cave and its contents)` : '';
             items.push(action(turn !== null ? `Turn the Gun and fire at ${where}` : `Fire at ${where}`, () => fireGunAt(l), { icon: '✦', hint: hints.fire + caveHint }));
-            items.push(action(cave ? `Preview shot at ${where}` : t('screen.gunShot.preview'), () => setTarget(l), { icon: '◎', active: target === l, hint: hints.preview }));
+            items.push(action(cave ? `Preview shot at ${where}` : t('screen.gunShot.preview'), () => { setTarget(l); setFaceAim(null); }, { icon: '◎', active: target === l && !faceAimAt(l), hint: hints.preview }));
           }
+          // Full ASL Climbing (ASLRB B11.42): the units on the cliff face are shot at at their corner of the hex, each corner
+          // an entry of its own; a shot at the hex reaches none of them. Defensive First Fire is at the moving stack, at the
+          // corner it Climbs at.
+          if (gunShot.targetType !== 'VTT')
+            for (const { corner, names } of fireCornersAt(hex)) {
+              const label = cornerLabel(statics.map, hex, corner);
+              const shot = buildShot(hex, undefined, corner);
+              const why = !shot || !owner ? null : decision.kind === 'firstFire' && gunMode() !== 'bounding' ? plain(session.check({ type: 'defFire.ordnance', shot })) : plain(env.query('ordnance.illegal', { shot, mode: gunMode(), side: owner }, null));
+              items.push(action(t(turn !== null ? 'screen.fireWheel.gunTurnAtCorner' : 'screen.fireWheel.gunAtCorner', { corner: label, units: names }), () => fireGunAt(hex, undefined, corner), { icon: '✦', ...(why ? { disabled: true, hint: why } : { hint: t('screen.fireWheel.gunAtCornerHint') }) }));
+              items.push(action(t('screen.fireWheel.gunPreviewCorner', { corner: label }), () => { setTarget(hex); setFaceAim({ target: hex, spray: null, face: corner }); }, { icon: '◎', active: target === hex && faceAimAt(hex)?.face === corner, hint: hints.preview }));
+            }
         }
       } else if (declared && !enemyHere && !gunShot && !pfShot && maybePillbox) {
         items.push(possiblePillboxItem());
@@ -6936,23 +7059,48 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (loneFt && ftOnlyAfvs)
           for (const v of unitsHere.filter((p) => p.side !== owner && vehicleDef(env, p) && !p.tags['wreck']))
             items.push(action(t('screen.fireWheel.ftAt', { vehicle: pieceLabel(env, v).replace(/^\S+ /, '') }), () => fireAt(hex, v.id), { icon: '🔥', ...ftAfvEntry(hex, v.id) }));
-        const hexHint = loneFt && ftOnlyAfvs ? t('screen.fireWheel.ftHexHint') : t('screen.fireWheel.atHexHint');
+        // Full ASL Climbing (ASLRB B11.42): units on the cliff face are fired on at their corner of the hex, each corner an
+        // entry of its own below; fire at the hex reaches none of them. Defensive First Fire is at the moving stack: on the
+        // face, at the corner it Climbs at, the one entry in place of the hex's.
+        const faceCorners = fireCornersAt(hex);
+        const dffAtCorner = decision.kind === 'firstFire' && faceCorners.length > 0;
+        const hexHint = loneFt && ftOnlyAfvs ? t('screen.fireWheel.ftHexHint') : faceCorners.length ? t('screen.fireWheel.atHexFaceHint') : t('screen.fireWheel.atHexHint');
+        const faceItems = () =>
+          faceCorners.map(({ corner, names }) => {
+            const why = owner ? fireRefusal({ ...buildDecl(hex), face: corner }) : null;
+            return action(t('screen.fireWheel.atCorner', { corner: cornerLabel(statics.map, hex, corner), units: names }), () => fireAt(hex, undefined, { face: corner }), {
+              icon: '✦',
+              ...(why ? { disabled: true, hint: why } : { hint: t('screen.fireWheel.atCornerHint') }),
+            });
+          });
+        const facePreviews = () =>
+          faceCorners.map(({ corner }) =>
+            action(t('screen.fireWheel.previewCorner', { corner: cornerLabel(statics.map, hex, corner) }), () => { setTarget(hex); setSnapAim(false); setSprayWith(null); setFaceAim({ target: hex, spray: null, face: corner }); }, {
+              icon: '◎',
+              active: target === hex && !sprayWith && faceAimAt(hex)?.face === corner,
+              hint: t('screen.preview.hint'),
+            }),
+          );
         // Defensive First Fire: greyed with the engine's reason when the declaration may not stand (a unit using FPF must fire its
         // usable MG up to its capability, ASLRB A8.31, A7.353).
         const dffWhy = (at: HexId) => (decision.kind === 'firstFire' && owner && ms ? fireRefusal({ ...buildDecl(at) }, firstFireTargetsAt(env, ms, at)) : null);
         // A lone FT is greyed with the engine's reason in every fire phase (one FT/DC per Player Turn, ASLRB A22.3; pinned, SK4 4.2).
         const ftWhy = (at: HexId, vsVehicle?: PieceId) => (loneFt && owner ? fireRefusal({ ...buildDecl(at), ...(vsVehicle ? { vsVehicle } : {}) }, ms ? firstFireTargetsAt(env, ms, at) : undefined) : null);
-        if (enemyLocs.length < 2) {
+        if (dffAtCorner) {
+          // The corner's entry below is the fire at the moving stack.
+        } else if (enemyLocs.length < 2) {
           const at = firstFireAt(hex) ?? enemyLocs[0] ?? hex;
           const why = dffWhy(at) ?? ftWhy(at);
           items.push(action(isPillboxLoc(at) ? (enemyNames(at) ? t('screen.fireWheel.atPillbox') : t('screen.fireWheel.atPillboxUnknown')) : t('screen.fireWheel.atHex'), () => fireAt(at), { icon: '✦', ...(why ? { disabled: true, hint: why } : { hint: isPillboxLoc(at) ? t('screen.fireWheel.pillboxHint') : hexHint }) }));
         } else
           for (const l of enemyLocs)
             items.push(action(isPillboxLoc(l) ? (enemyNames(l) ? t('screen.fireWheel.atPillboxUnits', { units: enemyNames(l) }) : t('screen.fireWheel.atPillboxUnknown')) : t('screen.fireWheel.atLoc', { loc: locName(l), units: enemyNames(l) }), () => fireAt(l), { icon: '✦', hint: isPillboxLoc(l) ? t('screen.fireWheel.pillboxHint') : locName(l) === t('screen.loc.outsidePillbox') ? t('screen.fireWheel.outsidePillboxHint') : t('screen.fireWheel.atLocHint', { hex: hexLabel(l) }) }));
+        items.push(...faceItems());
         items.push(...caveFireItems(hex, enemyLocs));
         items.push(...mgItems(enemyLocs.length < 2 ? [firstFireAt(hex) ?? enemyLocs[0] ?? hex] : enemyLocs));
         items.push(...snapItems(hex));
         items.push(...sprayItems(enemyLocs.length < 2 ? [firstFireAt(hex) ?? enemyLocs[0] ?? hex] : enemyLocs));
+        if (!dffAtCorner) for (const c of faceCorners) items.push(...sprayItems([hex], { corner: c.corner, label: cornerLabel(statics.map, hex, c.corner) }));
         if (maybePillbox && !enemyLocs.some(isPillboxLoc)) items.push(possiblePillboxItem());
         if (loneFt && !ftOnlyAfvs)
           for (const v of unitsHere.filter((p) => p.side !== owner && vehicleDef(env, p) && !p.tags['wreck']))
@@ -6970,6 +7118,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 }),
               );
         items.push(...previewItems(hex, false));
+        items.push(...facePreviews());
       } else if (enemyHere) {
         items.push(...previewItems(hex, selected.size === 0));
       }
@@ -6995,6 +7144,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             );
           }
         }
+        // Full ASL Climbing (ASLRB B11.42): at the units on the cliff face at each corner of the hex, an entry of its own;
+        // a DC Thrown at the hex reaches none of them. Never from the hex of the face itself (A23.61).
+        if (decision.kind !== 'firstFire')
+          for (const c of climbCornersAt(hex))
+            for (const e of dcThrowEntries(shownEnv, hex, dcMode, owner, (d) => fireRefusal(d), dcName, { face: { corner: c.corner, label: cornerLabel(statics.map, hex, c.corner), units: c.names } })) {
+              if (e.throwers.every((x) => locOf(shownEnv.state, shownEnv.state.pieces[x.unit]!) === hex)) continue;
+              items.push(action(e.label, () => (e.live.length === 1 ? fireWith(e.live[0]!.decl) : setDcPick({ kind: 'throw', entry: e, mode: dcMode, target: hex })), { icon: '✸', disabled: e.disabled, hint: e.hint }));
+            }
       }
       // Full ASL Set DC detonation (ASLRB A23.7, A23.71): on the wheel of the Set DC's hex, in a friendly fire phase and in
       // Defensive First Fire at a stack moving in its Location; greyed with the engine's reason.
@@ -7633,9 +7790,31 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     for (const en of [...keepEntries(env, decision, owner, hex, (a) => plain(session.check(a as never))), ...chargeHardenEntries(env, decision, owner, hex, (a) => plain(session.check(a as never)))])
       items.push(action(en.label, () => run(en.action as never), { icon: en.icon, disabled: !!en.why, hint: en.why ?? en.hint, ...(en.images ? { images: en.images } : {}) }));
 
+    // Full ASL Climbing (ASLRB B11.43, B11.432): a stack on a cliff face goes on up or down a level in its MPh, and a unit
+    // at the level of the top or of the foot leaves the face in its APh.
+    if (decision.kind === 'phase' && fullAslRules) {
+      for (const a of legal) {
+        if (a.type !== 'move.climb' || !ms || ms.hex !== hex || !ms.units.some((u) => isClimbing(state.pieces[u]))) continue;
+        const dir = a['dir'] as 'up' | 'down';
+        items.push(action(t(dir === 'up' ? 'screen.climb.upLevel' : 'screen.climb.downLevel'), () => run({ type: 'move.climb', across: a['across'], corner: a['corner'], dir }, true), { icon: dir === 'up' ? '▲' : '▼', hint: t('screen.climb.levelHint', { drm: fallingDrm(env, hex).notes.map((n) => `, ${n}`).join('') }) }));
+      }
+      for (const p of unitsHere.filter((x) => x.side === owner && isClimbing(x))) {
+        if (phase !== 'APh') continue;
+        const why = plain(session.check({ type: 'climb.off', units: [p.id] }));
+        const face = climbFace(p);
+        const top = !!face && climbLevel(p) === (statics.map.hex(face.upper)?.elevation ?? 0);
+        items.push(
+          action(top ? t('screen.climb.overTop', { hex: hexLabel(face!.upper), unit: pieceLabel(env, p).replace(/^\S+ /, '') }) : t('screen.climb.stepOff', { unit: pieceLabel(env, p).replace(/^\S+ /, '') }), () => run({ type: 'climb.off', units: [p.id] }), {
+            icon: '➜',
+            disabled: !!why,
+            hint: why ?? t('screen.climb.offHint'),
+          }),
+        );
+      }
+    }
     // Full ASL: Wall Advantage over the wall hexsides (a roadblock) of the hex (ASLRB B9.32, B9.322); a mandatory one is the engine's.
     // In the RPh the claims wait for the end-of-RPh step, the ATTACKER first (B9.322).
-    if ((decision.kind === 'phase' || decision.kind === WA_RPH_DECISION) && fullAslRules) {
+    if ((decision.kind === 'phase' || decision.kind === WA_RPH_DECISION || decision.kind === WA_WINDOW_DECISION) && fullAslRules) {
       for (const p of waUnitsHere(env, unitsHere, owner)) {
         const forfeit = hasWa(env, p);
         const type = forfeit ? 'wa.forfeit' : 'wa.claim';
@@ -9550,6 +9729,39 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   </div>
                 </div>
               )}
+              {decision.kind === WA_WINDOW_DECISION && decision.owner === owner && (
+                // An enemy attack on the hex is completed (ASLRB B9.322): Wall Advantage held there by choice may be given up now.
+                <div className="composer">
+                  <p className="hint">
+                    The attack on {hexLabel(String(decision.data?.['hex'] ?? ''))} is over. Your units there hold Wall Advantage by choice: forfeit it from the hex menu to take the in-hex TEM against what comes next, or keep it
+                    (ASLRB B9.31, B9.322).
+                  </p>
+                  <div className="buttons">
+                    <button className="primary" onClick={() => run({ type: 'wa.done' })}>
+                      Keep Wall Advantage
+                    </button>
+                  </div>
+                </div>
+              )}
+              {decision.kind === WA_CLAIM_DECISION && decision.owner === owner && (() => {
+                // The enemy across a shared wall or hedge has just lost Wall Advantage by starting to move (ASLRB B9.322, B9.41):
+                // claim it now, before the mover can gain it where it goes, or leave it.
+                const units = (decision.data?.['units'] as string[] | undefined) ?? [];
+                const names = units.map((u) => (state.pieces[u] ? pieceLabel(env, state.pieces[u]!).replace(/^\S+ /, '') : u)).join(', ');
+                return (
+                  <div className="composer">
+                    <p className="hint">
+                      The enemy across the wall or hedge has given up Wall Advantage by moving. {names} may claim it now: the wall TEM across its hexsides and no in-hex TEM, and the enemy is denied it (ASLRB B9.321, B9.322, B9.41).
+                    </p>
+                    <div className="buttons">
+                      <button className="primary" onClick={() => run({ type: 'wa.answer', claim: units })}>
+                        Claim Wall Advantage
+                      </button>
+                      <button onClick={() => run({ type: 'wa.answer', claim: [] })}>Do not claim</button>
+                    </div>
+                  </div>
+                );
+              })()}
               {decision.kind === OVR_EVADE && decision.owner === owner && (() => {
                 // Full ASL Infantry OVR (ASLRB A4.151): the SMC stays (mandatory TPBF if armed, then CC) or slips away.
                 const smcId = decision.data?.['smc'] as string;
@@ -10006,7 +10218,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   ife={gunIfePreview}
                   {...(gunShot.targetType === 'CAN' ? { canister: gunCanisterPreview, ...(gunShot.canister ? { vertex: cornerLabel(statics.map, hexOfLoc(gunShot.canister.target), gunShot.canister.canister?.corner ?? 0) } : {}) } : {})}
                   onCancel={() => { setDeclared(false); setTarget(null); setGunShot(null); setSelected(new Set()); }}
-                  {...((gunShot.targetType === 'ATT' || (gunShot.targetType === 'CAN' && gunShot.canister)) && target ? { onFire: () => fireGunAt(target) } : {})}
+                  {...((gunShot.targetType === 'ATT' || (gunShot.targetType === 'CAN' && gunShot.canister)) && target ? { onFire: () => fireGunAt(target, undefined, gunShot.targetType === 'ATT' ? faceAimAt(target)?.face : undefined) } : {})}
                   leaders={gunLeaders}
                   {...(gunShot.director ? { director: gunShot.director } : {})}
                   onDirector={(id) => {
@@ -10103,7 +10315,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   {target && (
                     <div className="row">
                       <span>{t('screen.composer.target')}</span>
-                      <b>{sprayWith ? t('screen.composer.spray', { hex: hexLabel(target), other: hexLabel(sprayWith) }) : hexLabel(target)}</b>
+                      <b>{sprayWith ? t('screen.composer.spray', { hex: aimName(target, fireDecl?.face), other: aimName(sprayWith, fireDecl?.sprayFace) }) : aimName(target, fireDecl?.face)}</b>
                     </div>
                   )}
                   {fullAsl && fireDecl && fireDecl.sw.map((w) => arcNote(env, w)).filter(Boolean).map((n) => <div key={n!} className="muted">{n}</div>)}
@@ -10114,7 +10326,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         firePreview.spray.map((x) => (
                           <div key={x.loc} className="spray-loc">
                             <div className="big">
-                              {tx('screen.preview.sprayLoc', { hex: hexLabel(x.loc), fp: x.fp, column: <b>{x.column ?? '—'}</b>, drm: `${x.drm >= 0 ? '+' : ''}${x.drm}` })}
+                              {tx('screen.preview.sprayLoc', { hex: aimName(x.loc, 'face' in x ? x.face : undefined), fp: x.fp, column: <b>{x.column ?? '—'}</b>, drm: `${x.drm >= 0 ? '+' : ''}${x.drm}` })}
                             </div>
                             <div className="muted">{[...x.notes, ...(x.residualOnly ? [t('screen.preview.residualOnly')] : [])].join(' · ')}</div>
                           </div>
@@ -10374,6 +10586,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         ) : (
                           <p className="hint wheel-hint">{t('screen.moveComposer.dash')}</p>
                         )
+                      ) : mode === 'climb' ? (
+                        <p className="hint wheel-hint">Climb (ASLRB B11.4): click a ▲ or ▼ handle at a corner of the cliff hexside. It takes all MF; fire at the stack is traced to the corner chosen. Esc to cancel.</p>
                       ) : mode === 'normal' ? (
                         <p className="hint wheel-hint">{owner && exitHexes(env, owner)?.size ? t('screen.moveComposer.clickExit') : t('screen.moveComposer.click')} {tx(ms.units.length > 1 ? 'screen.moveComposer.menuLeave' : 'screen.moveComposer.menu', { end: <b>{t('screen.moveComposer.endItsMove')}</b> })}</p>
                       ) : mode === 'smoke' ? (

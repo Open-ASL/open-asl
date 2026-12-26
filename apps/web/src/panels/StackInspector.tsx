@@ -59,6 +59,7 @@ const STATUS = [
   // Full ASL: Temporarily Immobilized for the Player Turn (ASLRB A4.8).
   ['ti', 'panels.stackInspector.statusTi'],
   ['wa', 'panels.stackInspector.statusWa'],
+  ['climb', 'panels.stackInspector.statusClimb'],
   ['manhandled', 'panels.stackInspector.statusManhandled'],
   // Full ASL Gun movement (ASLRB C10.2, C10.1, C10.5); an in-tow Gun wears this instead of "Passenger".
   ['limbered', 'panels.stackInspector.statusLimbered'],
@@ -336,10 +337,14 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
     );
   });
 
+  // Printed walls and hedges along the hexsides of the hex (ASLRB B9.1), by the hex across each.
+  const sidesOf = (kind: 'wall' | 'hedge') => (h ? map.neighbors(h.id).filter((n) => map.hexside?.(h.id, n)?.some((x) => x.kind === kind)).map((n) => hexName(env, n)) : []);
+  const sidesText = (['wall', 'hedge'] as const).map((k) => (sidesOf(k).length ? t(k === 'wall' ? 'panels.stackInspector.wallToward' : 'panels.stackInspector.hedgeToward', { hexes: sidesOf(k).join(', ') }) : '')).filter(Boolean).join(' · ');
+
   return (
     <section className="panel inspector">
       <h3>
-        {hexName(env, hex)} <span className="muted">{off ? t('panels.stackInspector.offboard') : h ? terrainOf(env, h.id).name : ''}{h?.features.length ? ` · ${h.features.join(', ')}` : ''}{h?.elevation ? ` · ${t('panels.stackInspector.hexLevel', { level: h.elevation })}` : ''}{locs.some(isCaveLoc) ? ` · ${t('panels.stackInspector.caveHex')}` : locs.length > 1 ? ` · ${t(h?.building?.upper === 2 ? 'panels.stackInspector.multiStory' : 'panels.stackInspector.twoStory')}` : ''}</span>
+        {hexName(env, hex)} <span className="muted">{off ? t('panels.stackInspector.offboard') : h ? terrainOf(env, h.id).name : ''}{h?.features.length ? ` · ${h.features.join(', ')}` : ''}{h?.elevation ? ` · ${t('panels.stackInspector.hexLevel', { level: h.elevation })}` : ''}{sidesText ? ` · ${sidesText}` : ''}{locs.some(isCaveLoc) ? ` · ${t('panels.stackInspector.caveHex')}` : locs.length > 1 ? ` · ${t(h?.building?.upper === 2 ? 'panels.stackInspector.multiStory' : 'panels.stackInspector.twoStory')}` : ''}</span>
       </h3>
       {!off && controlLine(env, hex) && <p className="muted small hex-control">{controlLine(env, hex)}</p>}
       {!!h && fortified.some((f) => hexOfLoc(f.loc) === h.id) && (

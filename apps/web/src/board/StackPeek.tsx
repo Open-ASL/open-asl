@@ -139,6 +139,8 @@ export function statusOf(env: QueryEnv, p: Piece): Status[] {
   // Full ASL: a Set DC, its detonator and NTC for its owner, what it is for the enemy (ASLRB A23.7, A23.72).
   const setDc = setDcCardLine(env, p);
   if (setDc) out.push({ label: setDc });
+  // Full ASL: on a cliff face (ASLRB B11.42, B11.434): its Climb level, and what that means to fire at it.
+  if (typeof tags['climb'] === 'number') out.push({ label: t('board.stackPeek.climbing', { level: tags['climb'] }) });
   // Full ASL: Wall Advantage over the wall hexsides (a roadblock) of its hex (ASLRB B9.32, B9.31).
   if (typeof tags['wa'] === 'string') out.push({ label: t('board.stackPeek.wallAdvantage') });
   const labor = parseLabor(tags['labor']);

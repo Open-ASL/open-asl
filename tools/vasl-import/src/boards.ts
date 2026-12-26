@@ -2,6 +2,7 @@
  * Decodes a VASL board's LOSData and derives:
  *  - per-hex terrain/features from the whole hex, not its center pixel (see `deriveBoard`),
  *  - road hexsides (a road crossing the hexside anywhere along it, or road at its midpoint),
+ *  - hexside terrain (a wall, hedge or cliff drawn along the hexside between two hexes),
  *  - building groupings (connected building pixels),
  *  - the per-pixel terrain raster used for pixel-accurate LOS.
  *
@@ -62,13 +63,15 @@ export function decodeLosData(raw: Uint8Array): LosGrid {
   return { widthHexes, heightHexes, w, h, terrain, elevation, hasHills };
 }
 
-/** VASL terrain codes (SharedBoardMetadata.xml) relevant to SK boards. */
+/** VASL terrain codes (SharedBoardMetadata.xml) relevant to the SK boards and ASL board 3. */
 export const CODES = {
   open: 0,
+  shellholes: 15,
   grain: 24,
   brush: 25,
   stone: 40,
   stone1: 41,
+  stone2: 42,
   wood: 50,
   wood1: 51,
   woods: 60,
@@ -77,12 +80,21 @@ export const CODES = {
   orchardOut: 64,
   dirtRoad: 65,
   pavedRoad: 66,
+  wall: 72,
+  hedge: 73,
+  cliff: 75,
   multipleWood: 203,
   multipleStone: 206,
 } as const;
 
-const BUILDING = new Set<number>([CODES.stone, CODES.stone1, CODES.wood, CODES.wood1, CODES.multipleWood, CODES.multipleStone]);
+const BUILDING = new Set<number>([CODES.stone, CODES.stone1, CODES.stone2, CODES.wood, CODES.wood1, CODES.multipleWood, CODES.multipleStone]);
+const STONE = new Set<number>([CODES.stone, CODES.stone1, CODES.stone2, CODES.multipleStone]);
 const ROAD = new Set<number>([CODES.dirtRoad, CODES.pavedRoad]);
+/** Hexside terrain: drawn along a hexside, it is no terrain of either hex (the hexes it lies between keep their own). */
+const HEXSIDE_KIND: Record<number, HexsideKind> = { [CODES.wall]: 'wall', [CODES.hedge]: 'hedge', [CODES.cliff]: 'cliff' };
+
+/** A board's archive in VASL's `boards/bdFiles` (and, plus `.gif`, its image inside): `bdy`, and `bd03` for board 3. */
+export const boardFile = (b: string) => `bd${/^\d$/.test(b) ? `0${b}` : b}`;
 
 /** Map a VASL code to our terrain id (SK1). Unknown codes fall back to open ground with a warning. */
 export function terrainIdFor(code: number): string | null {
@@ -90,11 +102,17 @@ export function terrainIdFor(code: number): string | null {
     case CODES.open:
     case CODES.dirtRoad:
     case CODES.pavedRoad:
+    case CODES.wall:
+    case CODES.hedge:
+    case CODES.cliff:
       return 'open';
+    case CODES.shellholes:
+      return 'shellholes';
     case CODES.grain:
       return 'grain';
     case CODES.stone:
     case CODES.stone1:
+    case CODES.stone2:
     case CODES.multipleStone:
       return 'building-stone';
     case CODES.wood:
@@ -139,10 +157,14 @@ export interface BoardHex {
   partialBuilding?: true;
 }
 
+export type HexsideKind = 'wall' | 'hedge' | 'cliff';
+
 export interface BoardData {
   board: string;
   hexes: Record<string, BoardHex>;
   roadHexsides: [string, string][];
+  /** Hexside terrain, each hexside once (the lower hex id first), in hex id order; empty on a board without any. */
+  hexsides: [string, string, HexsideKind][];
   warnings: string[];
   /** Close calls to check against the board art: little building art, or no terrain clearly dominant. */
   review: string[];
@@ -165,6 +187,16 @@ const BUILDING_MIN_PX = 100;
 const HUT_MIN_PX = 60;
 /** A depiction with more than this many px outside the hex is a partial (multi-hex) building there. */
 const PARTIAL_PX = 10;
+/**
+ * Shellhole art in a hex, in px, from which it is a shellhole hex. On board 3 the eight hexes with any hold 890 px or
+ * more each (a quarter of the hex, the centre dot on a crater in four of them and on the road or bare ground in the
+ * others) and no other hex holds a pixel.
+ */
+const SHELLHOLE_MIN_PX = 100;
+/** Share of a hexside's length a wall, hedge or cliff must run along to be that hexside's terrain. */
+const HEXSIDE_SHARE = 0.5;
+/** How far to either side of the hexside line its art is looked for, in px (the art is 5 to 9 px wide and drawn on the line). */
+const HEXSIDE_REACH = 4;
 /** Share of the hex a woods/brush/orchard/grain depiction must cover to be its dominant terrain (ASLRB B.1). */
 const DOMINANT_SHARE = 0.5;
 /**
@@ -174,8 +206,8 @@ const DOMINANT_SHARE = 0.5;
 const GRAIN_AREA_SHARE = 0.35;
 const GRAIN_WINDOW = 3;
 
-type AreaKind = 'building' | 'woods' | 'brush' | 'orchard' | 'grain' | 'open';
-const AREA_TERRAIN: Record<Exclude<AreaKind, 'building' | 'open'>, string> = { woods: 'woods', brush: 'brush', orchard: 'orchard', grain: 'grain' };
+type AreaKind = 'building' | 'woods' | 'brush' | 'orchard' | 'grain' | 'shellholes' | 'open';
+const AREA_TERRAIN: Record<Exclude<AreaKind, 'building' | 'shellholes' | 'open'>, string> = { woods: 'woods', brush: 'brush', orchard: 'orchard', grain: 'grain' };
 
 /** What a hex holds: px per kind of terrain, building px per material and per connected building. */
 interface HexCover {
@@ -215,6 +247,7 @@ function areaKind(code: number, inGrain: boolean): AreaKind {
   if (code === CODES.woods || code === CODES.forest) return 'woods';
   if (code === CODES.brush) return 'brush';
   if (code === CODES.orchard) return 'orchard';
+  if (code === CODES.shellholes) return 'shellholes';
   return inGrain ? 'grain' : 'open';
 }
 
@@ -264,7 +297,7 @@ export function deriveBoard(board: string, g: LosGrid): BoardData {
 
   // Every pixel belongs to the hex with the nearest center: tally what each whole hex holds.
   const grain = grainArea(g);
-  const cover: HexCover[] = centers.map(() => ({ px: 0, kind: { building: 0, woods: 0, brush: 0, orchard: 0, grain: 0, open: 0 }, stone: 0, wood: 0, buildings: new Map() }));
+  const cover: HexCover[] = centers.map(() => ({ px: 0, kind: { building: 0, woods: 0, brush: 0, orchard: 0, grain: 0, shellholes: 0, open: 0 }, stone: 0, wood: 0, buildings: new Map() }));
   const { hexWidth, hexHeight } = GEO.px;
   for (let y = 0; y < g.h; y++) {
     for (let x = 0; x < g.w; x++) {
@@ -290,7 +323,7 @@ export function deriveBoard(board: string, g: LosGrid): BoardData {
       c.px++;
       c.kind[areaKind(code, grain[p] === 1)]++;
       if (BUILDING.has(code)) {
-        if (code === CODES.stone || code === CODES.stone1 || code === CODES.multipleStone) c.stone++;
+        if (STONE.has(code)) c.stone++;
         else c.wood++;
         c.buildings.set(comp[p]!, (c.buildings.get(comp[p]!) ?? 0) + 1);
       }
@@ -322,6 +355,11 @@ export function deriveBoard(board: string, g: LosGrid): BoardData {
       terrain = cov.stone >= cov.wood ? 'building-stone' : 'building-wood';
       building = probed[i]! >= 0 ? probed[i]! : [...cov.buildings].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0];
       if (cov.kind.building < 3 * BUILDING_MIN_PX) review.push(`${c.id}: ${terrain} from ${cov.kind.building} px of building art`);
+    } else if (cov.kind.shellholes >= SHELLHOLE_MIN_PX) {
+      // A hex with shellholes drawn in it is a shellhole hex, whether or not a crater is on its centre dot; a road
+      // through it stays its feature (board 3 F6: the road runs between the craters).
+      terrain = 'shellholes';
+      if (cov.kind.shellholes < 3 * SHELLHOLE_MIN_PX) review.push(`${c.id}: shellholes from ${cov.kind.shellholes} px of shellhole art`);
     } else if (ROAD.has(code) && countInHex(g, c.x, c.y, CODES.woods) > 150) {
       // Woods-Road: road at the center with woods depicted within the hex.
       terrain = 'woods';
@@ -342,10 +380,11 @@ export function deriveBoard(board: string, g: LosGrid): BoardData {
         const cy = Math.max(0, Math.min(g.h - 1, Math.round(c.y - 1)));
         const kind = areaKind(code, grain[cy * g.w + cx] === 1);
         if (terrainIdFor(code) === null) warnings.push(`${c.id}: unknown terrain code ${code}`);
-        terrain = kind === 'open' || kind === 'building' ? 'open' : AREA_TERRAIN[kind];
+        terrain = kind === 'open' || kind === 'building' || kind === 'shellholes' ? 'open' : AREA_TERRAIN[kind];
         if (share >= 0.3 && terrain !== AREA_TERRAIN[top]) review.push(`${c.id}: ${terrain} from the center dot, though ${top} covers ${Math.round(share * 100)}%`);
       }
     }
+    if (terrain !== 'shellholes' && cov.kind.shellholes > 10) review.push(`${c.id}: ${cov.kind.shellholes} px of shellhole art, below the ${SHELLHOLE_MIN_PX} px of a shellhole hex`);
     if (building < 0 && cov.kind.building > 10) review.push(`${c.id}: ${cov.kind.building} px of building art, below the ${BUILDING_MIN_PX} px of a building hex`);
     const hex: BoardHex = { terrain };
     if (features.length) hex.features = features;
@@ -388,7 +427,50 @@ export function deriveBoard(board: string, g: LosGrid): BoardData {
   }
   // A hex on a road hexside is made a road hex when the map is built (`fillRoadHexes` in @asl/content), whatever
   // its center pixel shows.
-  return { board, hexes, roadHexsides, warnings, review };
+
+  // Hexside terrain: a wall, hedge or cliff drawn along at least half of the hexside between two hexes of the board.
+  // A stretch that only starts along a hexside (the tail of a hedge past its last corner) is listed for review.
+  const hexsides: [string, string, HexsideKind][] = [];
+  for (const c of centers) {
+    for (const [nc, nn] of neighborsOf(c.col, c.n)) {
+      const oi = byPos.get(`${nc},${nn}`);
+      const o = oi === undefined ? undefined : centers[oi];
+      if (!o || o.id < c.id) continue;
+      for (const [kind, share] of hexsideArt(g, c, o)) {
+        if (share >= HEXSIDE_SHARE) hexsides.push([c.id, o.id, kind]);
+        else if (share >= 0.15) review.push(`${c.id}|${o.id}: ${kind} along ${Math.round(share * 100)}% of the hexside, not taken as its terrain`);
+      }
+    }
+  }
+  return { board, hexes, roadHexsides, hexsides, warnings, review };
+}
+
+/**
+ * The share of the hexside between hex centers `a` and `o` (its middle 90%, clear of the corners where other
+ * hexsides' art meets it) along which each kind of hexside terrain is drawn, within `HEXSIDE_REACH` px of the line.
+ */
+function hexsideArt(g: LosGrid, a: { x: number; y: number }, o: { x: number; y: number }): Map<HexsideKind, number> {
+  const mx = (a.x + o.x) / 2;
+  const my = (a.y + o.y) / 2;
+  const len = Math.hypot(o.x - a.x, o.y - a.y);
+  const ux = (o.x - a.x) / len;
+  const uy = (o.y - a.y) / len;
+  const side = GEO.px.hexHeight / Math.sqrt(3);
+  const hits = new Map<HexsideKind, number>();
+  let steps = 0;
+  for (let t = -0.45 * side; t <= 0.45 * side; t++) {
+    steps++;
+    const seen = new Set<HexsideKind>();
+    for (let s = -HEXSIDE_REACH; s <= HEXSIDE_REACH; s++) {
+      const x = Math.round(mx - uy * t + ux * s);
+      const y = Math.round(my + ux * t + uy * s);
+      if (x < 0 || y < 0 || x >= g.w || y >= g.h) continue;
+      const kind = HEXSIDE_KIND[g.terrain[y * g.w + x]!];
+      if (kind) seen.add(kind);
+    }
+    for (const kind of seen) hits.set(kind, (hits.get(kind) ?? 0) + 1);
+  }
+  return new Map([...hits].map(([kind, n]) => [kind, n / steps]));
 }
 
 /**

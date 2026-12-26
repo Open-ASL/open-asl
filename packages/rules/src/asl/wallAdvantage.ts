@@ -3,10 +3,15 @@ import { byId, defOf, isVehicleDef, otherSide, statics, swHeldBy } from '../comm
 import { locOf, type LocId } from '../common/location';
 import type { HexsideObstacle } from '../common/statics';
 import { PHASE_DECISION, PHASE_DONE, type PhaseDoneFn } from '../common/turn';
-import { knownEnemyAt } from '../sk1/known';
+import { isFortified } from '../sk1/fortified';
+import { visibleEnemyAt } from '../sk1/known';
+import { FP, type AttackResolvedFn } from '../sk1/fire';
+import { moveInternals, moveState } from '../sk1/movement';
 import { fireMarker, isBroken, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
+import { nonInfantryTem } from '../sk1/terrain';
 import { levelOf } from '../sk2/elevation';
 import { isTi } from './labor';
+import { isPrisoner } from './prisoners';
 import { vehicle } from '../sk3/status';
 
 /*
@@ -38,6 +43,33 @@ export type WaAction = Action & { type: 'wa.claim' | 'wa.forfeit'; unit: PieceId
 /** The end-of-RPh WA step (B9.322, ASOP 1.32B): the ATTACKER's, then the DEFENDER's. */
 export const WA_RPH_DECISION = 'waRph';
 const WA_RPH_EXT = 'asl.wa.rph';
+/**
+ * The forfeit window (B9.322 "may be forfeited at any other time", never "between an enemy action being declared and that
+ * action being completed"): once an enemy attack on a Location is resolved, the side attacked is asked if units of its own
+ * there hold WA they may give up, and answers `wa.forfeit` or `wa.done` (the B9.31 EX: the 4-6-7 in 41Q5 after the 5-2-7's
+ * attack). A side also forfeits whenever it has the move. Not asked at other moments of the enemy's turn: the question
+ * would interrupt every enemy action for a choice that is all but always "no".
+ */
+export const WA_WINDOW_DECISION = 'waWindow';
+/**
+ * The claim asked of a side in the middle of an enemy move (B9.322 "whenever all enemy units lose/forfeit WA over shared
+ * wall/hedge hexsides"; the B9.41 EX): a unit that loses WA by starting to move lets the enemy across claim it before the
+ * mover can gain it in its new hex. Answered with `wa.answer` through the suspended move.
+ */
+export const WA_CLAIM_DECISION = 'waClaim';
+export type WaAnswerAction = Action & { type: 'wa.answer'; claim: PieceId[] };
+/** What WA keeps between actions: the attack just resolved, the phase last seen, the claims opened by an enemy's loss and already asked, and the units that may not re-claim this MPh (B9.41). */
+interface WaNote {
+  attackBy?: SideId | null;
+  /** The hex that attack was on. */
+  attackAt?: string;
+  phase?: string;
+  open?: PieceId[];
+  asked?: PieceId[];
+  noReclaim?: PieceId[];
+}
+const WA_NOTE_EXT = 'asl.wa.note';
+const waNote = (env: QueryEnv): WaNote => (env.state.ext[WA_NOTE_EXT] as WaNote | undefined) ?? {};
 
 const obstacles = (env: QueryEnv): HexsideObstacle[] => env.query('los.hexsides', {}, []);
 /** The hex across obstacle `o` from `hex` (one of its two hexes). */
@@ -91,19 +123,24 @@ export function waIneligible(env: QueryEnv, p: Piece, withOthers = false): strin
     // B9.32: of vehicles only "a vehicle eligible to receive in-hex TEM of ≥ 1" is barred (Height Advantage excepted: it is
     // no in-hex TEM here); a wreck is no unit. Column/Convoy, bridges and VBM do not exist here.
     if (p.tags['wreck'] === true) return 'A wreck is not a unit';
-    if (env.query('hex.tem', { hex: locOf(env.state, p)! }, 0) >= 1) return 'In-hex TEM of +1 or more: no WA for a vehicle (ASLRB B9.32)';
+    // A TEM for Infantry only (shellholes, B2.3) is no in-hex TEM of a vehicle's.
+    if (nonInfantryTem(env, locOf(env.state, p)!) >= 1) return 'In-hex TEM of +1 or more: no WA for a vehicle (ASLRB B9.32)';
   } else if (!mmc(env, p) && !smc(env, p) && !isCzPiece(p)) return 'Not an Infantry unit';
   if (p.loc.level || p.loc.sub === 'pb') return p.loc.sub === 'pb' ? 'A unit in a pillbox may not claim WA (ASLRB B9.32)' : 'Only a ground-level unit may claim WA (ASLRB B9.32)';
   if (wallSidesOf(env, p).length === 0) return 'No wall hexside of its hex at its level (ASLRB B9.32, B9.6)';
   if (p.loc.pos?.ent) return 'A unit beneath an entrenchment may not claim WA (ASLRB B9.32)';
   if (p.loc.pos?.wire === 'on') return 'A unit on top of Wire may not claim WA (ASLRB B9.32)';
-  if (knownEnemyAt(env, locOf(env.state, p)!, p.side).length) return 'An enemy unit is in its Location (ASLRB B9.32)';
+  // "In a Fortified building possessing a Gun"; "a Location containing a non-hidden, non-prisoner enemy unit": a concealed
+  // enemy counts, a hidden one and a prisoner do not.
+  if (isFortified(env, locOf(env.state, p)!) && swHeldBy(env.state, p.id).some((s) => defOf(env, s).kind === 'gun')) return 'A unit possessing a Gun in a Fortified building may not claim WA (ASLRB B9.32)';
+  if (visibleEnemyAt(env, locOf(env.state, p)!, p.side).some((e) => !isPrisoner(e))) return 'An enemy unit is in its Location (ASLRB B9.32)';
   if ((isBroken(p) || !armed(env, p)) && !withOthers) return `${isBroken(p) ? 'A broken' : 'An unarmed'} unit claims WA only beside a unit of its side claiming it (ASLRB B9.32)`;
   return null;
 }
 
 /** A unit unable to claim an in-hex TEM of at least +1 must claim WA (B9.323). */
-export const mandatoryWa = (env: QueryEnv, p: Piece): boolean => p.loc.kind === 'hex' && env.query('hex.tem', { hex: locOf(env.state, p)! }, 0) < 1;
+export const mandatoryWa = (env: QueryEnv, p: Piece): boolean =>
+  p.loc.kind === 'hex' && (isVehicleDef(defOf(env, p)) ? nonInfantryTem(env, locOf(env.state, p)!) : env.query('hex.tem', { hex: locOf(env.state, p)! }, 0)) < 1;
 
 const othersClaim = (env: QueryEnv, p: Piece) => Object.values(env.state.pieces).some((q) => q.id !== p.id && q.side === p.side && locOf(env.state, q) === locOf(env.state, p) && hasWa(env, q) && !isBroken(q) && armed(env, q));
 
@@ -113,6 +150,7 @@ export function waClaimIllegal(env: QueryEnv, p: Piece): string | null {
   const why = waIneligible(env, p, othersClaim(env, p));
   if (why) return why;
   if (isPinned(p) || isTi(p)) return 'A pinned or TI unit cannot voluntarily claim or forfeit WA (ASLRB B9.322)';
+  if (env.state.phase === 'MPh' && waNote(env).noReclaim?.includes(p.id) && !mandatoryWa(env, p)) return 'Its exit from the Location failed: no WA again this MPh (ASLRB B9.41)';
   // B9.322 ties a claim in the MPh to the unit's movement: one that Prep Fired may not claim it then (Q&A [K33] to B9.322).
   if (env.state.phase === 'MPh' && fireMarker(p) === 'prep') return 'A unit that Prep Fired cannot claim WA in its MPh (ASLRB B9.322)';
   // Nor one marked for Opportunity Fire (Q&A to B9.322: "No").
@@ -131,18 +169,47 @@ export function waForfeitIllegal(env: QueryEnv, p: Piece): string | null {
   return null;
 }
 
-/** Whether `side` may claim or forfeit WA of its own choice in this decision (B9.322). */
+/** Whether `side` may claim or forfeit WA of its own choice in this decision (B9.322): its MPh and APh, and the end of a RPh. */
 const waPhase = (env: QueryEnv, side: SideId, d?: Pick<Decision, 'kind' | 'owner'>): boolean => {
   if (env.state.phase === 'MPh' || env.state.phase === 'APh') return env.state.attacker === side && (!d || d.kind === PHASE_DECISION);
   return env.state.phase === 'RPh' && !!d && d.kind === WA_RPH_DECISION && d.owner === side;
 };
+/** Whether `side` may forfeit WA in this decision (B9.322 "at any other time"): whenever it has the move, and in its forfeit window. */
+const waForfeitTime = (env: QueryEnv, side: SideId, d?: Pick<Decision, 'kind' | 'owner'>): boolean =>
+  waPhase(env, side, d) || (!!d && d.owner === side && (d.kind === PHASE_DECISION || d.kind === WA_WINDOW_DECISION) && env.state.phase !== 'RPh' && env.state.phase !== 'setup');
+/** Whether `p` may claim WA in this decision (B9.322): at its side's times, or at once when every enemy across has lost or given it up. */
+const waClaimTime = (env: QueryEnv, p: Piece, d?: Pick<Decision, 'kind' | 'owner'>): boolean =>
+  waPhase(env, p.side, d) || (!!d && d.owner === p.side && (d.kind === PHASE_DECISION || d.kind === WA_WINDOW_DECISION) && !!waNote(env).open?.includes(p.id));
 /** A claim or forfeit `side` could make of its own choice now (B9.32, B9.322, B9.323). */
 const waChoices = (env: QueryEnv, side: SideId): boolean =>
   Object.values(env.state.pieces).some((p) => p.side === side && p.loc.kind === 'hex' && (!waClaimIllegal(env, p) || !waForfeitIllegal(env, p)));
+/** The units of `side` holding WA they may give up of their own choice. */
+const voluntaryHolders = (env: QueryEnv, side: SideId): Piece[] =>
+  Object.values(env.state.pieces).filter((p) => p.side === side && p.loc.kind === 'hex' && hasWa(env, p) && !waForfeitIllegal(env, p)).sort(byId);
 
 function setWa(ctx: Ctx, p: Piece, on: boolean, reason: string, mandatory = false) {
+  // The Location it held WA in (it may have left it already): the enemy across its wall hexsides there may now claim.
+  const was = typeof p.tags[WA_TAG] === 'string' ? (p.tags[WA_TAG] as string) : null;
   setTags(ctx, p.id, { [WA_TAG]: on ? (locOf(ctx.state, p) as string) : null });
   ctx.emit('asl.wa.changed', { unit: p.id, wa: on, reason, ...(mandatory ? { mandatory: true } : {}) });
+  const note = waNote(ctx);
+  if (on) {
+    if (note.open?.includes(p.id)) ctx.emit('asl.wa.note', { open: note.open.filter((u) => u !== p.id) });
+    return;
+  }
+  if (!was) return;
+  const opened = openedBy(ctx, p.side, was).map((e) => e.id);
+  if (opened.length) ctx.emit('asl.wa.note', { open: [...new Set([...(note.open ?? []), ...opened])].sort() });
+}
+
+/** The enemy units across the wall hexsides of Location `was` that may claim WA of their own choice now that `side` lost it there (B9.322). */
+function openedBy(env: QueryEnv, side: SideId, was: string): Piece[] {
+  const hex = was.split(':')[0]!;
+  const across = new Set(obstacles(env).filter((o) => o.a === hex || o.b === hex).map((o) => acrossObstacle(o, hex)));
+  return Object.values(env.state.pieces)
+    .filter((e) => e.side !== side && e.loc.kind === 'hex' && across.has(e.loc.hex) && !hasWa(env, e) && !isCzPiece(e) && !mandatoryWa(env, e) && !isPinned(e) && !isTi(e))
+    .filter((e) => !waIneligible(env, e, othersClaim(env, e)) && waDeniers(env, e).length === 0)
+    .sort(byId);
 }
 
 /** The mandatory claims already contested under B9.324, as `unit@Location` (once per Location the unit stands in). */
@@ -170,7 +237,28 @@ function sweep(ctx: Ctx) {
         changed = true;
       }
     }
-    const order = (q: Piece) => (q.side === ctx.state.attacker ? 0 : 1);
+    // B9.41 EX: a unit that loses WA by starting to move lets the enemy across claim it before it can gain it where it
+    // goes. A mandatory claim there is the engine's and comes first (the moving units last); a voluntary one is asked of
+    // that side at once, once for each opening.
+    const movers = new Set(ctx.state.phase === 'MPh' ? (moveState(ctx)?.units ?? []) : []);
+    if (movers.size) {
+      const note = waNote(ctx);
+      const ask = (note.open ?? []).filter((u) => !note.asked?.includes(u) && !movers.has(u)).map((u) => ctx.state.pieces[u]).filter((e): e is Piece => !!e && e.side !== ctx.state.attacker && !waClaimIllegal(ctx, e));
+      if (ask.length) {
+        const owner = ask[0]!.side;
+        const answer = (ctx.answer() ?? ctx.suspend({ kind: WA_CLAIM_DECISION, owner, deadlineClass: 'window', data: { units: ask.map((e) => e.id) } })) as WaAnswerAction;
+        ctx.emit('asl.wa.note', { asked: [...new Set([...(note.asked ?? []), ...ask.map((e) => e.id)])].sort() });
+        for (const e of ask) {
+          if (!answer.claim?.includes(e.id)) continue;
+          const now = ctx.state.pieces[e.id]!;
+          if (!waClaimIllegal(ctx, now)) {
+            setWa(ctx, now, true, 'claimed as the enemy across gave it up (ASLRB B9.322)');
+            changed = true;
+          }
+        }
+      }
+    }
+    const order = (q: Piece) => (movers.has(q.id) ? 2 : q.side === ctx.state.attacker ? 0 : 1);
     for (const p of Object.values(ctx.state.pieces).sort((x, y) => order(x) - order(y) || byId(x, y))) {
       const fresh = ctx.state.pieces[p.id]!;
       if (hasWa(ctx, fresh) || fresh.loc.kind !== 'hex' || isCzPiece(fresh) || !mandatoryWa(ctx, fresh)) continue;
@@ -205,6 +293,55 @@ export const aslWallAdvantageModule: RuleModule = {
       apply(d, p) {
         if (p.keys.length) d.ext[CONTESTED_EXT] = p.keys;
         else delete d.ext[CONTESTED_EXT];
+      },
+    });
+    r.event<WaNote>({
+      type: 'asl.wa.note',
+      apply(d, p) {
+        const next = { ...((d.ext[WA_NOTE_EXT] as WaNote | undefined) ?? {}), ...p };
+        if (!next.attackBy) {
+          delete next.attackBy;
+          delete next.attackAt;
+        }
+        for (const k of ['open', 'asked', 'noReclaim'] as const) if (!next[k]?.length) delete next[k];
+        d.ext[WA_NOTE_EXT] = next;
+      },
+    });
+    // The side an attack was made by, for the forfeit window that follows its resolution (B9.322).
+    r.procedure<AttackResolvedFn>(FP.attackResolved, (next) => (ctx, info) => {
+      next?.(ctx, info);
+      if (obstacles(ctx).length && info.side) ctx.emit('asl.wa.note', { attackBy: info.side, attackAt: String(info.target).split(':')[0]! });
+    });
+    // B9.41: a unit whose exit from its Location fails has lost WA all the same, and takes none again in that MPh unless it must.
+    r.on<{ unit: PieceId }>({
+      id: 'asl.wa.failedExit',
+      event: 'asl.cz.repulsed',
+      handler(ctx, ev) {
+        const p = ctx.state.pieces[ev.payload.unit];
+        if (!p || !obstacles(ctx).length) return;
+        ctx.emit('asl.wa.note', { noReclaim: [...new Set([...(waNote(ctx).noReclaim ?? []), p.id])].sort() });
+        if (p.tags[WA_TAG] !== undefined) setWa(ctx, p, false, 'started to enter another Location (ASLRB B9.41)');
+      },
+    });
+    // After every action: the forfeit window for the side just attacked, where units of its own in that Location hold WA they
+    // may give up; the openings and the B9.41 bar end with their phase.
+    r.afterAction({
+      id: 'asl.wa.window',
+      run(ctx) {
+        if (ctx.state.phase === 'setup' || !obstacles(ctx).length) return;
+        const note = waNote(ctx);
+        const key = `${ctx.state.turn}|${ctx.state.attacker}|${ctx.state.phase}`;
+        const top = ctx.state.decisions[ctx.state.decisions.length - 1];
+        let side: SideId | null = null;
+        const at = note.attackAt;
+        if (note.attackBy) {
+          side = otherSide(ctx.state, note.attackBy);
+          ctx.emit('asl.wa.note', { attackBy: null });
+        }
+        // A new phase ends the openings and the B9.41 bar; the first phase seen only starts the count.
+        if (note.phase !== key) ctx.emit('asl.wa.note', note.phase === undefined ? { phase: key } : { phase: key, open: [], asked: [], noReclaim: [] });
+        if (!side || !at || !top || top.kind === WA_WINDOW_DECISION || top.kind === WA_RPH_DECISION || top.kind === WA_CLAIM_DECISION || ctx.state.phase === 'RPh') return;
+        if (voluntaryHolders(ctx, side).some((p) => p.loc.kind === 'hex' && p.loc.hex === at)) ctx.pushDecision({ kind: WA_WINDOW_DECISION, owner: side, deadlineClass: 'interrupt', data: { hex: at } });
       },
     });
     // B9.324's contest: none without a concealment ruleset; any concealed or Dummy denier then simply forfeits.
@@ -258,31 +395,49 @@ export const aslWallAdvantageModule: RuleModule = {
     });
     r.action<Action & { type: 'wa.done' }>({
       type: 'wa.done',
-      decisionKinds: [WA_RPH_DECISION],
+      decisionKinds: [WA_RPH_DECISION, WA_WINDOW_DECISION],
       legal: () => [{ type: 'wa.done' }],
-      resolve(ctx) {
+      resolve(ctx, _a, d) {
         ctx.popDecision();
-        nextWaStep(ctx);
+        if (d.kind === WA_RPH_DECISION) nextWaStep(ctx);
+      },
+    });
+    // The answer to a claim asked in the middle of an enemy move: the suspended move takes it up (`sweep`).
+    r.action<WaAnswerAction>({
+      type: 'wa.answer',
+      decisionKinds: [WA_CLAIM_DECISION],
+      legal(_env, d) {
+        const units = (d.data?.['units'] as PieceId[] | undefined) ?? [];
+        return [{ type: 'wa.answer', claim: [] }, { type: 'wa.answer', claim: units }];
+      },
+      validate(_env, a, d) {
+        const units = (d.data?.['units'] as PieceId[] | undefined) ?? [];
+        return Array.isArray(a.claim) && a.claim.every((u) => units.includes(u)) ? null : 'Claim WA with the units named, or with none';
+      },
+      resolve() {
+        throw new Error('answered through the suspended resolution');
       },
     });
 
     for (const type of ['wa.claim', 'wa.forfeit'] as const) {
       r.action<WaAction>({
         type,
-        decisionKinds: [PHASE_DECISION, WA_RPH_DECISION],
+        decisionKinds: [PHASE_DECISION, WA_RPH_DECISION, WA_WINDOW_DECISION],
         legal(env, d) {
-          if (!obstacles(env).length || !waPhase(env, d.owner, d)) return [];
+          if (!obstacles(env).length) return [];
           return Object.values(env.state.pieces)
             .filter((p) => p.side === d.owner && p.loc.kind === 'hex')
             .sort(byId)
-            .filter((p) => (type === 'wa.claim' ? !waClaimIllegal(env, p) : !waForfeitIllegal(env, p)))
+            .filter((p) => (type === 'wa.claim' ? waClaimTime(env, p, d) && !waClaimIllegal(env, p) : waForfeitTime(env, d.owner, d) && !waForfeitIllegal(env, p)))
             .map((p) => ({ type, unit: p.id }) as WaAction);
         },
         validate(env, a) {
           const p = env.state.pieces[a.unit];
           if (!p || p.side !== a.side) return 'Not your unit';
           const d = env.state.decisions[env.state.decisions.length - 1];
-          if (!waPhase(env, a.side, d)) return env.state.phase === 'RPh' ? 'In the RPh WA is claimed or forfeited at its end, the ATTACKER first (ASLRB B9.322)' : 'WA is claimed or forfeited in your MPh or APh, or at the end of a RPh (ASLRB B9.322)';
+          if (env.state.phase === 'RPh' && !waPhase(env, a.side, d)) return 'In the RPh WA is claimed or forfeited at its end, the ATTACKER first (ASLRB B9.322)';
+          if (type === 'wa.claim' && !waClaimTime(env, p, d)) return 'WA is claimed in your MPh or APh, at the end of a RPh, or when every enemy across has lost or given it up (ASLRB B9.322)';
+          if (type === 'wa.forfeit' && !waForfeitTime(env, a.side, d)) return 'WA is forfeited when you have the move, or once an enemy action is completed (ASLRB B9.322)';
           return type === 'wa.claim' ? waClaimIllegal(env, p) : waForfeitIllegal(env, p);
         },
         resolve(ctx, a) {
@@ -296,6 +451,11 @@ export const aslWallAdvantageModule: RuleModule = {
             ctx.popDecision();
             nextWaStep(ctx);
           }
+          // The forfeit window closes when nothing is left to give up.
+          if (d?.kind === WA_WINDOW_DECISION && !voluntaryHolders(ctx, a.side).length) ctx.popDecision();
+          // B9.322: a unit claiming in its MPh while its stack's move is open draws the First Fire its MF spent allows.
+          const ms = moveState(ctx);
+          if (ok && type === 'wa.claim' && d?.kind === PHASE_DECISION && ctx.state.phase === 'MPh' && ms?.hex && !ms.vehicle && [...ms.units, ...(ms.stopped ?? [])].includes(a.unit) && ms.hexesEntered > 0) moveInternals.offerFirstFire(ctx);
         },
       });
     }

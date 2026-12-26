@@ -2,9 +2,9 @@ import type { Ctx, HexId, PieceId, QueryCtx, QueryEnv, RuleModule } from '@asl/e
 import { defOf, isPersonnelDef, isVehicleDef, statics } from '../common/pieces';
 import { hexOfLoc, isGroundLoc, locOf, type LocId } from '../common/location';
 import type { FireAttackCtx } from '../sk1/fire';
-import { moveState, type MoveState } from '../sk1/movement';
+import { moveInternals, MOVE_ENTER, type MoveEnterFn, moveState, type MoveState } from '../sk1/movement';
 import { moveLoc } from '../sk1/moveState';
-import { pieceOf } from '../sk1/status';
+import { isPinned, pieceOf } from '../sk1/status';
 import { vehicle } from '../sk3/status';
 import { ceDrmApplies, crewHexTem } from '../sk3/vehicleFire';
 import { heightOf } from '../sk2/elevation';
@@ -57,6 +57,8 @@ export function ogStepIllegal(env: QueryEnv, ms: MoveState, to: LocId): string |
   if (ms.vehicle) return 'Only Infantry enter a shellhole hex at the Open Ground rate (ASLRB B2.4)';
   if (ms.manhandle) return 'A Gun is manhandled at double the hex\'s MF cost: no Open Ground rate into a shellhole (ASLRB B2.4, C10.3)';
   if (!isGroundLoc(to) || !isShellholeHex(env, hexOfLoc(to))) return 'Only a shellhole hex may be entered at the Open Ground rate (ASLRB B2.4)';
+  if (dashStep(ms, to)) return 'A Dashing stack enters a shellhole hex at one MF with no choice (ASLRB A4.63, B2.4)';
+  if (automaticOg(env, ms, to)) return 'Declare Open Ground entry only when not along a road (ASLRB B2.4)';
   return null;
 }
 
@@ -162,6 +164,13 @@ function shellholeCe(env: QueryEnv, attack: FireAttackCtx, unit: PieceId): numbe
   return Math.max(0, Math.min(sh, ce - (tem - sh)));
 }
 
+// Road and Dash entry use the Open Ground rate without a second declaration.
+const dashStep = (ms: MoveState, to: LocId) => {
+  const d = ms.dash;
+  return !!d && !d.void && ((ms.hex === d.from && to === d.road) || (ms.hex === d.road && to === d.to));
+};
+const automaticOg = (env: QueryEnv, ms: MoveState, to: LocId) => dashStep(ms, to) || moveInternals.roadSideTo(env, ms, hexOfLoc(to));
+
 export const aslShellholesModule: RuleModule = {
   id: 'asl.shellholes',
   ref: 'ASLRB B2.1-B2.4, B1.13, C1.823',
@@ -211,6 +220,7 @@ export const aslShellholesModule: RuleModule = {
       apply: (v) => v - 1,
     });
 
+    r.contribute({ id: 'asl.shellholes.unitTem', query: 'terrain.unitTem', apply: () => true });
     // ---------------------------------------------------------------- B2.3: Infantry only
     r.contribute({
       id: 'asl.shellholes.notInfantry',
@@ -250,7 +260,7 @@ export const aslShellholesModule: RuleModule = {
       id: 'asl.shellholes.ogStep',
       query: 'move.stepVariants',
       ref: 'ASLRB B2.4',
-      apply: (v, { ms, to }, env) => (!ms.vehicle && !ms.manhandle && !!ms.hex && isGroundLoc(to) && !!statics(env).map.hex(hexOfLoc(to)) && isShellholeHex(env, hexOfLoc(to)) ? [...v, { type: 'move.step' as const, to, openGround: true as const }] : v),
+      apply: (v, { ms, to }, env) => (!ms.vehicle && !ms.manhandle && !!ms.hex && isGroundLoc(to) && !!statics(env).map.hex(hexOfLoc(to)) && isShellholeHex(env, hexOfLoc(to)) && !automaticOg(env, ms, to) ? [...v, { type: 'move.step' as const, to, openGround: true as const }] : v),
     });
     r.contribute({
       id: 'asl.shellholes.ogIllegal',
@@ -290,6 +300,25 @@ export const aslShellholesModule: RuleModule = {
       label: '+1 MF entering the shellhole (B2.4)',
       when: twoMfEntry,
       apply: (v) => v + 1,
+    });
+    r.contribute({
+      id: 'asl.shellholes.road-choice', query: 'move.roadTerrainChoice', ref: 'ASLRB B2.4',
+      apply: (v, { to }, env) => v || isShellholeHex(env, to),
+    });
+    r.contribute({
+      id: 'asl.shellholes.dash', query: 'move.stepCost', ref: 'ASLRB A4.63, B2.4',
+      when: ({ ms, to, woods, openGround }, env) => !woods && !openGround && dashStep(ms, to) && isShellholeHex(env, to),
+      apply: (_v, step, env) => env.query('move.stepCost', { ...step, openGround: true }, 1),
+    });
+    r.procedure<MoveEnterFn>(MOVE_ENTER, (next) => (ctx, ms, to, cost, woods, extra) => {
+      const open = !woods && !ms.vehicle && !ms.manhandle && isGroundLoc(to) && isShellholeHex(ctx, to) && automaticOg(ctx, ms, to);
+      next!(ctx, ms, to, cost, woods, open ? { ...extra, shellholeOg: true } : extra);
+    });
+    r.contribute({
+      id: 'asl.shellholes.elevation.ffmo', query: 'fire.unitDrm', ref: 'ASLRB B9.33',
+      label: '-1 FFMO when elevation cancels the shellhole TEM',
+      when: ({ attack, unit }, env) => !!attack.moving && !attack.moving.openGround && !attack.moving.vehicle && !attack.moving.pinned && !attack.moving.noFfnamFfmo && attack.hindrance === 0 && !isPinned(pieceOf(env, unit)) && !noShellholeTem(env, unit) && !isEntrenched(pieceOf(env, unit)) && attackCut(env, attack) > 0,
+      apply: (v) => v - 1,
     });
     // B1.13: "treated as Open Ground ... during Defensive First Fire": no TEM there (FFMO is `ffmoApplies`'s).
     r.suppress<'fire.drm'>({

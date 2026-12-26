@@ -24,6 +24,8 @@ declare module '@asl/engine' {
   interface QueryCatalog {
     /** Full ASL: MF more for a Bypass that passes through corner `corner` of `hex` (B29.4 EX: a roadblock vertex); 0 by default. */
     'bypass.cornerCost': { ctx: { hex: HexId; corner: number }; value: number };
+    /** Full ASL: MF more for beginning the Bypass of `hex` from hex `from` (B9.4, the B9.42 EX: a wall or hedge on the hexside between them); 0 by default. */
+    'bypass.entryCost': { ctx: { from: HexId; hex: HexId }; value: number };
   }
 }
 
@@ -169,7 +171,9 @@ export function plan(env: QueryEnv, ms: MoveState, hex: HexId, via: HexId[]): { 
   }
   // Into Bypass of a hex whose Location holds friendly units: its overstacking MF (A5.11; the stack is in that Location).
   const over = same ? 0 : overstackEntryMf(env, hex, ms.units, env.state.attacker);
-  const cost = costFor(base, before.length + ks.length) - costFor(base, before.length) + through + over;
+  // Into the hex from another one: what the hexside between them costs to cross (B9.4).
+  const entry = same ? 0 : env.query('bypass.entryCost', { from: ms.hex!, hex }, 0);
+  const cost = costFor(base, before.length + ks.length) - costFor(base, before.length) + through + over + entry;
   return { pos: { hex, sides: [...before, ...ks], at: reached, base }, cost };
 }
 

@@ -5,7 +5,7 @@ import { berserkMarker, heroicMarker, woundMarker, woundedHeroFace } from '../ga
 import { gurkhaHthMarkers } from '../game/gurkha';
 import { Application, Assets, Color, Container, Graphics, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
 import { cubeDistance, cubeNeighbors, type GameState, type HexId, type Piece, type PieceId, type QueryEnv, type SideId } from '@asl/engine';
-import { GEO, leaderName, rmgSpine, stunLabel, coveredArc, defOf, gun as gunDef, gunHex, hexOf as hexOfPiece, inCoveredArc, isCaptured, isWeaponDef, isWreck, spineDirections, swHeldBy, tcaOf, vcaOf, vehicle as vehicleDef, type MapHex, type ObjectiveArea, type Statics, acquisitionOf, gunIdents, isOrdnance, ordnanceOf, SMOKE12, SMOKE58, stackOrder, hexOfLoc, levelOfLoc, locKey, smoke12Counters } from '@asl/rules';
+import { GEO, leaderName, rmgSpine, stunLabel, coveredArc, defOf, gun as gunDef, gunHex, hexOf as hexOfPiece, inCoveredArc, isCaptured, isWeaponDef, isWreck, spineDirections, swHeldBy, tcaOf, vcaOf, vehicle as vehicleDef, type MapHex, type ObjectiveArea, type Statics, acquisitionOf, gunIdents, isOrdnance, ordnanceOf, SMOKE12, SMOKE58, stackOrder, hexOfLoc, levelOfLoc, locKey, smoke12Counters, qmarkFacePile } from '@asl/rules';
 import { SHELLHOLE_EXT } from '@asl/rules';
 import { redrawnShellholeMarkersOf } from './shellholeMarkers';
 import { CAVE_GONE, CZ5_DEF_ID, CZ_CA, CZ_DEF_ID, UNKNOWN_DEF_ID, cavesParams, caveLoc, cornerOffset, hexPixel, isCaveLoc, isPillboxLoc, moveState, pillboxCaHexsides, pillboxLoc, shownFireMarker, sideToward, smokeGrenades } from '@asl/rules';
@@ -402,6 +402,8 @@ const LONG_PRESS_MOUSE_MS = 600;
 const LONG_PRESS_SLOP = 10;
 /** A Gun is a 5/8" counter: 60 px at this scale (SW and personnel are 1/2", 48 px). */
 const GUN = 60;
+/** The colour of a Climb counter by its level, as printed (ASLRB B11.43): -1 olive, 0 white, 1 grey, 2 yellow, 3 magenta, 4 red-orange. */
+export const climbColour = (level: number): number => (level <= -1 ? 0xa8a030 : level === 0 ? 0xffffff : level === 1 ? 0xc4c4c4 : level === 2 ? 0xffff55 : level === 3 ? 0xf23bf2 : 0xf04020);
 /** How long a redraw waits for new counter art before drawing without it (it draws again when the art lands). */
 const PRELOAD_WAIT_MS = 1500;
 /** How long (ms) the render loop keeps running after the last change to the picture before it sleeps. */
@@ -438,6 +440,42 @@ const STACK_DX = 4;
 const STACK_DY = -4;
 /** The pile key suffix of the units of a hex that are in Bypass (drawn on a corner, full ASL). */
 const BYPASS_PILE = '#bypass';
+/**
+ * The pile key suffix of the units of a hex that are Climbing (full ASL, ASLRB B11.42): `#climb` and the corner (0–5) of
+ * the hex they Climb at, where the pile is drawn, as a Climb counter is placed with its arrow on that vertex.
+ */
+const CLIMB_PILE = '#climb';
+/** The corner of its hex a Climbing unit is at (its `climbAt` tag: the hex across the cliff, then the corner), or null. */
+export const climbCornerOf = (p: Pick<Piece, 'tags'>): number | null => {
+  const at = p.tags['climbAt'];
+  if (typeof p.tags['climb'] !== 'number' || typeof at !== 'string') return null;
+  const k = Number(at.split('|')[1]);
+  return Number.isInteger(k) && k >= 0 && k <= 5 ? k : null;
+};
+/**
+ * The corner the "?" counters of one Location and side are drawn at with their units (full ASL, A12.1): a "?" lies on the
+ * units it conceals, so when every concealed unit of `pieces` is on the cliff face the counters go on a pile there, the
+ * one the rules name (`qmarkFacePile`: the first, with units at more than one corner). Null while a concealed unit
+ * still stands in the hex, or with none on the face.
+ */
+export function qmarkClimbCorner(pieces: Pick<Piece, 'tags'>[]): number | null {
+  const on = qmarkFacePile(pieces.filter((p) => p.tags['concealed']));
+  return on ? climbCornerOf(on) : null;
+}
+/**
+ * For a "?" on the map: the corner and the level it is drawn at on the cliff face, or null. The other side's "?" over a
+ * pile on the face carries them itself (`asl.climbing.standIn`); a "?" counter in its owner's view goes with its units
+ * (`qmarkClimbCorner`).
+ */
+function qmarkClimb(pieces: Record<string, Piece>, p: Piece): { corner: number; level: number } | null {
+  if (!isQmark(p) || p.loc.kind !== 'hex') return null;
+  const at = locKey(p.loc);
+  const units = Object.values(pieces).filter((q) => q.side === p.side && !isQmark(q) && q.tags['concealed'] && q.loc.kind === 'hex' && locKey(q.loc) === at);
+  const on = p.defId === UNKNOWN_DEF_ID ? p : qmarkFacePile(units);
+  const corner = on ? climbCornerOf(on) : null;
+  const level = on?.tags['climb'];
+  return corner !== null && typeof level === 'number' ? { corner, level } : null;
+}
 /** The pile key suffix of the units drawn on the hexside they crossed, for a Snap Shot (full ASL). */
 const SNAP_PILE = '#snap';
 /** How far the piles of a hex with an upper building level move apart: the upper one up-right, the ground one down-left (full ASL). */
@@ -3666,6 +3704,10 @@ export function BoardView({
       if (!at) continue;
       if (byp && p.loc.kind === 'hex' && at === byp.hex && byp.units.has(p.id)) at = `${at}${BYPASS_PILE}`;
       if (o.snap && p.loc.kind === 'hex' && p.loc.hex === o.snap.hex && o.snap.units.has(p.id)) at = `${at}${SNAP_PILE}`;
+      // Full ASL: units on a cliff face are their own pile on the corner they Climb at (B11.42).
+      // Their "?" goes with them when it conceals no unit left standing in the hex (A12.1).
+      const climbAt = p.loc.kind !== 'hex' || at.includes('#') ? null : isQmark(p) ? (qmarkClimb(s.pieces, p)?.corner ?? null) : climbCornerOf(p);
+      if (climbAt !== null) at = `${at}${CLIMB_PILE}${climbAt}`;
       byHex.set(at, [...(byHex.get(at) ?? []), p]);
     }
     const leveledHexes = new Set([...byHex.keys()].filter((k) => k.includes(':')).map(hexOfLoc));
@@ -3759,8 +3801,9 @@ export function BoardView({
     );
     for (const key of order) {
       const onSide = key.endsWith(SNAP_PILE);
-      const onCorner = key.endsWith(BYPASS_PILE) || onSide;
-      const hex = onSide ? key.slice(0, -SNAP_PILE.length) : onCorner ? key.slice(0, -BYPASS_PILE.length) : key;
+      const onFace = /#climb([0-5])$/.exec(key);
+      const onCorner = key.endsWith(BYPASS_PILE) || onSide || !!onFace;
+      const hex = onSide ? key.slice(0, -SNAP_PILE.length) : onFace ? key.slice(0, onFace.index) : onCorner ? key.slice(0, -BYPASS_PILE.length) : key;
       const h = anyHex(hexOfLoc(hex));
       // A hidden hex (S70's Connection Location) is on no board: its units are listed in the side panel.
       if (!h || statics.map.isHidden?.(h.id)) continue;
@@ -3773,6 +3816,7 @@ export function BoardView({
       const cornerAt =
         onSide && k !== null
           ? (() => { const m = hexCenter(h, placements); const a = cornerOffset(k); const b = cornerOffset((k + 1) % 6); return xf.current.toView(m.x + (a.x + b.x) / 2, m.y + (a.y + b.y) / 2); })()
+          : onFace ? (() => { const m = hexCenter(h, placements); const off = cornerOffset(Number(onFace[1])); return xf.current.toView(m.x + off.x, m.y + off.y); })()
           : onCorner && byp && !onSide ? (() => { const m = hexCenter(h, placements); const off = cornerOffset(byp.at); return xf.current.toView(m.x + off.x, m.y + off.y); })() : null;
       const c0 = cornerAt ?? center(h);
       const shift = onCorner || !leveledHexes.has(h.id) ? 0 : caveHex ? (inCave ? -LEVEL_SHIFT : LEVEL_SHIFT) : inPillbox ? LEVEL_SHIFT : level ? LEVEL_SHIFT * level : -LEVEL_SHIFT;
@@ -3817,9 +3861,12 @@ export function BoardView({
       // A unit's status markers (and those of the weapons it fired) go on top of the weapons it
       // possesses, i.e. on the last counter of the unit's group, so they are not hidden under them.
       const markersFor = new Map<string, string[]>();
+      // A Climbing unit's badge goes there too: its SW would hide it on the unit (ASLRB B11.43).
+      const climbBadgeOn = new Map<string, number>();
       // Passengers (full ASL, ASLRB D6.3) wear their markers as any unit does.
       for (const p of [...personnel, ...stack.filter((x) => x.loc.kind === 'aboard' && !isWeaponDef(defOf(env, x)))]) {
         const held = stack.filter((x) => x.loc.kind === 'held' && x.loc.by === p.id);
+        if (typeof p.tags['climb'] === 'number') climbBadgeOn.set(held[held.length - 1]?.id ?? p.id, p.tags['climb']);
         // A vehicle's MGs fire with it: their markers go on the vehicle.
         const mgs = Object.values(s.pieces).filter((x) => x.loc.kind === 'held' && x.loc.by === p.id && isFixedMg(defOf(env, x)));
         const df = o.declaredFire;
@@ -4095,14 +4142,18 @@ export function BoardView({
           const letter = gunIdents(s, env).get(p.id);
           if (letter) box.addChild(identBadge(letter, 9, 9, 8));
         }
-        const badges = d.kind === 'gun' ? unitBadges(p, isCaptured(env as never, p)) : [...(!bare && qmarkCovered(markersOf(p)) ? ['?'] : []), ...(o.onRoad?.has(p.id) ? ['ROAD'] : []), ...(o.assaultMoving?.has(p.id) ? ['AM'] : []), ...(o.inBypass?.has(p.id) ? ['BYP'] : []), ...(o.snap?.units.has(p.id) ? ['SNAP'] : []), ...(o.smokeTried?.has(p.id) ? ['SMK'] : []), ...(typeof p.tags['wa'] === 'string' ? ['WA'] : []), ...(clearingUnits(s).has(p.id) ? ['TASK'] : [])];
+        const badges = d.kind === 'gun' ? unitBadges(p, isCaptured(env as never, p)) : [...(!bare && qmarkCovered(markersOf(p)) ? ['?'] : []), ...(o.onRoad?.has(p.id) ? ['ROAD'] : []), ...(o.assaultMoving?.has(p.id) ? ['AM'] : []), ...(o.inBypass?.has(p.id) ? ['BYP'] : []), ...(o.snap?.units.has(p.id) ? ['SNAP'] : []), ...(o.smokeTried?.has(p.id) ? ['SMK'] : []), ...(typeof p.tags['wa'] === 'string' ? ['WA'] : []), ...(climbBadgeOn.has(p.id) ? [`Climb ${climbBadgeOn.get(p.id)}`] : isQmark(p) && qmarkClimb(s.pieces, p) ? [`Climb ${qmarkClimb(s.pieces, p)!.level}`] : []), ...(clearingUnits(s).has(p.id) ? ['TASK'] : [])];
         // The top counter of a stack this seat may not inspect: a closed eye and the stack's height (full ASL A12.16).
         const notInspected = uninspected.get(p.id);
         if (notInspected) box.addChild(uninspectedChip(notInspected.height));
         badges.forEach((label, k) => {
-          const bg = new Graphics().roundRect(size - 26, 2 + k * 14, 24, 12, 3).fill({ color: label === 'CAPT' ? 0xc0392b : label === 'ROAD' ? 0x8a6a2c : label === 'BYP' ? 0xc77d0a : label === 'SNAP' ? 0x2f7fd6 : label === 'SMK' ? 0x5b6670 : label === 'AM' ? 0x1f8a5b : label === 'WA' ? 0x6b5b3e : label === 'TASK' ? 0x7a4bb0 : 0x2a2a2a, alpha: 0.9 });
-          const tx = new Text({ text: badgeText(label), style: { fontSize: 9, fill: 0xffffff, fontWeight: 'bold' } });
-          tx.position.set(size - 24, 2 + k * 14);
+          // A Climbing unit's badge is its Climb counter: wider than the others for the word, on that level's colour, in
+          // dark lettering (ASLRB B11.43; the printed counters: -1 olive, 0 white, 1 grey, 2 yellow, 3 magenta, 4 red).
+          const climb = label.startsWith('Climb ') ? Number(label.slice(6)) : null;
+          const w = climb === null ? 24 : 42;
+          const bg = new Graphics().roundRect(size - 2 - w, 2 + k * 14, w, 12, 3).fill({ color: climb !== null ? climbColour(climb) : label === 'CAPT' ? 0xc0392b : label === 'ROAD' ? 0x8a6a2c : label === 'BYP' ? 0xc77d0a : label === 'SNAP' ? 0x2f7fd6 : label === 'SMK' ? 0x5b6670 : label === 'AM' ? 0x1f8a5b : label === 'WA' ? 0x6b5b3e : label === 'TASK' ? 0x7a4bb0 : 0x2a2a2a, alpha: climb !== null ? 1 : 0.9 });
+          const tx = new Text({ text: climb !== null ? t('board.boardView.badgeClimb', { level: climb }) : badgeText(label), style: { fontSize: 9, fill: climb !== null ? 0x111111 : 0xffffff, fontWeight: 'bold' } });
+          tx.position.set(size - w, 2 + k * 14);
           box.addChild(bg, tx);
         });
         // Slide from where the counter was last drawn (or is right now, if it was mid-slide).

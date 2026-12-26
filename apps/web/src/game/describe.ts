@@ -1,5 +1,5 @@
 import type { GameState, LoggedEvent, Piece, PieceId, QueryEnv, SideId } from '@asl/engine';
-import { SPOTTER_ACQ_LOST, SPOTTER_BREAKDOWN, SPOTTER_DESIGNATED, SPOTTER_DUE, SPOTTER_LOST, cornerLabel, isCz, UNKNOWN_DEF_ID, buildingHexes, OPP_EVENT, FORTIFIED_DRM, fortifiedState, STRAY_HIT_EVENT, type StrayHitEvent, MULTIPLE_HIT_EVENT, type MultipleHitEvent, SKY_NAME, chartLabel, entrenchmentAt, minefieldAt, rubbleAt, fortifiedKnownTo, defOf, hexOfLoc, levelOfLoc, entryAfterFireParams, entryGroupsParams, secretLengthParams, fortifiedParams, fortKindName, hexOf, shownCounter, type FortRecord, scatterParams, isVisibleTo, isWeaponDef, statics, weatherLabel, type CounterDef, type IftResult, type VariableReinforcementsEvent, type EntryOrderDrEvent, type EntryLossesEvent, entryOrderDrParams, entryOrderLabel, type ForceChartEvent, type ScatterState, type ScatterLanding, type EntryGroupsState, type Weather, NATION, PHASE_NAME, defLabel, hexName, hexNamer, humanize, nameIds, nationName, pieceLabel, sideNameOf, entryStretchParams, type LeaderReliefEvent, type OnceDrEvent, type OnceDrNmcEvent, type OnceDrRallyEvent, type LeaderPtcEvent, type RoutStep, sideNationalities, isObaRoll } from '@asl/rules';
+import { SPOTTER_ACQ_LOST, SPOTTER_BREAKDOWN, SPOTTER_DESIGNATED, SPOTTER_DUE, SPOTTER_LOST, cornerLabel, isCz, UNKNOWN_DEF_ID, buildingHexes, OPP_EVENT, FORTIFIED_DRM, fortifiedState, STRAY_HIT_EVENT, type StrayHitEvent, MULTIPLE_HIT_EVENT, type MultipleHitEvent, SKY_NAME, chartLabel, entrenchmentAt, minefieldAt, rubbleAt, fortifiedKnownTo, defOf, hexOfLoc, levelOfLoc, entryAfterFireParams, entryGroupsParams, secretLengthParams, fortifiedParams, fortKindName, hexOf, shownCounter, type FortRecord, scatterParams, isVisibleTo, isWeaponDef, statics, weatherLabel, type CounterDef, type IftResult, type VariableReinforcementsEvent, type EntryOrderDrEvent, type EntryLossesEvent, entryOrderDrParams, entryOrderLabel, type ForceChartEvent, type ScatterState, type ScatterLanding, type EntryGroupsState, type Weather, NATION, PHASE_NAME, defLabel, hexName, hexNamer, humanize, nameIds, nationName, pieceLabel, sideNameOf, entryStretchParams, type LeaderReliefEvent, type OnceDrEvent, type OnceDrNmcEvent, type OnceDrRallyEvent, type LeaderPtcEvent, type RoutStep, sideNationalities, isObaRoll, withoutBoard } from '@asl/rules';
 import type { SeenPiece } from './lastSeen';
 import { oppDesignatedText } from './opportunityFire';
 import { sprayText } from './sprayingFire';
@@ -209,6 +209,9 @@ const FIRE_MODE_NAME = {
   advancing: 'game.describe.modeAdvancing',
   bounding: 'game.describe.modeBounding',
 } as const satisfies Record<string, MessageKey>;
+/** A kind of fire, or a target hex, marked when the attack was declared at a corner of a cliff face (`face`, ASLRB B11.42). */
+const atCliffCorner = (kind: string, face: number | undefined): string => (face !== undefined ? t('game.describe.attackAtCliffCorner', { kind }) : kind);
+
 /** A fire attack's kind as the log calls it; plain "Fire" for a mode it does not name. */
 const fireModeName = (mode: string | undefined): string => {
   const key = keyIn(FIRE_MODE_NAME, mode);
@@ -555,7 +558,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         const areaText = `${area ? `; ${areaCol === null ? t('game.describe.attackAreaConcealedNoColumn', { count: area.targets.length, fp: area.fp }) : t('game.describe.attackAreaConcealed', { count: area.targets.length, fp: area.fp, column: areaCol })}` : ''}${mgLong ? `; ${mgCol === null ? t('game.describe.attackAreaMgLongNoColumn', { fp: mgLong.fp }) : t('game.describe.attackAreaMgLong', { fp: mgLong.fp, column: mgCol })}` : ''}`;
         const areaFp = area ? noteLabels(area.fpExplain).join(', ') : '';
         const detail = [fp ? t('game.describe.attackDetailFp', { mods: fp }) : '', areaFp ? t('game.describe.attackDetailAreaFp', { mods: areaFp }) : '', drm ? t('game.describe.attackDetailDrm', { mods: drm }) : ''].filter(Boolean).join(' · ');
-        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; spray?: string[] };
+        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; face?: number; spray?: string[] };
         // Full ASL Spraying Fire (ASLRB A9.5): each Location's attack names both; one DR for the two.
         const sprayed = sprayText(a.spray, hexLabel);
         // The hexes fired from: on the event since 2026-10-26, else where the firers (or whoever holds
@@ -634,7 +637,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         // The line names the two SMC firing a Gun's IFE as a non-qualified MMC (ASLRB A21.13) after the kind of fire.
         const modePair = pair ? t('game.describe.attackPair', { mode, first: name(pair[0]), second: name(pair[1]) }) : mode;
         const withMolText = mol ? t('game.describe.attackWithMol', { mode: modePair }) : modePair;
-        const textKind = `${a.snap ? t('game.describe.attackSnapShotAt', { kind: withMolText, hexes: a.snap.map(hexLabel).join('-') }) : withMolText}${sprayed}`;
+        const textKind = `${atCliffCorner(a.snap ? t('game.describe.attackSnapShotAt', { kind: withMolText, hexes: a.snap.map(hexLabel).join('-') }) : withMolText, a.face)}${sprayed}`;
         out.push({
           seq: e.seq,
           kind: 'fire',
@@ -659,12 +662,12 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         break;
       }
       case 'sk1.fire.noLos': {
-        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; spray?: string[] };
+        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; face?: number; spray?: string[] };
         const from = (p['from'] as string[]).map(hexLabel).join(', ');
         const snapped = a.snap ? t('game.describe.attackSnapShotAt', { kind: fireModeName(a.mode), hexes: a.snap.map(hexLabel).join('-') }) : fireModeName(a.mode);
 // `obstructed`: a FT Long Range attack voided by a Hindrance, in games recorded under earlier rules.
         const why = p['obstructed'] ? t('game.describe.noLosObstructed') : t('game.describe.noLosBlocked', { blockers: (p['blockedBy'] as string[]).join('; ') });
-        const params = { kind: `${snapped}${sprayText(a.spray, hexLabel)}`, hex: hexLabel(a.target), from, why, units: a.parts.map(name).join(', ') };
+        const params = { kind: `${atCliffCorner(snapped, a.face)}${sprayText(a.spray, hexLabel)}`, hex: hexLabel(a.target), from, why, units: a.parts.map(name).join(', ') };
         out.push({
           seq: e.seq,
           kind: 'fire',
@@ -675,12 +678,12 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       }
       case 'sk1.fire.noDr': {
         // Full ASL: an attack whose DR could yield no game result other than a SAN is resolved without one (ASLRB A14.1).
-        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; spray?: string[] };
+        const a = p['attack'] as { target: string; parts: string[]; mode?: string; at?: Record<string, [string, string]>; snap?: [string, string]; face?: number; spray?: string[] };
         const kind = a.parts.length ? (fireModeName(a.mode)) : t('game.describe.residualFp');
         const from = (p['from'] as string[] | undefined) ?? [];
         const drm = p['drm'] as number;
         const mods = noteLabels(p['explain']);
-        const params = { kind: `${a.snap ? t('game.describe.attackSnapShotAt', { kind, hexes: a.snap.map(hexLabel).join('-') }) : kind}${sprayText(a.spray, hexLabel)}`, hex: hexLabel(a.target), fp: String(p['fp']), drm: `${drm >= 0 ? '+' : ''}${drm}` };
+        const params = { kind: `${atCliffCorner(a.snap ? t('game.describe.attackSnapShotAt', { kind, hexes: a.snap.map(hexLabel).join('-') }) : kind, a.face)}${sprayText(a.spray, hexLabel)}`, hex: hexLabel(a.target), fp: String(p['fp']), drm: `${drm >= 0 ? '+' : ''}${drm}` };
         out.push({
           seq: e.seq,
           kind: 'fire',
@@ -2002,7 +2005,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         // A reinforcement set up on the map hexes its card names, as its side's RPh begins (ASLRB A2.51).
         const r = p as { side: string; units: string[]; hexes: string[] };
         const who = r.units.map((u) => (env.state.pieces[u] ? pieceLabel(env, env.state.pieces[u]!) : u)).join(', ');
-        out.push({ seq: e.seq, kind: 'info', text: t('game.describe.reinforcementAppears', { side: sideNameOf(env, r.side), units: who, hexes: r.hexes.map((h) => h.replace(/^[a-z]+(?=[A-Z])/, '')).join(', ') }) });
+        out.push({ seq: e.seq, kind: 'info', text: t('game.describe.reinforcementAppears', { side: sideNameOf(env, r.side), units: who, hexes: r.hexes.map((h) => withoutBoard(h)).join(', ') }) });
         break;
       }
       case 'sk1.appearDelayed': {
@@ -2295,7 +2298,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         const ammoText = ammo && ammo !== 'HE' ? `, ${ammoName(ammo) ?? ammo}` : '';
         const shot = {
           weapon: name(p['weapon'] as string),
-          target: hexLabel(p['target'] as string),
+          target: atCliffCorner(hexLabel(p['target'] as string), p['face'] as number | undefined),
           type: `${p['targetType']}${ammoText}`,
           range: p['range'] as number,
           th: p['th'] as number,
@@ -2426,7 +2429,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
           seq: e.seq,
           kind: 'fire',
           text: (() => {
-            const noLos = { weapon: typeof p['spotter'] === 'string' ? t('game.describe.shotSpottedBy', { weapon: name(p['weapon'] as string), spotter: name(p['spotter']) }) : name(p['weapon'] as string), target: `${hexLabel(p['target'] as string)}${p['ammo'] ? ` (${p['ammo']})` : ''}`, blockedBy: p['blockedBy'] as string };
+            const noLos = { weapon: typeof p['spotter'] === 'string' ? t('game.describe.shotSpottedBy', { weapon: name(p['weapon'] as string), spotter: name(p['spotter']) }) : name(p['weapon'] as string), target: `${atCliffCorner(hexLabel(p['target'] as string), p['face'] as number | undefined)}${p['ammo'] ? ` (${p['ammo']})` : ''}`, blockedBy: p['blockedBy'] as string };
             return p['noAmmo'] ? t('game.describe.noLosNoAmmo', noLos) : p['dr'] ? t('game.describe.noLosFiredDr', { ...noLos, dr: drText(p['dr'] as number[]) }) : t('game.describe.noLosFired', noLos);
           })(),
           ...(() => {
@@ -2874,7 +2877,7 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       case 'asl.dc.throw': {
         const v = p['vehicle'] as string | undefined;
         // The DRM in numbers, the AFPh's included (ASLRB A23.6).
-        const params = { thrower: name(p['thrower'] as string), hex: hexLabel(p['target'] as string), mode: fireModeName(p['mode'] as string), x: String(p['x']), drm: `+2${p['afph'] ? ' +1 (AFPh)' : ''}` };
+        const params = { thrower: name(p['thrower'] as string), hex: atCliffCorner(hexLabel(p['target'] as string), p['face'] as number | undefined), mode: fireModeName(p['mode'] as string), x: String(p['x']), drm: `+2${p['afph'] ? ' +1 (AFPh)' : ''}` };
         const own = p['throwerAttack'] ? { from: hexLabel(p['from'] as string), ownDrm: `+3${p['afph'] ? ' +1' : ''}` } : null;
         const reason = String(p['throwerSpared'] ?? '');
         const text = v
@@ -3387,6 +3390,22 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
       case 'asl.move.minimum':
         out.push({ seq: e.seq, kind: 'info', text: `  ${t('game.describe.moveMinimum', { units: (p['units'] as string[]).map(name).join(', '), count: (p['units'] as string[]).length, hex: hexLabel(String(p['to'])), cost: String(p['cost']) })}` });
         break;
+      case 'asl.climb': {
+        const how =
+          p['outcome'] === 'climbs'
+            ? t(p['dir'] === 'up' ? 'game.describe.climbHowUp' : 'game.describe.climbHowDown', { level: p['to'] as number })
+            : p['outcome'] === 'stays'
+              ? t('game.describe.climbHowStays', { level: p['from'] as number })
+              : t('game.describe.climbHowFalls');
+        const dice = `${drText(p['dr'] as number[])}${p['drm'] ? ` ${(p['notes'] as string[]).join(' ')} = ${p['final']}` : ''}`;
+        out.push({ seq: e.seq, kind: 'check', text: t(p['commando'] ? 'game.describe.climbCommando' : 'game.describe.climb', { unit: name(p['unit'] as string), cliff: `${hexLabel(String(p['lower']))}–${hexLabel(String(p['upper']))}`, dice, how }) });
+        break;
+      }
+      case 'asl.climb.off': {
+        const units = (p['units'] as string[]).map(name).join(', ');
+        out.push({ seq: e.seq, kind: 'info', text: p['to'] === p['upper'] ? t('game.describe.climbOverTop', { units, hex: hexLabel(String(p['to'])) }) : t('game.describe.climbStepsOff', { units }) });
+        break;
+      }
       case 'asl.move.doubleTime':
         out.push({ seq: e.seq, kind: 'info', text: `  » ${t('game.describe.moveDoubleTime', { units: (p['units'] as string[]).map(name).join(', ') })}` });
         break;

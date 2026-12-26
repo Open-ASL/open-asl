@@ -1552,6 +1552,12 @@ export const game = {
   'game.demolition.plainLeadAfphMoving':
     'The 30 FP column at {location}, +2 +1 (AFPh, ASLRB A23.62) and its TEM, every enemy unit there that is moving (A8.1); an AFV there is not harmed unless predesignated (Q&A to A23.6).',
   'game.demolition.throwAt': 'Throw DC at {vehicle}',
+  /** Full ASL Climbing (ASLRB B11.42): `corner` names a corner of the hex by its three hexes, `units` the units on the cliff face there. */
+  'game.demolition.throwAtCorner': 'Throw DC at the {corner} corner of the cliff: {units}',
+  'game.demolition.cornerLead':
+    'The 30 FP column, +2, on the units Climbing at this corner the thrower sees that are not a level above him; no TEM of the hex (ASLRB B11.42, A23.6).',
+  'game.demolition.cornerLeadAfph':
+    'The 30 FP column, +2 and +1 in the AFPh, on the units Climbing at this corner the thrower sees that are not a level above him; no TEM of the hex (ASLRB B11.42, A23.6, A23.62).',
   'game.demolition.afvLead':
     'Predesignate the AFV: a Position DR {position}: ≤ 5 its Aerial AF, 6–8 its AF, then a To Kill DR on TK {tk} (+1 rear); 9–11 a new DR vs its Vulnerable crew; ≥ 12 Area Fire vs the other unarmored units there (ASLRB A23.5, C7.346).',
   'game.demolition.afvLeadEach':
@@ -1802,6 +1808,11 @@ export const game = {
   'game.movementEntries.slips': 'The {smc} slips away (the ATTACKER picks the hex)',
   /** A leader who must fire with one of several SW; `sw` lists them, joined by " or ". */
   'game.movementEntries.with': '{leader} with {sw}',
+  /** The Climb entry of a moving stack beside a cliff (ASLRB B11.4). */
+  'game.movementEntries.climb': 'Climb…',
+  'game.movementEntries.climbHint':
+    'All MF: then click a ▲ or ▼ handle at a corner of the cliff hexside; fire at the stack is traced to that corner. Falling DR for each unit: 9 or less a level, 10 or 11 no progress, 12 eliminated; CX and Hazardous Movement on the face (ASLRB B11.4, B11.41, B11.42)',
+  'game.movementEntries.noClimb': 'No climb from here (ASLRB B11.4)',
   /** `required` lists the units and SW that must fire, joined by ", ". */
   'game.movementEntries.tpbf':
     'Mandatory TPBF (A8.312): {required} must attack the units that entered {hex} at once; no other First Fire until it is made',
@@ -2094,6 +2105,18 @@ export const game = {
   'game.describe.attackSpraying': '{kind} (Spraying Fire)',
   /** `hexes` are the two hexes of the hexside aimed at, joined by "-". */
   'game.describe.attackSnapShotAt': '{kind} (Snap Shot at {hexes})',
+  /** Fire at the units Climbing at one corner of the target hex (ASLRB B11.42). */
+  'game.describe.attackAtCliffCorner': '{kind} (at a corner of the cliff face)',
+  /** A Falling DR of a Climbing unit (ASLRB B11.41): `cliff` names the hexside as two hexes, `dice` the DR with its DRM, `how` what came of it. */
+  'game.describe.climb': '  {unit} Climbs the {cliff} cliff: Falling DR {dice} — {how} (ASLRB B11.41)',
+  'game.describe.climbCommando': '  {unit} Climbs the {cliff} cliff: Falling DR {dice} — {how} (Commando) (ASLRB B11.41)',
+  'game.describe.climbHowUp': 'up to level {level}',
+  'game.describe.climbHowDown': 'down to level {level}',
+  'game.describe.climbHowStays': 'no progress, still Climbing at level {level}',
+  'game.describe.climbHowFalls': 'it falls and is eliminated',
+  /** Units leave the cliff face (ASLRB B11.432). */
+  'game.describe.climbOverTop': '  {units} advances over the cliff top into {hex}: CX (ASLRB B11.432)',
+  'game.describe.climbStepsOff': '  {units} steps off the cliff face: CX (ASLRB B11.432)',
   /** A MOL thrown at an AFV alone in its Location (ASLRB A22.612). */
   'game.describe.molThrowsAt': '{unit} throws it at {target}',
   'game.describe.molRollToKill': 'DR {dr}: the MOL To Kill DR',

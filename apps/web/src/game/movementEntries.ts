@@ -1,10 +1,13 @@
 import type { Action, Engine, GameState, PieceId, QueryEnv } from '@asl/engine';
 import {
+  cliffBetween,
+  climbPlan,
   dashIllegal,
   dashOptions,
   defOf,
   hexNamer,
   hexOfLoc,
+  isClimbing,
   isShellholeHex,
   knownEnemyAt,
   lateDoubleTimeIllegal,
@@ -18,6 +21,7 @@ import {
   pieceLabel,
   slipAwayIllegal,
   statics,
+  withoutBoard,
   type MoveState,
 } from '@asl/rules';
 import { t } from '../i18n';
@@ -86,7 +90,7 @@ export function shortName(env: QueryEnv, id: PieceId): string {
   return pieceLabel(env, p).replace(/^\S+ /, '').replace(/ leader$/, '');
 }
 const names = (env: QueryEnv, ids: PieceId[]) => ids.map((u) => shortName(env, u)).join(', ');
-const hexName = (h: string) => hexOfLoc(h).replace(/^[a-z]/, '');
+const hexName = (h: string) => withoutBoard(hexOfLoc(h));
 
 /**
  * The label of a step that is a Minimum Move for some of the stack (A4.134), or null. `units` are the units that take the
@@ -196,6 +200,23 @@ export function dashEntry(env: QueryEnv): { label: string; disabled: string | nu
   // The first refusal for a road hex beside it, to say why.
   const why = roads.flatMap((road) => map.neighbors(road).filter((h) => h !== ms.hex).map((to) => dashIllegal(env, road, to))).find((w) => !!w && !/same side|along it|not on the far side/.test(w));
   return { label: t('game.movementEntries.dash'), disabled: why ?? t('game.movementEntries.dashNone'), hint: '' };
+}
+
+/**
+ * The moving stack's "Climb…" entry (full ASL, ASLRB B11.4): beside a cliff hexside and not yet on its face, it picks the
+ * corner to climb at; greyed with the engine's reason. Null away from a cliff, and for a stack already Climbing (its wheel
+ * has the level entries).
+ */
+export function climbEntry(env: QueryEnv): { label: string; disabled: string | null; hint: string } | null {
+  const ms = moveState(env);
+  if (!ms?.hex || ms.vehicle || ms.units.some((u) => isClimbing(env.state.pieces[u]))) return null;
+  const from = ms.hex;
+  const across = statics(env).map.neighbors(from).filter((h) => cliffBetween(env, from, h));
+  if (across.length === 0) return null;
+  const plans = across.flatMap((h) => [0, 1, 2, 3, 4, 5].map((corner) => climbPlan(env, { across: h, corner })));
+  if (plans.some((p) => typeof p !== 'string')) return { label: t('game.movementEntries.climb'), disabled: null, hint: t('game.movementEntries.climbHint') };
+  const why = plans.find((p): p is string => typeof p === 'string' && !/one of the two corners/.test(p));
+  return { label: t('game.movementEntries.climb'), disabled: why ?? t('game.movementEntries.noClimb'), hint: '' };
 }
 
 /**

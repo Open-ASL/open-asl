@@ -1,5 +1,5 @@
 import type { PieceId, QueryEnv, SideId } from '@asl/engine';
-import { advanceTerms, defOf, hexOfLoc, isKnownTo, levelOfLoc, locOf, otherSide, overstackBy, overstackEntryMf, pieceLabel, type MoveState } from '@asl/rules';
+import { advanceTerms, defOf, hexOfLoc, isKnownTo, levelOfLoc, locOf, otherSide, overstackBy, overstackEntryMf, pieceLabel, withoutBoard, type MoveState } from '@asl/rules';
 import { t } from '../i18n';
 
 /*
@@ -9,7 +9,7 @@ import { t } from '../i18n';
  * same answers. Full ASL only: the Starter Kit has a hard cap (its steps are refused instead).
  */
 
-const hexName = (h: string) => hexOfLoc(h).replace(/^[a-z]/, '');
+const hexName = (h: string) => withoutBoard(hexOfLoc(h));
 /** The Location's name: its hex, and its level when above the ground. */
 const locName = (loc: string) => (levelOfLoc(loc) > 0 ? t('game.overstacking.hexLevel', { hex: hexName(loc), level: levelOfLoc(loc) }) : hexName(loc));
 

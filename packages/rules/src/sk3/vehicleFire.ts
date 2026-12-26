@@ -6,7 +6,7 @@ import { FP, attackFp, attackOnWoodsRoad, iftColumn, type ApplyResultFn, type Fi
 import { hasLos, isFireTargetFor } from '../sk1/known';
 import { moveState } from '../sk1/movement';
 import { fireMarker, inMelee, pieceOf, setTags } from '../sk1/status';
-import { terrainOf } from '../sk1/terrain';
+import { nonInfantryTem, terrainOf } from '../sk1/terrain';
 import { woodsBuildingOrRubble, type OrdnanceShot, type ShotCtx } from '../sk2/ordnance';
 import { BOW_TURN, T3, abandonedReason, crewCanAct, firedThisPhase, inMotion, isCe, isMovingTarget, isAbandoned, isWreck, stunWord, vehicle } from './status';
 import { recallPrepRefusal } from './recall';
@@ -58,10 +58,11 @@ const otOwnHex = (env: QueryEnv, attack: FireAttackCtx, unit: PieceId) => otExpo
 
 /**
  * The hex TEM an attack on a vehicle's crew takes: none for a Snap Shot (ASLRB A8.15), a vehicle moving along a Woods-Road,
- * whose woods TEM is struck from the attack (SK1 1.1.1), or a unit in Bypass when `noHexTem` (B23.31).
+ * whose woods TEM is struck from the attack (SK1 1.1.1), or a unit in Bypass when `noHexTem` (B23.31). A TEM for Infantry
+ * only (shellholes) is none of the crew's.
  */
 export const crewHexTem = (env: QueryEnv, attack: FireAttackCtx, noHexTem: boolean): number =>
-  noHexTem || !!attack.snap || attackOnWoodsRoad(env, attack) ? 0 : Math.max(0, env.query('hex.tem', { hex: attack.target }, 0));
+  noHexTem || !!attack.snap || attackOnWoodsRoad(env, attack) ? 0 : Math.max(0, env.query('terrain.unitTem', {}, false) ? env.query('hex.tem', { hex: attack.target }, 0) : nonInfantryTem(env, attack.target));
 
 /**
  * Whether a Crew Exposed crew (or a BU Open-Topped one fired on from its own hex) takes its CE DRM (SK4 7.7, 7.13), not vs
@@ -80,6 +81,14 @@ export const ceDrmApplies = (env: QueryEnv, attack: FireAttackCtx, unit: PieceId
 /** What the CE DRM adds on top of the hex TEM the IFT attack already takes: the CE DRM in place of that TEM. */
 const ceDrmOver = (env: QueryEnv, attack: FireAttackCtx, unit: PieceId): number =>
   vehicle(env, pieceOf(env, unit))!.ceDrm - (attack.ordnance ? 0 : crewHexTem(env, attack, false));
+
+/** The Infantry-only TEM (shellholes: S35 SSR 1, ASLRB B2.3) that an IFT attack's DRM took for its target hex, or 0. */
+function infantryTemTaken(env: QueryEnv, attack: FireAttackCtx): number {
+  if (env.query('terrain.unitTem', {}, false)) return 0;
+  const only = env.query('hex.tem', { hex: attack.target }, 0) - nonInfantryTem(env, attack.target);
+  if (only <= 0) return 0;
+  return env.explain('fire.drm', { attack }, 0).trace.some((t) => t.id === 'sk1.drm.tem' && !t.suppressedBy && t.before !== t.after) ? only : 0;
+}
 
 /*
  * Fire by and at vehicles (SK4 3.2.4, 7.2, 7.7, 7.11, 7.12; To Hit cases 10, 13, 15, 22, 24, 25).
@@ -408,6 +417,15 @@ export const vehicleFireModule: RuleModule = {
       // applies"; ASLRB A7.211). A full ASL Snap Shot ignores the hex's TEM (ASLRB A8.15), so the CE DRM is not on top of it.
       when: ({ unit, attack }, env) => ceDrmApplies(env, attack, unit),
       apply: (v, { unit, attack }, env) => v + ceDrmOver(env, attack, unit),
+    });
+    // A shellhole's TEM is for Infantry only (S35 SSR 1; ASLRB B2.3): the attack's DRM took it for the hex, the crew gets none.
+    r.contribute({
+      id: 'sk3.drm.infantry-tem',
+      query: 'fire.unitDrm',
+      ref: 'S35 SSR 1; ASLRB B2.3',
+      label: ({ attack }, env) => `no ${terrainOf(env, attack.target).name} TEM: not Infantry`,
+      when: ({ unit, attack }, env) => !!vehicle(env, pieceOf(env, unit)) && infantryTemTaken(env, attack) > 0,
+      apply: (v, { attack }, env) => v - infantryTemTaken(env, attack),
     });
     // Area Target Type vs an AFV (7.11): -1 when all its Armor Factors are ≤ 4, +1 when all are ≥ 8.
     r.contribute({

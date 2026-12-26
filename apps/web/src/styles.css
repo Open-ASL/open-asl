@@ -329,6 +329,10 @@ input[type='checkbox'] { accent-color: var(--brass); width: 16px; height: 16px; 
   .hud.compact .turn-track, .hud.compact .phase-strip { padding-inline: 3px; }
   .hud.compact .scenario-code { font-size: 13px; }
 }
+
+@media (max-width: 460px) {
+  .hud .sides { display: block; }
+}
 /* The scenario, turn, sides, ratings, weather and phases wrap inside the bar; the end-phase button
    keeps its own column so it always sits top right, however narrow the window, and the map/FX tools
    take the row below, right-aligned under the button. */

@@ -60,7 +60,7 @@ describe('dr.original: every Original DR A14.1 could count, with its kind and ma
     const checks = t.events.filter((e) => e.type === 'sk1.check').map((e) => e.payload as { unit: string; kind: string; dr: number });
     expect(checks.length).toBeGreaterThan(0);
     expect(seen).toEqual([
-      { kind: 'IFT', by: 'ge', total: sum(attack.dr), label: 'Fire attack on zK3' },
+      { kind: 'IFT', by: 'ge', total: sum(attack.dr), label: 'Fire attack on zK3', units: ['g1', 'g2'] },
       ...checks.map((c) => ({ kind: c.kind === 'MC' ? 'MC' : 'TC', by: 'ru', total: c.dr, label: expect.stringContaining(`for ${c.unit}`), unit: c.unit })),
     ]);
     // One entry per DR the action rolled: nothing else it rolled was of a listed kind.
@@ -118,7 +118,7 @@ describe('dr.original at an ordnance shot', () => {
     const t = act(engine, state, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'yO5', targetType: 'ITT' } });
     expect(t.events.find((e) => e.type === 'sk2.ordnance.shot')!.payload).toMatchObject({ dr: [2, 1], outcome: 'hit' });
     expect(seen.slice(0, 2)).toEqual([
-      { kind: 'TH', by: 'ge', total: 3, label: 'To Hit yO5' },
+      { kind: 'TH', by: 'ge', total: 3, label: 'To Hit yO5', units: ['c1'] },
       { kind: 'IFT', by: 'ge', total: 7, label: 'Hit on yO5' },
     ]);
     const checks = t.events.filter((e) => e.type === 'sk1.check').map((e) => e.payload as { unit: string; kind: string; dr: number });

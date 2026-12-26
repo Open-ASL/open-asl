@@ -273,6 +273,20 @@ export const aslFortifiedModule: RuleModule = {
       }
     });
 
+    // Turned back by Detection (A12.15) or by a hidden unit: the stack still attempted to enter the Location, and that
+    // attempt reveals a Fortified Building Location (B23.911), whatever stops the entry.
+    for (const event of ['sk2.hip.bounce', 'sk4.concealment.bounce'])
+      r.on<{ hex: HexId; loc?: LocId }>({
+        id: event === 'sk2.hip.bounce' ? 'asl.fortified.hipBounce' : 'asl.fortified.czBounce',
+        event,
+        handler(ctx, ev) {
+          const loc = ev.payload.loc ?? (ev.payload.hex as LocId);
+          const st = fortifiedState(ctx);
+          if (!st || st.side === ctx.state.attacker || !isFortified(ctx, loc)) return;
+          revealFortified(ctx, loc, 'attempt');
+        },
+      });
+
     // A12.151: the end of the MPh of units still in Bypass (stranded with the stack, or broken or pinned there). Units the
     // stack leaves in Bypass end theirs as it moves on (A7.83, A4.32, A4.33).
     r.procedure<MoveLeftInBypassFn>(MOVE_LEFT_IN_BYPASS, (next) => (ctx, ms, units) => {

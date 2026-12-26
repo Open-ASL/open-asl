@@ -35,6 +35,12 @@ export const T = {
    *  so the counter is drawn on him even when the SW is gone, while his own FP stays free to fire separately. */
   firedSwAs: 'firedSwAs',
   /**
+   * The SW the unit has fired this Player Turn, their ids joined by commas (each IFT attack or To Hit shot): two of them forfeit a squad's own FP
+   * for the rest of the Player Turn (SK1 4.0, ASLRB A7.351), whichever phases they fired in. A fire marker cannot tell
+   * this: a unit firing again flips all its SW to Final Fire, fired or not (SK1 3.3.1). Cleared with `firedSw`.
+   */
+  swUsed: 'swUsed',
+  /**
    * A SMC helped another SMC of his Location fire that SMC's MG this phase (SK1/SK4 4.1 "two SMC stacked together may fire
    * any one MG at full FP"; ASLRB A9.12): his one SW use of the phase (SK1 4.0), so he directs nothing then. Cleared with
    * `firedSw`.
@@ -62,6 +68,11 @@ export const T = {
   swDestroyed: 'swDestroyed',
   /** Moved during the current MPh (for MMG/HMG AFPh restriction etc.). */
   moved: 'moved',
+  /**
+   * On a MMG/HMG Recovered this MPh where it lay, by a unit that then carried it nowhere: the weapon did not move,
+   * though its holder did, so it may still fire in the AFPh (SK1 3.4, SK4 3.5 "if they moved"; ASLRB A4.41).
+   */
+  recoveredHere: 'recoveredHere',
   /** Was pinned during this Player Turn (cannot be pinned again). */
   pinnedThisTurn: 'pinnedThisTurn',
   /** Already attempted to rally this Player Turn. */
@@ -118,12 +129,20 @@ declare module '@asl/engine' {
      * Kit; full ASL, a leader gone berserk in this attack until his Berserk TCs (ASLRB A15.41, Q&A to A15.1 & A15.41).
      */
     'leadership.stillLends': { ctx: { leader: PieceId }; value: boolean };
+    /**
+     * Whether `leader`'s DRM may not be applied to `unit`'s morale activity (a MC, PTC/TC or Rally) where it stands: none in
+     * the Starter Kit; full ASL: in the Location of an unpinned, unbroken Commissar (ASLRB A25.221).
+     */
+    'leadership.moraleBarred': { ctx: { leader: PieceId; unit: PieceId }; value: boolean };
     /** Inexperienced penalties apply (SK1 5.4). */
     'unit.inexperienced': { ctx: { unit: PieceId }; value: boolean };
     /** Inherent Portage Capacity. */
     'unit.ipc': { ctx: { unit: PieceId }; value: number };
-    /** Effective breakdown number of a SW for a given user (B# or X#). */
-    'sw.breakdown': { ctx: { sw: PieceId; user?: PieceId }; value: number | null };
+    /**
+     * Effective breakdown number of a SW for a given user (B# or X#). `lightMortar`: a Gun fired by a lone SMC as if it were a
+     * light mortar, without the Non-Qualified Use penalty (full ASL, ASLRB A21.13 EXC, C9.2).
+     */
+    'sw.breakdown': { ctx: { sw: PieceId; user?: PieceId; lightMortar?: boolean }; value: number | null };
     /** Effective ROF of a SW. */
     'sw.rof': { ctx: { sw: PieceId; user?: PieceId }; value: number };
   }
@@ -288,6 +307,8 @@ export const firedMarker = (p: Piece) => {
  * FP" (SK4 4.0), so its weapon's fire and its own are one fire, and a Gun is fired by its manning unit (SK4 3.3.1 flips
  * the counter "for the manning unit and all its Weapons"). A squad's SW is the exception: the squad fires one SW at no
  * cost to its own FP (SK1 4.0), and its MMG fires unmarked after the squad First Fired (SK4 "Movement Phase and Defensive First Fire Example"; ASLRB A8.41).
+ * Full ASL marks every SW apart from its holder: a SW "still eligible to fire" goes above the holder's First Fire counter
+ * (ASLRB A8.1), so it fires as unmarked (A8.4) whoever holds it (`fire.finalSwUnderHolder`, `asl/firstFireSw.ts`).
  */
 export function finalFireMarker(env: QueryEnv, w: Piece): FireMarker | undefined {
   const own = fireMarker(w);
@@ -299,7 +320,8 @@ export function finalFireMarker(env: QueryEnv, w: Piece): FireMarker | undefined
   const hm = h ? fireMarker(h) : undefined;
   if (!h || (hm !== 'first' && hm !== 'final')) return own;
   const kind = mmc(env, h)?.kind;
-  return gun(env, w) || kind === 'hs' || kind === 'crew' || smc(env, h) ? hm : own;
+  // Full ASL: a SW keeps its own marker (`fire.finalSwUnderHolder`; ASLRB A8.1, A8.4).
+  return gun(env, w) || ((kind === 'hs' || kind === 'crew' || smc(env, h)) && env.query('fire.finalSwUnderHolder', { holder: h.id, sw: [w.id] }, true)) ? hm : own;
 }
 
 /**
@@ -352,7 +374,19 @@ export const lendsLeadershipTo = (env: QueryEnv, leader: Piece, to: Piece) =>
   leader.side === to.side &&
   !isPinned(leader) &&
   (isGoodOrder(env, leader) || env.query('leadership.stillLends', { leader: leader.id }, false)) &&
+  !env.query('leadership.moraleBarred', { leader: leader.id, unit: to.id }, false) &&
   (!smc(env, to) || env.query('unit.morale', { unit: leader.id }, smc(env, leader)?.morale ?? 0) > env.query('unit.morale', { unit: to.id }, smc(env, to)!.morale));
+
+/**
+ * The leadership DRM a unit's MC/TC takes from the leaders' `values` that may reach it: the best one. The Starter Kit lends
+ * only a DRM that helps (SK1 3.2.1); in full ASL "A player cannot decline use of a non-zero (whether positive or negative)
+ * leadership modifier ... when performing a MC/TC ... unless there is another leader present ... whose leadership modifier he
+ * can substitute" (ASLRB A10.72, `mc.leadershipMandatory`): a lone 6+1's +1 applies, beside a 7-0 the 0 is used instead.
+ */
+export function lentLeadership(env: QueryEnv, values: number[]): number {
+  if (!values.length) return 0;
+  return env.query('mc.leadershipMandatory', {}, false) ? Math.min(...values) : Math.min(0, ...values);
+}
 
 /** The best (most negative) leadership DRM among usable leaders, or 0. */
 export function bestLeadership(env: QueryEnv, leaders: Piece[]): { leader: Piece | null; drm: number } {
@@ -459,8 +493,9 @@ export const statusModule: RuleModule = {
         // Not a SW or Gun (a vehicle's Main Armament, SK3): the vehicle rules answer.
         if (!d) return null;
         if (d.b !== undefined) return d.b;
-        // Guns and SW Mortars without a B# have an inherent B# of 12 (SK4 6.12).
-        if (d.kind === 'gun' || d.type === 'MTR') return 12;
+        // Guns and SW Mortars without a B# have an inherent B# of 12 (SK4 6.12), as has full ASL's U.S. 75mm recoilless rifle
+        // SW, ordnance like them (ASLRB C2.1, C12.1).
+        if (d.kind === 'gun' || d.type === 'MTR' || d.type === 'RCL') return 12;
         if (d.x !== undefined) return d.x;
         // MGs, and an ATR with no B# printed (normal breakdown, SK4 4.4.4), break down on a 12.
         return d.type === 'LMG' || d.type === 'MMG' || d.type === 'HMG' || d.type === 'ATR' ? 12 : null;

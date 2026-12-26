@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { playSfx } from '../audio/engine';
+import { t } from '../i18n';
 
 /**
  * An entry on the action wheel: either something to do, or a category that opens a nested ring.
@@ -154,9 +155,13 @@ function EmptyWheel({ at, title, onClose, emptyHint }: Props) {
     const r = bd.getBoundingClientRect();
     const w = el.offsetWidth / 2 + EDGE;
     const h = el.offsetHeight / 2 + EDGE;
+    const left = Math.max(r.left, 0) - r.left;
     const right = Math.min(r.right, window.innerWidth) - r.left;
-    const bottom = Math.min(r.bottom, window.innerHeight) - r.top - 64;
-    setPos({ x: Math.min(Math.max(at.x, w), right - w), y: Math.min(Math.max(at.y, h), bottom - h) });
+    const top = Math.max(r.top, 0) - r.top;
+    const strip = parseFloat(getComputedStyle(bd).getPropertyValue('--strip-clear')) || 0;
+    const bottom = Math.min(r.bottom, window.innerHeight) - r.top - strip;
+    const fit = (c: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(Math.max(c, lo), hi));
+    setPos({ x: fit(at.x, left + w, right - w), y: fit(at.y, top + h, bottom - h) });
   }, [at.x, at.y]);
   useEffect(() => {
     const t = setTimeout(onClose, EMPTY_MS);
@@ -170,7 +175,7 @@ function EmptyWheel({ at, title, onClose, emptyHint }: Props) {
   return (
     <div ref={backdrop} className="aw-backdrop">
       <div ref={note} className="aw-empty" style={{ left: pos.x, top: pos.y }} role="status">
-        <b>Nothing to do in {title}</b>
+        <b>{t('board.actionWheel.nothingIn', { title })}</b>
         {emptyHint && <span>{emptyHint}</span>}
       </div>
     </div>
@@ -246,6 +251,13 @@ function Wheel({ at, title, items, onClose }: Props) {
       x1 = Math.max(x1, x + el.offsetWidth);
       y1 = Math.max(y1, y + el.offsetHeight);
     }
+    // The note saying why a greyed entry cannot be chosen hangs under the ring, centred on it: it is kept on the board too.
+    const note = w.querySelector<HTMLElement>('.aw-why');
+    if (note) {
+      x0 = Math.min(x0, -note.offsetWidth / 2);
+      x1 = Math.max(x1, note.offsetWidth / 2);
+      y1 = Math.max(y1, note.offsetTop + note.offsetHeight);
+    }
     // The visible part of the pane, in its own pixels.
     const r = bd.getBoundingClientRect();
     const left = Math.max(r.left, 0) - r.left + EDGE;
@@ -257,7 +269,7 @@ function Wheel({ at, title, items, onClose }: Props) {
     const bottom = Math.min(r.bottom, window.innerHeight) - r.top - EDGE - strip;
     const fit = (c: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(Math.max(c, lo), hi));
     setCentre({ x: fit(at.x, left - x0, right - x1), y: fit(at.y, top - y0, bottom - y1) });
-  }, [at.x, at.y, level, sizes]);
+  }, [at.x, at.y, level, sizes, why]);
   const moved = Math.hypot(centre.x - at.x, centre.y - at.y);
 
   const n = level.list.length;
@@ -268,7 +280,7 @@ function Wheel({ at, title, items, onClose }: Props) {
   // The note under the wheel clears its lowest entry (and the hub).
   const whyTop = Math.max(78, ...centres.map((c, i) => c.y + tiles[i]!.h / 2 + 10));
   const hubLabel = level.crumbs.length ? level.crumbs[level.crumbs.length - 1]! : title;
-  const hubSub = level.crumbs.length ? '◂ back' : n === 0 ? 'nothing to do' : `${n} option${n === 1 ? '' : 's'}`;
+  const hubSub = level.crumbs.length ? `◂ ${t('board.actionWheel.back')}` : n === 0 ? t('board.actionWheel.nothingToDo') : t('board.actionWheel.options', { count: n });
 
   return (
     <div ref={backdrop} className="aw-backdrop">
@@ -285,7 +297,7 @@ function Wheel({ at, title, items, onClose }: Props) {
         <button
           className={`aw-hub ${level.crumbs.length ? 'back' : ''}`}
           onClick={() => (path.length ? setPath((p) => p.slice(0, -1)) : onClose())}
-          title={path.length ? 'Back' : 'Close'}
+          title={path.length ? t('board.actionWheel.backTitle') : t('board.actionWheel.close')}
         >
           {/* A long label (a submenu's name, "Sniper orders…") wraps onto two smaller lines rather than being cut. */}
           <span className={`aw-hub-title${hubLabel.length > 8 ? ' long' : ''}`}>{hubLabel}</span>
@@ -312,7 +324,7 @@ function Wheel({ at, title, items, onClose }: Props) {
               onClick={() => {
                 // A greyed entry is not chosen: clicking it says why it cannot be.
                 if (disabled) {
-                  setWhy(it.hint ?? `${it.label}: not possible now`);
+                  setWhy(it.hint ?? t('board.actionWheel.notPossible', { action: it.label }));
                   return;
                 }
                 setWhy(null);

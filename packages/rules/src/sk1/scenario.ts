@@ -1,7 +1,7 @@
 import type { Action, Ctx, Decision, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
-import { byId, defOf, isGunDef, isMmcDef, isPersonnelDef, isVehicleDef, isWeaponDef, otherSide, personnelAt, statics, swHeldBy, unitsAt, unitsInHex } from '../common/pieces';
+import { hasLeftMap, byId, defOf, isGunDef, isMmcDef, isPersonnelDef, isVehicleDef, isWeaponDef, otherSide, personnelAt, statics, swHeldBy, unitsAt, unitsInHex } from '../common/pieces';
 import { hexOfLoc, isGroundLoc, locExists, locKey, locationAt, type LocId } from '../common/location';
-import { GAME_SETTLE_END, advancePhase, type GameSettleEndFn } from '../common/turn';
+import { GAME_BEGIN, GAME_SETTLE_END, advancePhase, type GameBeginFn, type GameSettleEndFn } from '../common/turn';
 import { losFirepower } from './losFirepower';
 import { areaVp } from './areaVp';
 import { vpTally } from './vpTally';
@@ -22,6 +22,27 @@ declare module '@asl/engine' {
      * ASLRB A26.16; a building reduced to rubble is no building, B24.1). The default returns `next` unchanged.
      */
     'control.adjust': { ctx: { next: ControlState; prev: ControlState }; value: ControlState };
+    /**
+     * Whether `unit`, already a Good Order Infantry MMC not in Bypass, may gain Control at `scope` (its upper-level Location,
+     * A26.11; its hex from ground level, A26.13; its building, A26.14). The Starter Kit asks nothing more (true); full ASL
+     * asks that it be armed (A26.11) and leaves out a hex rubbled from the ground for the building (B24.1).
+     */
+    'control.gains': { ctx: { unit: PieceId; scope: ControlScope }; value: boolean };
+    /**
+     * Whether `unit` keeps the other side from gaining Control at `scope`, or (`afv`) from an AFV Controlling its Location
+     * (A26.12; SK4 Definitions). The Starter Kit: any Personnel unit or vehicle (SK1/SK4 Definitions "without the presence of
+     * an enemy unit"), and for an AFV a Good Order unit ("devoid of Good Order enemy units"); full ASL: an armed one (A26.11,
+     * A26.12).
+     */
+    'control.denies': { ctx: { unit: PieceId; scope: ControlScope | 'afv' }; value: boolean };
+    /** Whether an AFV Controlling its Location in `hex` Controls the hex too: always in the Starter Kit; full ASL only where its Location is the hex's only one (A26.12). */
+    'control.afvHex': { ctx: { hex: HexId }; value: boolean };
+    /**
+     * Whether a hex's ground Location is Controlled apart from the hex (`ControlState.ground`): full ASL, where a unit in
+     * another Location of the hex keeps the hex from a side that holds its ground Location (ASLRB A26.11, A26.13). False in
+     * the Starter Kit: a hex is one Location, Controlled with the hex.
+     */
+    'control.groundApart': { ctx: Record<string, never>; value: boolean };
     /** Recorded Control as `viewer` may see it, when a ruleset keeps its own view of it (full ASL A26.15); null: `shownControl`. */
     'control.view': { ctx: { stored: ControlState; viewer: SideId | null }; value: ControlState | null };
     /** Casualty VP value of an eliminated unit. */
@@ -117,8 +138,12 @@ const CONTROL = 'sk1.control';
  * Control has three tiers (ASLRB A26.11–26.14): Locations, hexes and buildings. A hex is Controlled from its
  * ground level (A26.13), a building from any non-rooftop level (A26.14). A hex's ground Location is Controlled
  * with the hex; `locations` holds only the other Locations (upper levels), so it is never written in the Starter
- * Kit, which plays at ground level. Only hex and building Control are shown for now.
+ * Kit, which plays at ground level. Full ASL keeps the ground Location apart where it differs from the hex (`ground`).
+ * Only hex and building Control are shown for now.
  */
+/** Where a unit's Control counts: an upper-level Location (A26.11), its hex (A26.13), its building (A26.14). */
+export type ControlScope = 'location' | 'hex' | 'building';
+
 export interface ControlState {
   hexes: Record<HexId, SideId>;
   buildings: Record<string, SideId>;
@@ -126,7 +151,17 @@ export interface ControlState {
   afv?: Record<HexId, SideId | null>;
   /** Control of the Locations above ground level (ASLRB A26.11); absent when there is none. */
   locations?: Record<LocId, SideId>;
+  /**
+   * Full ASL: Control of a hex's ground Location where it is not the hex's (ASLRB A26.11, A26.13): a side's armed Good Order
+   * MMC took the ground Location while an armed enemy unit in another Location of the hex kept the hex from it (A26.11 EX:
+   * "gaining Control of that Location ... but not of the hex due to the 4-4-7 in the upper level"). Elsewhere the ground
+   * Location is Controlled with its hex (`groundControlOf`). Absent when there is none; never in the Starter Kit.
+   */
+  ground?: Record<HexId, SideId>;
 }
+
+/** Who Controls the ground Location of `hex` (ASLRB A26.11): its own record where it differs from the hex's, else the hex's. */
+export const groundControlOf = (c: ControlState, hex: HexId): SideId | undefined => c.ground?.[hex] ?? c.hexes[hex];
 /**
  * Control as recorded: what was gained in play (and the card's own at-start Control). Writers of Control build on this,
  * not on `controlState`, so that the setup areas' start Control adds no event: decision ids count events, and recorded
@@ -330,6 +365,37 @@ export interface Casualty {
   turn: number;
   phase: string;
   reason: string;
+  /**
+   * Full ASL: a 'captured' row that doubles a capture: as the scenario ends, for a prisoner still under guard or a Gun
+   * still captured (`end`, ASLRB A20.1, A26.222), or at once for a prisoner eliminated by its own side's fire (`ownFire`,
+   * A20.54).
+   */
+  double?: 'end' | 'ownFire';
+}
+
+/**
+ * The Casualty VP an elimination books, as the piece was just before it left play: full ASL values a piece by what it is
+ * when eliminated (ASLRB A26.21: a malfunctioned MA, a prisoner's former counter) and books a captured Gun's loss to the
+ * side it was captured from (A26.222), which the eliminated piece, its tags gone, no longer shows.
+ */
+export interface EliminatedCvp {
+  side: SideId;
+  vp: number;
+}
+
+/**
+ * Whether `viewer` may see which counter a casualty row's unit was: the unit, and each piece holding or guarding it, seen by
+ * him and inspectable (ASLRB A12.16).
+ */
+function casualtyShownTo(env: QueryEnv, unit: PieceId, viewer: SideId | null): boolean {
+  let p: Piece | undefined = env.state.pieces[unit];
+  for (let k = 0; p && k < 8; k++) {
+    if (p.side === viewer) return true;
+    if (!isVisibleTo(env, p, viewer) || !env.query('piece.inspectableBy', { piece: p.id, viewer }, true)) return false;
+    if (p.loc.kind !== 'held' && p.loc.kind !== 'guarded' && p.loc.kind !== 'aboard') return true;
+    p = env.state.pieces[p.loc.by];
+  }
+  return true;
 }
 
 /** Casualties taken by `side` (every side when omitted), in the order they happened. */
@@ -408,8 +474,23 @@ export type SetupAction = Action & {
   placements: Record<PieceId, LocId>;
   /** SW → possessing personnel. */
   sw?: Record<PieceId, PieceId>;
-  /** Guns being set up: their Covered Arc (hexspine 0–5) and whether they use Hidden Initial Placement (SK2). */
-  guns?: Record<PieceId, { ca: number; hip?: boolean }>;
+  /**
+   * Guns being set up: their Covered Arc (hexspine 0–5), whether they use Hidden Initial Placement (SK2), and (full ASL)
+   * whether one qualified for Emplacement sets up non-Emplaced (ASLRB C11.3).
+   */
+  guns?: Record<
+    PieceId,
+    {
+      ca: number;
+      hip?: boolean;
+      notEmplaced?: boolean;
+      /** Full ASL: the Gun starts hooked up to this vehicle of the same setup (ASLRB C10.1, C11.3). */
+      tow?: PieceId;
+      /** Full ASL: the Gun starts en portee on this vehicle (ASLRB C10.5), its CA the vehicle's VCA or, with `rear`, its rear. */
+      portee?: PieceId;
+      rear?: boolean;
+    }
+  >;
   /** Vehicles being set up: the Vehicle Covered Arc, a turret's own arc when it differs, and whether the crew starts Crew Exposed (SK3). */
   vehicles?: Record<PieceId, { vca: number; tca?: number; ce?: boolean; dugIn?: boolean }>;
   /** Personnel set up hidden with their weapons, where a special rule allows it (S23 SSR 1, `hidden-units`). */
@@ -459,7 +540,7 @@ function dueOffboard(env: QueryEnv, side: SideId): Piece[] {
         !p.loc.hex &&
         p.tags['entryTurn'] === env.state.turn &&
         p.loc.edge !== 'setup' &&
-        p.loc.edge !== 'exited',
+        !hasLeftMap(p),
     )
     .sort(byId);
 }
@@ -891,8 +972,10 @@ export function defaultSwAssignment(env: QueryEnv, todo: Piece[], sw: Record<Pie
   for (const p of todo.filter((u) => mmc(env, u) || smc(env, u))) {
     for (const w of swHeldBy(env.state, p.id).sort(byId)) {
       if (assign[w.id]) continue;
+      // A Gun sets up possessed by a MMC only (the Guns module's setup check), so its spare carrier is a MMC.
+      const isGun = isGunDef(defOf(env, w));
       const spare = given.has(p.id)
-        ? todo.find((u) => u.id !== p.id && u.tags['force'] === p.tags['force'] && (mmc(env, u) || smc(env, u)) && load(u.id) === 0 && swHeldBy(env.state, u.id).every((x) => sw[x.id]))
+        ? todo.find((u) => u.id !== p.id && u.tags['force'] === p.tags['force'] && (isGun ? mmc(env, u) : mmc(env, u) || smc(env, u)) && load(u.id) === 0 && swHeldBy(env.state, u.id).every((x) => sw[x.id]))
         : undefined;
       // A SMC never portages more than two PP (SK1 4.0): a card weapon listed with a leader whose squads come later
       // (S20's 9-2 and MMG, its squads from a chart roll) goes to a squad of his group instead.
@@ -1131,13 +1214,14 @@ export const scenarioModule: RuleModule = {
     // A reinforcement set up on the map hexes its card names (ASLRB A2.51), and one none of them could take, a turn later (A2.5).
     r.event<AppearedEvent>({ type: 'sk1.appeared', apply() {} });
     r.event<AppearDelayedEvent>({ type: 'sk1.appearDelayed', apply() {} });
-    r.event<{ unit: PieceId; side: SideId; vp: number }>({
+    r.event<ExitRow>({
       type: 'sk1.exited',
       apply(d, p) {
-        const list = (d.ext[EXITED] as { unit: PieceId; side: SideId; vp: number }[] | undefined) ?? [];
+        const list = (d.ext[EXITED] as ExitRow[] | undefined) ?? [];
         list.push(p);
         d.ext[EXITED] = list;
-        d.pieces[p.unit]!.loc = { kind: 'offboard', edge: 'exited' };
+        // A prisoner's row is its captor's Exit VP; the prisoner itself stays above its Guard (full ASL, ASLRB A26.23).
+        if (!p.prisoner) d.pieces[p.unit]!.loc = { kind: 'offboard', edge: 'exited' };
       },
     });
     r.event<Casualty>({
@@ -1148,16 +1232,35 @@ export const scenarioModule: RuleModule = {
         d.ext[CASUALTIES] = list;
       },
     });
-    // The ledger: every eliminated personnel unit at its counter's CVP value...
-    r.on<{ id: PieceId; reason: string }>({
+    // The ledger: every eliminated personnel unit at its counter's CVP value (a value and side the elimination carries,
+    // read before the piece left play, when full ASL gives them: `EliminatedCvp`)...
+    r.on<{ id: PieceId; reason: string; cvp?: EliminatedCvp }>({
       id: 'sk1.casualties.eliminated',
       event: 'piece.eliminated',
       handler(ctx, ev) {
         const p = ctx.state.pieces[ev.payload.id];
         if (!p) return;
-        const vp = ctx.query('vp.casualty', { unit: p.id }, 0);
+        const vp = ev.payload.cvp?.vp ?? ctx.query('vp.casualty', { unit: p.id }, 0);
         if (vp <= 0) return;
-        ctx.emit('sk1.casualty', { unit: p.id, side: p.side, kind: 'eliminated', defId: p.defId, vp, turn: ctx.state.turn, phase: ctx.state.phase, reason: ev.payload.reason });
+        ctx.emit('sk1.casualty', { unit: p.id, side: ev.payload.cvp?.side ?? p.side, kind: 'eliminated', defId: p.defId, vp, turn: ctx.state.turn, phase: ctx.state.phase, reason: ev.payload.reason });
+      },
+    });
+    // A row names the counter the unit was. While that unit stands where the viewer may not see it, or beneath the top
+    // counter of a stack he may not inspect, or was eliminated in a Location he may not inspect (ASLRB A12.16:
+    // `piece.inspectableBy` answers for an eliminated piece by its last Location), the row shows him only its CVP: its
+    // counter is the "?" stand-in's.
+    r.redact({
+      id: 'sk1.casualties.redact',
+      ext: CASUALTIES,
+      redactExt: (slice, viewer, env) => {
+        const rows = slice as Casualty[];
+        let changed = false;
+        const out = rows.map((c) => {
+          if (c.defId === UNKNOWN_DEF_ID || casualtyShownTo(env, c.unit, viewer)) return c;
+          changed = true;
+          return { ...c, defId: UNKNOWN_DEF_ID };
+        });
+        return changed ? out : rows;
       },
     });
     // ...and 1 CVP for a squad Casualty Reduced to a half-squad (the half-squad's loss adds the other 1).
@@ -1175,10 +1278,11 @@ export const scenarioModule: RuleModule = {
       id: 'sk1.vp.casualty',
       query: 'vp.casualty',
       layer: 0,
-      // Squad 2, half-squad 1, leader 1 (+1 per negative leadership step). Verify against scenario cards.
+      // Squad and crew 2, half-squad 1, leader 1 (+1 per negative leadership step): the values the cards that price a crew
+      // print ("each squad/crew is worth 2 VP") and ASLRB A26.211's ("Each squad or crew is worth two VP").
       apply(_v, { unit }, env) {
         const d = defOf(env, pieceOf(env, unit));
-        if (isMmcDef(d)) return d.kind === 'squad' ? 2 : 1;
+        if (isMmcDef(d)) return d.kind === 'hs' ? 1 : 2;
         if (d.kind === 'leader') return 1 + Math.max(0, -d.leadership);
         return 0;
       },
@@ -1422,6 +1526,9 @@ export const scenarioModule: RuleModule = {
       ctx.emit('turn.playerTurn', { turn: 1, attacker: statics(ctx).scenario.firstSide });
       advancePhase(ctx);
     });
+    // A scenario with every unit in fixed hexes has no setup to place: play begins as the game is created, and it is the
+    // same Player Turn 1 a placed setup begins, so what starts with it (SSR starting states) applies there too.
+    r.procedure<GameBeginFn>(GAME_BEGIN, () => (ctx) => ctx.proc<(c: Ctx) => void>('sk1.scenario.begin')(ctx));
 
     r.action<Action & { unit: PieceId }>({
       type: 'move.exit',
@@ -1530,6 +1637,18 @@ export const scenarioModule: RuleModule = {
         }
       },
     });
+    // "Win immediately" (e.g. "wins immediately upon Exiting ≥ 7 VP"): any such condition ends the game the moment it
+    // holds, not when the phase ends, so the rest of the phase is never played. Checked when the next decision is asked,
+    // like annihilation below, so the move or attack that met it is over first (a stack exiting together counts whole).
+    r.on({
+      id: 'sk1.vc.immediate',
+      event: 'decision.pushed',
+      handler(ctx) {
+        if (ctx.state.result || ctx.state.phase === 'setup') return;
+        const winner = immediateWinner(ctx);
+        if (winner !== null) ctx.endGame({ winner, reason: 'sudden death' });
+      },
+    });
     // A side with no units left ends the game at once where every victory condition is then settled, and the VC decide
     // it as they stand. A condition the other side could still meet by playing on (an exit, Control) keeps the game going
     // to its end: wiping out the enemy wins only where the VC say so. Checked when the next decision is asked, so the
@@ -1594,13 +1713,10 @@ export const scenarioModule: RuleModule = {
       apply(v, { phase }, env) {
         if (v) return v;
         // Only a condition the card words "win immediately" ends the game early; the rest wait for game end.
+        const immediate = immediateWinner(env);
+        if (immediate !== null) return immediate;
         for (const vc of statics(env).scenario.victory) {
-          // An immediate VP tally counts its game-end sources (Control at game end) only when the game ends.
-          if (vc.kind === 'vpTally') {
-            if (vc.immediate && vpTally(env, vc, { midGame: true }).total >= vc.vp) return vc.side;
-            continue;
-          }
-          if (isImmediate(vc) && achieved(env, vc)) return vc.side;
+          if (vc.kind === 'vpTally') continue;
           // "At the end of any of his MPh": judged as that phase of the side's own Player Turn ends.
           if (atEndOfPhase(vc) === phase && env.state.attacker === vc.side && achieved(env, vc)) return vc.side;
           // "Win automatically at the end of Game Turn 4": judged as the second player's last phase of that turn ends.
@@ -1664,34 +1780,51 @@ export function nextControl(ctx: QueryEnv, prev: ControlState, counts: (p: Piece
   const goodInBuilding = new Map<HexId, Set<SideId>>();
   const upperSides = new Map<LocId, Set<SideId>>();
   const upperGood = new Map<LocId, Set<SideId>>();
+  // Full ASL: the ground Location apart from the hex (A26.11, A26.13): who is in it, who may gain it.
+  const groundApart = ctx.query('control.groundApart', {}, false);
+  const groundSides = new Map<HexId, Set<SideId>>();
+  const groundGood = new Map<HexId, Set<SideId>>();
   const add = <K>(m: Map<K, Set<SideId>>, k: K, side: SideId) => m.set(k, (m.get(k) ?? new Set()).add(side));
   // Full ASL: "Control cannot be gained via Bypass" (ASLRB A26.11): units in Bypass (or broken or pinned there) gain it
   // only once the MPh is over and they are in the obstacle (A4.32, A4.33).
-  const ms = moveState(ctx);
-  const bypassing = ms?.bypass ? new Set([...ms.units, ...Object.keys(ms.stoppedBypass ?? {})]) : null;
+  const bypassing = movingInBypass(ctx);
   // A hex in Close Combat keeps its Control until the CC there is over: simultaneous attacks are applied one after the
   // other (SK1 3.8), and a side wiped out first must not hand Control to units the other attack is about to eliminate.
   // The CC counter coming off re-evaluates it on whoever is left (a `hex.marker` event).
   const inCc = (h: HexId) => !!ctx.state.hexMarkers[h]?.['cc'];
+  // Who denies Control: every Personnel unit and vehicle by default (S: "without the presence of an enemy unit"), an
+  // armed one in full ASL (`'control.denies'`). Who gains it: a Good Order MMC not in Bypass (`'control.gains'`). A
+  // building's units are counted apart (`inBuilding`): full ASL leaves a hex rubbled from the ground out of its building.
+  const inBuilding = new Map<HexId, Set<SideId>>();
   for (const p of Object.values(ctx.state.pieces)) {
-    if (p.loc.kind !== 'hex' || !(mmc(ctx, p) || smc(ctx, p)) || !counts(p)) continue;
+    if (p.loc.kind !== 'hex' || !counts(p)) continue;
+    const personnel = !!(mmc(ctx, p) || smc(ctx, p));
+    if (!personnel && !(isVehicleDef(defOf(ctx, p)) && p.tags['wreck'] !== true)) continue;
     const h = p.loc.hex;
     const ground = !p.loc.level && !p.loc.sub;
-    const good = !!mmc(ctx, p) && isGoodOrder(ctx, p) && !isBroken(p) && !bypassing?.has(p.id);
-    add(bySide, h, p.side);
-    if (good && ground) add(goodMmc, h, p.side);
-    if (good && p.loc.sub !== 'roof') add(goodInBuilding, h, p.side);
+    const good = controlGainer(ctx, p, bypassing);
+    if (controlDenies(ctx, p, 'hex', bypassing)) add(bySide, h, p.side);
+    if (good && ground && controlGains(ctx, p, 'hex', bypassing)) add(goodMmc, h, p.side);
+    if (map.hex(h)?.buildingId) {
+      if (controlDenies(ctx, p, 'building', bypassing)) add(inBuilding, h, p.side);
+      if (good && p.loc.sub !== 'roof' && controlGains(ctx, p, 'building', bypassing)) add(goodInBuilding, h, p.side);
+    }
+    if (ground && groundApart) {
+      if (controlDenies(ctx, p, 'location', bypassing)) add(groundSides, h, p.side);
+      if (good && controlGains(ctx, p, 'location', bypassing)) add(groundGood, h, p.side);
+    }
     if (!ground) {
       const loc = locKey(p.loc);
-      add(upperSides, loc, p.side);
-      if (good) add(upperGood, loc, p.side);
+      if (controlDenies(ctx, p, 'location', bypassing)) add(upperSides, loc, p.side);
+      if (good && controlGains(ctx, p, 'location', bypassing)) add(upperGood, loc, p.side);
     }
   }
   for (const [h, sides] of goodMmc) {
     if (sides.size === 1 && (bySide.get(h)?.size ?? 0) === 1 && !inCc(h)) setHex(h, [...sides][0]!);
   }
   // An AFV Controls the hex it presently occupies if no Good Order enemy unit is there; Control reverts
-  // to its former condition when the AFV leaves (SK4 Definitions). Infantry Control above outranks it.
+  // to its former condition when the AFV leaves (SK4 Definitions). Infantry Control above outranks it. Full ASL: an armed
+  // vehicle, blocked by an armed enemy unit, and the hex only where its Location is the hex's only one (A26.12).
   const afv: Record<HexId, SideId | null> = {};
   const vehicleSides = new Map<HexId, Set<SideId>>();
   for (const p of Object.values(ctx.state.pieces)) {
@@ -1702,8 +1835,8 @@ export function nextControl(ctx: QueryEnv, prev: ControlState, counts: (p: Piece
   for (const [h, sides] of vehicleSides) {
     if (sides.size !== 1 || inCc(h)) continue;
     const side = [...sides][0]!;
-    const goodEnemy = [...(goodMmc.get(h) ?? [])].some((x) => x !== side) || personnelAt(ctx, h).some((p) => p.side !== side && smc(ctx, p) && isGoodOrder(ctx, p) && counts(p));
-    if (goodEnemy || infantryHeld(h)) continue;
+    const blocked = Object.values(ctx.state.pieces).some((p) => p.side !== side && p.loc.kind === 'hex' && p.loc.hex === h && !!(mmc(ctx, p) || smc(ctx, p)) && counts(p) && controlDenies(ctx, p, 'afv', bypassing));
+    if (blocked || infantryHeld(h) || !ctx.query('control.afvHex', { hex: h }, true)) continue;
     afv[h] = prev.afv?.[h] !== undefined ? prev.afv[h]! : (next.hexes[h] ?? null);
     setHex(h, side);
   }
@@ -1717,10 +1850,18 @@ export function nextControl(ctx: QueryEnv, prev: ControlState, counts: (p: Piece
     setHex(h as HexId, former ?? undefined);
   }
   if (Object.keys(afv).length) next.afv = afv;
+  // Full ASL: a ground Location held by one side's Good Order MMC with no enemy unit in it is that side's, whoever holds the
+  // hex (A26.11); recorded only where it differs from the hex, which a ground-level MMC with the hex to itself took with it.
+  if (groundApart && (prev.ground || groundGood.size)) {
+    const ground = { ...(prev.ground ?? {}) };
+    for (const [h, sides] of groundGood) if (sides.size === 1 && (groundSides.get(h)?.size ?? 0) === 1 && !inCc(h)) ground[h] = [...sides][0]!;
+    for (const h of Object.keys(ground)) if (ground[h] === next.hexes[h]) delete ground[h];
+    if (Object.keys(ground).length) next.ground = ground;
+  }
   // Buildings: controlled by a side with a Good Order MMC inside and no enemy units anywhere inside.
   for (const [b, hexes] of buildingHexes(map)) {
     if (hexes.some(inCc)) continue;
-    const occupants = new Set(hexes.flatMap((h) => [...(bySide.get(h) ?? [])]));
+    const occupants = new Set(hexes.flatMap((h) => [...(inBuilding.get(h) ?? [])]));
     const good = new Set(hexes.flatMap((h) => [...(goodInBuilding.get(h) ?? [])]));
     if (good.size === 1 && occupants.size === 1) next.buildings[b] = [...good][0]!;
   }
@@ -1736,6 +1877,38 @@ export function nextControl(ctx: QueryEnv, prev: ControlState, counts: (p: Piece
     next = adjusted;
   }
   return { next, changed: hexesChanged || !sameControl(next, prev) };
+}
+
+/** A Good Order Infantry MMC not in Bypass: one that may gain Control where `'control.gains'` lets it (A26.11; SK1 2.0). */
+function controlGainer(env: QueryEnv, p: Piece, bypassing?: Set<PieceId> | null): boolean {
+  return !!mmc(env, p) && isGoodOrder(env, p) && !isBroken(p) && !bypassing?.has(p.id);
+}
+
+/** Whether `p` may gain Control at `scope` (A26.11-A26.14; SK1 2.0): a Good Order MMC not in Bypass, as the rules allow. */
+export function controlGains(env: QueryEnv, p: Piece, scope: ControlScope, bypassing: Set<PieceId> | null = movingInBypass(env)): boolean {
+  return controlGainer(env, p, bypassing) && env.query('control.gains', { unit: p.id, scope }, true);
+}
+
+/**
+ * Whether `p` keeps the other side from gaining Control at `scope`, or an enemy AFV from Controlling its Location (`afv`).
+ * By default any Personnel unit or non-wreck vehicle ("without the presence of an enemy unit", SK1/SK4 Definitions
+ * "Control"; ASLRB A26.11 "A non-bypassing armed vehicle ... prevents the opponent from gaining Control"); against an AFV, a
+ * Good Order MMC at ground level or a Good Order SMC ("devoid of Good Order enemy units", SK4 Definitions).
+ */
+export function controlDenies(env: QueryEnv, p: Piece, scope: ControlScope | 'afv', bypassing: Set<PieceId> | null = movingInBypass(env)): boolean {
+  if (p.loc.kind !== 'hex') return false;
+  const personnel = !!(mmc(env, p) || smc(env, p));
+  const base =
+    scope === 'afv'
+      ? personnel && (smc(env, p) ? isGoodOrder(env, p) : !p.loc.level && !p.loc.sub && controlGainer(env, p, bypassing))
+      : personnel || (isVehicleDef(defOf(env, p)) && p.tags['wreck'] !== true);
+  return env.query('control.denies', { unit: p.id, scope }, base);
+}
+
+/** The units in Bypass in the move under way (or stopped there in it), which gain no Control (A26.11). */
+function movingInBypass(env: QueryEnv): Set<PieceId> | null {
+  const ms = moveState(env);
+  return ms?.bypass ? new Set([...ms.units, ...Object.keys(ms.stoppedBypass ?? {})]) : null;
 }
 
 const buildingsOf = new WeakMap<GameMap, Map<string, HexId[]>>();
@@ -1805,22 +1978,39 @@ const sameRecord = <T>(a: Record<string, T> | undefined, b: Record<string, T> | 
 };
 /** Whether Control other than the hexes' is unchanged, as `JSON.stringify` equality would say. */
 const sameControl = (a: ControlState, b: ControlState): boolean =>
-  sameRecord(a.buildings, b.buildings) && sameRecord(a.afv, b.afv) && sameRecord(a.locations, b.locations) && ('afv' in a) === ('afv' in b) && ('locations' in a) === ('locations' in b);
+  sameRecord(a.buildings, b.buildings) && sameRecord(a.afv, b.afv) && sameRecord(a.locations, b.locations) && sameRecord(a.ground, b.ground) && ('afv' in a) === ('afv' in b) && ('locations' in a) === ('locations' in b) && ('ground' in a) === ('ground' in b);
 
 /** CVP `side` has lost: the sum of its casualty ledger. */
 export function casualtyVp(env: QueryEnv, side: SideId): number {
   return casualties(env, side).reduce((a, c) => a + c.vp, 0);
 }
 
+/**
+ * One row of the exit tally: a unit that left the map and the VP it scored for `side`. Full ASL adds the rows of prisoners
+ * that left with their Guard (`prisoner`, credited to the captor, ASLRB A26.23), and a second row of each as the scenario
+ * ends (`double`: "double exit VP at scenario end", A26.222).
+ */
+export interface ExitRow {
+  unit: PieceId;
+  side: SideId;
+  vp: number;
+  /** A prisoner exited with its Guard `guard` (full ASL). */
+  prisoner?: true;
+  guard?: PieceId;
+  /** The end-of-scenario doubling of a prisoner's row. */
+  double?: true;
+}
+
+/** The exit rows credited to `side` (every side when omitted), in the order they were scored. */
+export const exitRows = (env: QueryEnv, side?: SideId): ExitRow[] => ((env.state.ext[EXITED] as ExitRow[] | undefined) ?? []).filter((e) => side === undefined || e.side === side);
+
 export function exitVp(env: QueryEnv, side: SideId): number {
-  const list = (env.state.ext[EXITED] as { side: SideId; vp: number }[] | undefined) ?? [];
-  return list.filter((e) => e.side === side).reduce((a, e) => a + e.vp, 0);
+  return exitRows(env, side).reduce((a, e) => a + e.vp, 0);
 }
 
 /** Exit VP a side has scored with its vehicles. */
 export function vehicleExitVp(env: QueryEnv, side: SideId): number {
-  const list = (env.state.ext[EXITED] as { unit: PieceId; side: SideId; vp: number }[] | undefined) ?? [];
-  return list.filter((e) => e.side === side && env.state.pieces[e.unit] && defOf(env, env.state.pieces[e.unit]!).kind === 'vehicle').reduce((a, e) => a + e.vp, 0);
+  return exitRows(env, side).filter((e) => env.state.pieces[e.unit] && defOf(env, env.state.pieces[e.unit]!).kind === 'vehicle').reduce((a, e) => a + e.vp, 0);
 }
 
 /** Whether an exit VP condition is met: the VP, and the part of them the card wants from AFV. */
@@ -2015,6 +2205,19 @@ export const atEndOfTurn = (vc: VictoryCondition): number | undefined => (vc.kin
 /** The phase of its own side's Player Turn at whose end a condition is judged ("at the end of any of his MPh"), if any. */
 export const atEndOfPhase = (vc: VictoryCondition): string | undefined => (vc.kind === 'all' || vc.kind === 'any' ? vc.atEndOfPhase : undefined);
 
+/** The side a condition the card words "win immediately" has already won for, or null. */
+export function immediateWinner(env: QueryEnv): SideId | null {
+  for (const vc of statics(env).scenario.victory) {
+    // An immediate VP tally counts its game-end sources (Control at game end) only when the game ends.
+    if (vc.kind === 'vpTally') {
+      if (vc.immediate && vpTally(env, vc, { midGame: true }).total >= vc.vp) return vc.side;
+      continue;
+    }
+    if (isImmediate(vc) && achieved(env, vc)) return vc.side;
+  }
+  return null;
+}
+
 /** A condition the card words "win immediately". */
 export const isImmediate = (vc: VictoryCondition): boolean => 'immediate' in vc && vc.immediate === true;
 
@@ -2193,7 +2396,7 @@ export function decidedResult(env: QueryEnv): SideId | null | undefined {
 export function hasUnitsInPlay(env: QueryEnv, side: SideId): boolean {
   for (const p of Object.values(env.state.pieces)) {
     if (p.side !== side || p.loc.kind === 'eliminated' || p.tags['wreck'] === true) continue;
-    if (p.loc.kind === 'offboard' && p.loc.edge === 'exited') continue;
+    if (hasLeftMap(p)) continue;
     if (p.tags['entryRoll'] === 'ssr' && p.tags['entryTurn'] === 0) continue;
     const d = defOf(env, p);
     if (isPersonnelDef(d) || isVehicleDef(d)) return true;
@@ -2207,6 +2410,10 @@ export function hasUnitsInPlay(env: QueryEnv, side: SideId): boolean {
  * "clear of the enemy" condition of the other side, now true for good. Control, the other side's exits and the
  * like may still change, so they are not settled. Given the position (`env`), the other side's exits already enough are
  * settled too: exited units never come back, and `out` exits no more (SK1 3.3). So is an "any" with a part met for good.
+ * `out`'s own "no enemy in" or "clear of the enemy" condition, unmet as things stand, is settled as well: with no
+ * `out` unit left to break or eliminate them, the other side's units holding it could give it up only by leaving of
+ * their own accord. Met as things stand, it is not: the other side may still move in. An "all" with a part unmet for
+ * good is settled, as it can never hold.
  */
 export function settledWithout(vc: VictoryCondition, out: SideId, env?: QueryEnv): boolean {
   switch (vc.kind) {
@@ -2221,11 +2428,12 @@ export function settledWithout(vc: VictoryCondition, out: SideId, env?: QueryEnv
       return vc.side === out || (!!env && achieved(env, vc));
     case 'noGoodOrderEnemyIn':
     case 'clearAreas':
-      return vc.side !== out;
+      return vc.side !== out || (!!env && !achieved(env, vc));
     case 'any':
       if (env && atEndOfPhase(vc) === undefined && vc.of.some((c) => settledWithout(c, out, env) && achieved(env, c))) return true;
       return vc.of.every((c) => settledWithout(c, out, env));
     case 'all':
+      if (env && vc.of.some((c) => settledWithout(c, out, env) && !achieved(env, c))) return true;
       return vc.of.every((c) => settledWithout(c, out, env));
     default:
       return false;

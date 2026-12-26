@@ -1,5 +1,6 @@
 import type { Action, Ctx, Decision, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { byId, defOf, isPersonnelDef, isVehicleDef, otherSide, statics, swHeldBy, unitsAt } from '../common/pieces';
+import { hexName } from '../labels';
 import { acrossSide, cornerHexes, mod6 } from '../common/hexCorners';
 import { hexOfLoc, locId, locOf, locationsOf, parseLoc, type LocId } from '../common/location';
 import { hasLos } from '../sk1/known';
@@ -34,6 +35,11 @@ declare module '@asl/engine' {
   interface QueryCatalog {
     /** Whether the pillbox of `hex` holds units `viewer` may not inspect (B30.7; `asl/pillboxes.ts`): shown as occupied. */
     'pillbox.occupiedUnseen': { ctx: { hex: HexId; viewer: SideId | null }; value: boolean };
+    /**
+     * Whether an entrenchment counter lies beneath the top counter of a stack `viewer` may not inspect (full ASL A2.9,
+     * A12.16; `asl/inspection.ts`): then it is no more shown to him than the units beneath that counter. False by default.
+     */
+    'fort.uninspected': { ctx: { counter: FortRecord; viewer: SideId | null }; value: boolean };
   }
 }
 
@@ -228,12 +234,12 @@ export function beltsIllegal(env: QueryEnv, counters: FortPlacement[], belts: Mi
     if (!b.id || ids.has(b.id)) return 'Each Known minefield belt needs its own name';
     ids.add(b.id);
     const path = beltHexes(env, b);
-    if (!path) return `${b.from} and ${b.to} are not along one ${b.grain === 'hex' ? 'Hex Grain' : 'Alternate Hex Grain'} (ASLRB B28.46)`;
+    if (!path) return `${hexName(env, b.from)} and ${hexName(env, b.to)} are not along one ${b.grain === 'hex' ? 'Hex Grain' : 'Alternate Hex Grain'} (ASLRB B28.46)`;
     for (const h of path) {
       const here = counters.filter((c) => c.kind === 'mines' && c.hex === h);
       // B28.46: every hex between and inclusive is a Known minefield, with only one A-P/A-T minefield however many belts cross it.
-      if (!here.length) return `${h} lies on the belt ${b.from}–${b.to}: record its mines (or none) there (ASLRB B28.46)`;
-      if (here.some((c) => !c.mines?.known)) return `${h} lies on a Known minefield belt: its mines are Known (ASLRB B28.46)`;
+      if (!here.length) return `${hexName(env, h)} lies on the belt ${hexName(env, b.from)}–${hexName(env, b.to)}: record its mines (or none) there (ASLRB B28.46)`;
+      if (here.some((c) => !c.mines?.known)) return `${hexName(env, h)} lies on a Known minefield belt: its mines are Known (ASLRB B28.46)`;
     }
   }
   for (const c of counters) {
@@ -694,8 +700,13 @@ export const aslFortificationsModule: RuleModule = {
     // A pillbox whose contents the viewer may not inspect shows only that it is occupied (B30.7).
     const occupancy = (c: FortRecord, viewer: SideId | null, env: QueryEnv): FortRecord =>
       c.kind === 'pillbox' && viewer !== c.side && env.query('pillbox.occupiedUnseen', { hex: c.hex, viewer }, false) ? { ...c, occupied: true } : c;
+    // An entrenchment beneath the top counter of a stack the viewer may not inspect is not shown (A2.9, A12.16).
+    const inStack = (c: FortRecord, viewer: SideId | null, env: QueryEnv) => ENTRENCHMENTS.includes(c.kind) && env.query('fort.uninspected', { counter: c, viewer }, false);
     const shownState = (st: FortState, viewer: SideId | null, env: QueryEnv): FortState => ({
-      counters: st.counters.map((c) => shownCounter(c, viewer)).filter((c): c is FortRecord => !!c).map((c) => occupancy(c, viewer, env)),
+      counters: st.counters
+        .map((c) => shownCounter(c, viewer))
+        .filter((c): c is FortRecord => !!c && !inStack(c, viewer, env))
+        .map((c) => occupancy(c, viewer, env)),
       ...(st.belts?.length ? { belts: st.belts } : {}),
       ...(st.extraDummies && viewer && st.extraDummies[viewer] !== undefined ? { extraDummies: { [viewer]: st.extraDummies[viewer]! } } : {}),
     });
@@ -703,24 +714,36 @@ export const aslFortificationsModule: RuleModule = {
       id: 'asl.fort.redact',
       ext: FORT_EXT,
       redactExt: (slice, viewer, env) => shownState(slice as FortState, viewer, env),
-      events: ['asl.fort.placed', 'asl.fort.revealed', 'asl.fort.dummies', 'asl.fort.grown', 'asl.fort.removed'],
+      events: ['asl.fort.placed', 'asl.fort.revealed', 'asl.fort.dummies', 'asl.fort.grown', 'asl.fort.removed', 'asl.fort.mines'],
       redactEvent(ev, viewer, env) {
+        if (ev.type === 'asl.fort.mines') {
+          const p = ev.payload as { counter: FortRecord; seen: boolean };
+          if (viewer === p.counter.side) return ev;
+          const c = p.seen ? shownCounter(p.counter, viewer) : null;
+          return c ? { ...ev, payload: { counter: c, seen: true } } : null;
+        }
         if (ev.type === 'asl.fort.removed') {
           const p = ev.payload as { id: string; hidden?: true };
           return !p.hidden || viewer === p.id.split('.')[0] ? ev : null;
         }
         if (ev.type === 'asl.fort.grown') {
           const c = fortCounters(env).find((x) => x.id === (ev.payload as { id: string }).id);
-          return c && shownCounter(c, viewer) ? ev : null;
+          return c && shownCounter(c, viewer) && !inStack(c, viewer, env) ? ev : null;
         }
         if (ev.type === 'asl.fort.placed') {
           const p = ev.payload as { side: SideId; counters: FortRecord[]; belts?: MineBelt[] };
-          return { ...ev, payload: { side: p.side, counters: p.counters.map((c) => shownCounter(c, viewer)).filter((c): c is FortRecord => !!c), ...(p.belts ? { belts: p.belts } : {}) } };
+          const seen = p.counters.map((c) => shownCounter(c, viewer)).filter((c): c is FortRecord => !!c);
+          const counters = seen.filter((c) => !inStack(c, viewer, env));
+          // A placement of which he may see nothing (every counter hidden, or beneath a stack's top counter out of his
+          // sight, or an entrenchment still in its owner's open setup) is no event for him at all, so that what he is not
+          // shown cannot be told apart by the event's presence (A2.9, A12.16, A12.33).
+          if (!counters.length && !p.belts) return null;
+          return { ...ev, payload: { side: p.side, counters, ...(p.belts ? { belts: p.belts } : {}) } };
         }
         if (ev.type === 'asl.fort.revealed') {
           const p = ev.payload as { counter: FortRecord; reason: string };
           const c = shownCounter(p.counter, viewer);
-          return c ? { ...ev, payload: { counter: c, reason: p.reason } } : null;
+          return c && !inStack(p.counter, viewer, env) ? { ...ev, payload: { counter: c, reason: p.reason } } : null;
         }
         const p = ev.payload as { side: SideId };
         return viewer === p.side ? ev : null;
@@ -751,6 +774,16 @@ export const aslFortificationsModule: RuleModule = {
       },
     });
 
+    // A minefield's factors changed by a HE Concentration FFE (B28.62, B28.45): the record replaced. "The opponent does not
+    // have to inform the FFE/bomb player if a minefield is eliminated/reduced": `seen` says whether the other side's view of
+    // the counter changes (a Known counter whose strength was shown); otherwise the event is the owner's alone.
+    r.event<{ counter: FortRecord; seen: boolean }>({
+      type: 'asl.fort.mines',
+      apply(d, p) {
+        const st = d.ext[FORT_EXT] as FortState | undefined;
+        if (st) d.ext[FORT_EXT] = { ...st, counters: st.counters.map((c) => (c.id === p.counter.id ? p.counter : c)) };
+      },
+    });
     // A foxhole dug beside an existing one grows it: 1S to 2S to 3S (B27.12).
     r.event<{ id: string; capacity: 1 | 2 | 3 }>({
       type: 'asl.fort.grown',

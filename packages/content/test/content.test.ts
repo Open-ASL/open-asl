@@ -48,6 +48,8 @@ import { FixtureBuilder } from '../src/fixtures';
 import { LMA_4, LMA4_BUILDINGS, LMA4_PSW_HEXES, LMA4_TANK_HEXES } from '../src/scenarios/lma/lma4';
 import { entryAfterFireState } from '@asl/rules';
 import { slow } from '../../../testing/slow';
+import { ASSETS } from '../src';
+import type { MmcDef } from '@asl/rules';
 
 describe('VASL counter import', () => {
   it('matches the SK1 Nationality Chart ELR chains', () => {
@@ -85,7 +87,7 @@ describe('VASL counter import', () => {
     expect(sprayers).toEqual(
       [
         'am.558', 'am.558p', 'am.558r', 'am.747', 'am.747.ae', 'am.768', 'am.768.ae', 'br.648', 'br.648.ae',
-        'ge.436', 'ge.447', 'ge.447.s', 'ge.467', 'ge.468', 'ge.468.ae', 'ge.548', 'ge.548.ae', 'ge.548.p', 'ge.548.s', 'ge.548.sae',
+        'ge.436', 'ge.537', 'ge.447', 'ge.447.s', 'ge.467', 'ge.468', 'ge.468.s', 'ge.468.ae', 'ge.548', 'ge.548.ae', 'ge.548.p', 'ge.548.s', 'ge.548.sae',
         'ge.658.s', 'ge.838', 'ge.838.ae', 'ge.838.s', 'ge.838.sae', 'ru.527', 'ru.628', 'ru.628.ae',
       ].sort(),
     );
@@ -93,6 +95,18 @@ describe('VASL counter import', () => {
       if ((d as { sprayingFire?: true }).sprayingFire) expect((d as { kind: string }).kind, d.id).toBe('squad');
     }
     expect(COUNTERS['ru.447']).not.toHaveProperty('sprayingFire');
+  });
+
+  it('gives every Infantry counter its broken side, the German Assault Engineers (their own image with a "b") included (ASLRB A25.11)', () => {
+    expect(ASSETS.counters['ge.468.ae']?.back).toBe('counters/ge468Saeb.webp');
+    expect(ASSETS.counters['ge.248h.ae']?.back).toBe('counters/ge248Haeb.webp');
+    expect((COUNTERS['ge.468.ae'] as MmcDef).brokenMorale).toBe(8);
+    expect((COUNTERS['ge.248h.ae'] as MmcDef).brokenMorale).toBe(7);
+    // Besides the Japanese with no broken side (SK4 8.1.1), only the Japanese 1-2-6 HS `ja126Hk` has no broken art in VASL.
+    const missing = Object.values(COUNTERS)
+      .filter((d) => ['squad', 'hs', 'crew', 'leader'].includes(d.kind) && !(d as { noBrokenSide?: true }).noBrokenSide && !ASSETS.counters[d.id]?.back)
+      .map((d) => d.id);
+    expect(missing).toEqual(['ja.126h.k']);
   });
 });
 
@@ -122,6 +136,13 @@ describe('SK3 vehicles (VASL import)', () => {
     // PzKpfw IVH: 13 MP, AF 8/3, inferior turret front (8 → 6) and superior turret side (3 → 4).
     expect(v('ge.pzivh')).toMatchObject({ mp: 13, turret: 'T', af: { hull: { front: 8, side: 3 }, turret: { front: 6, side: 4 } } });
   });
+  it('keeps the counter back\'s "No IF": the IS-2 and the KV-2 MA never use Intensive Fire (ASLRB C5.6, SK4 3.2.4)', () => {
+    expect(v('ru.IS2').ma!.noIntensive).toBe(true);
+    expect(v('ru.KV2').ma!.noIntensive).toBe(true);
+    // Every other vehicle may.
+    const others = Object.values(sk3Counters()).filter((c): c is VehicleDef => c.kind === 'vehicle' && !!c.ma?.noIntensive).map((c) => c.id);
+    expect(others.sort()).toEqual(['ru.IS2', 'ru.KV2']);
+  });
   it('generates each vehicle\'s machine guns as fixed SW pieces', () => {
     const c = sk3Counters();
     expect(SK3_COUNTER_IDS).toEqual(expect.arrayContaining(['ru.T34M43', 'ru.T34M41', 'ge.pzvie', 'ge.pzivf2', 'ge.pzivh']));
@@ -139,8 +160,8 @@ describe('SK3 vehicles (VASL import)', () => {
     expect((c['ru.KV2'] as VehicleDef).cmgVcaOnly).toBeUndefined();
   });
   it('keeps every existing scenario on its SK1/SK2 ruleset', () => {
-    // The free download cards with vehicles (S28) play under the SK3 rules too, as do the armor and jungle demos and the minefield, pillbox, vehicle and Battlefield Integrity test beds (German AFV).
-    const withVehicles = ['sk-s28', 'sk-s30', 'sk-s33', 'sk-s34', 'sk-s35', 'sk-s36', 'lma-10', 'lma-8', 'lma-5', 'lma-4', 'demo-armor', 'demo-jungle', 'asl-testbed-mines', 'asl-testbed-pillbox', 'asl-testbed-vehicles', 'asl-testbed-integrity', 'asl-testbed-concealment', 'asl-testbed-search', 'asl-testbed-concealment-vehicles', 'asl-testbed-flame', 'asl-testbed-demolition', 'asl-testbed-smoke'];
+    // The free download cards with vehicles (S28) play under the SK3 rules too, as do the armor and jungle demos, Jay Richardson's tutorial examples 14–25, and the minefield, pillbox, vehicle and Battlefield Integrity test beds (German AFV).
+    const withVehicles = ['sk-s28', 'sk-s30', 'sk-s33', 'sk-s34', 'sk-s35', 'sk-s36', 'lma-10', 'lma-8', 'lma-5', 'lma-4', 'demo-armor', 'demo-jungle', 'jay-example-14', 'jay-example-15', 'jay-example-16', 'jay-example-17', 'jay-example-18', 'jay-example-19', 'jay-example-20', 'jay-example-21', 'jay-example-22', 'jay-example-23', 'jay-example-24', 'jay-example-25', 'asl-testbed-mines', 'asl-testbed-pillbox', 'asl-testbed-vehicles', 'asl-testbed-integrity', 'asl-testbed-concealment', 'asl-testbed-search', 'asl-testbed-concealment-vehicles', 'asl-testbed-flame', 'asl-testbed-demolition', 'asl-testbed-smoke', 'asl-testbed-russians', 'asl-testbed-late-war', 'asl-testbed-victory', 'asl-testbed-ordnance', 'asl-testbed-towing'];
     const commercial = new Set(COMMERCIAL_SCENARIOS.map((x) => x.id));
     for (const sc of ALL_SCENARIOS.filter((x) => !commercial.has(x.id) && !withVehicles.includes(x.id))) expect(needsSk3(sc), sc.id).toBe(false);
     for (const id of withVehicles) expect(needsSk3(ALL_SCENARIOS.find((x) => x.id === id)!), id).toBe(true);
@@ -241,6 +262,10 @@ describe('SK2 counters (VASL import)', () => {
     // Black-only cells up to range 6, red-only beyond (Italian Guns always use the red TH#).
     expect(t.toHit(at47, 'ITT', 2)).toMatchObject({ black: 9, ch: 4 });
     expect(t.toHit(at47, 'ITT', 10)).toMatchObject({ black: 6, ch: 2 });
+    // Within its own hex (range 0) a shot takes the first column, as on the full ASL To Hit Table (ASLRB C5.5); the ATT
+    // is never used there (SK4 3.2.4: `ordnance.illegal` refuses it).
+    expect(t.toHit(at47, 'ITT', 0)).toEqual(t.toHit(at47, 'ITT', 1));
+    expect(t.toHit(at47, 'VTT', 0)).toEqual(t.toHit(at47, 'VTT', 1));
     expect(t.gunColumn(at47, 'ITT')).toBe(4);
     expect(t.gunColumn(COUNTERS['it.AR105'] as GunDef, 'CH')).toBe(36);
     expect(COUNTERS['it.MTR']).toMatchObject({ type: 'MTR', ordnance: { caliber: 45, barrel: '*' } });
@@ -258,6 +283,22 @@ describe('SK2 counters (VASL import)', () => {
       // The chart's "AP only" note: no Area Target Type, no Residual FP.
       ammo: { he: false, ap: true },
     });
+  });
+  it('gives Allied Minor MMC their plain broken side, not the "+1 vs Italians" one (ASLRB A25.9 and its chart)', () => {
+    // A25.9: squads break to one below their Morale; the National Capabilities Chart prints crews one below and HS two below.
+    // The Polish eagle counters print one more (A25.9: "increased by one on the counter"; the chart's Polish 2-4-8 breaks to 7).
+    const mmc = Object.values(COUNTERS).filter((d) => d.nationality === 'al' && (d.kind === 'squad' || d.kind === 'hs' || d.kind === 'crew'));
+    expect(mmc.length).toBeGreaterThan(8);
+    for (const d of mmc) {
+      const { morale, brokenMorale } = d as { morale: number; brokenMorale: number };
+      const below = (d.kind === 'hs' ? 2 : 1) - (d.id.endsWith('.po') ? 1 : 0);
+      expect([d.id, brokenMorale]).toEqual([d.id, morale - below]);
+    }
+    expect(COUNTERS['al.457']).toMatchObject({ morale: 7, brokenMorale: 6 });
+    expect(COUNTERS['al.458']).toMatchObject({ morale: 8, brokenMorale: 7 });
+    expect(COUNTERS['al.248h']).toMatchObject({ morale: 8, brokenMorale: 6 });
+    expect(COUNTERS['al.237h']).toMatchObject({ morale: 7, brokenMorale: 5 });
+    expect(COUNTERS['al.228c']).toMatchObject({ morale: 8, brokenMorale: 7 });
   });
   it('reads crews as Elite MMC exempt from ELR', () => {
     expect(COUNTERS['br.228c']).toMatchObject({ kind: 'crew', quality: 'E', fp: 2, range: 2, morale: 8, brokenMorale: 8, selfRally: true, elrExempt: true });
@@ -1389,15 +1430,18 @@ describe('entering forces: what each unit has already expended', () => {
   // A card's MP for its vehicles ("with AFV having expended half of their MP") are never an Infantry unit's MF: a non-number
   // there made every Infantry step affordable.
   it('in every playable scenario, a unit other than a vehicle enters with a number of MF spent or none', () => {
+    expect(PLAYABLE_SCENARIOS.length).toBeGreaterThan(0);
+    const invalid: string[] = [];
     for (const sc of PLAYABLE_SCENARIOS) {
       const { engine, state } = newGame(sc, `entry-${sc.id}`, { los: 'grid' });
       const env = engine.env(state);
       for (const p of Object.values(state.pieces)) {
         const spent = p.tags['entryMfSpent'];
         if (spent === undefined || defOf(env, p).kind === 'vehicle') continue;
-        expect(typeof spent, `${sc.id} ${p.id}`).toBe('number');
+        if (typeof spent !== 'number') invalid.push(`${sc.id} ${p.id}: ${String(spent)}`);
       }
     }
+    expect(invalid).toEqual([]);
   });
 });
 
@@ -1510,7 +1554,13 @@ describe('S36 Satisfaction and Confidence', () => {
     }
     expect(steps).toBeGreaterThan(0);
     expect(steps).toBeLessThanOrEqual(4);
-    expect(Number.isFinite(moveState(engine.env(s))?.spent[sq.id] ?? 0)).toBe(true);
+    const remainingMove = moveState(engine.env(s));
+    if (remainingMove) {
+      expect(remainingMove.spent[sq.id]).toBeGreaterThanOrEqual(steps);
+      expect(remainingMove.spent[sq.id]).toBeLessThanOrEqual(4);
+    } else {
+      expect(s.pieces[sq.id]!.loc.kind).toBe('hex');
+    }
   });
 
   it('SSR 3: T-34/85 APCR depletion 6; VC: 20 exit VP north (T-34/85 7, IS-2 8, one less without a working MA); balance', () => {
@@ -2225,7 +2275,9 @@ describe('LMA7 Brassard 2: Monte Costello', () => {
     const map = staticsForS20(sc).map;
     expect(map.hex('vO5')).toMatchObject({ terrain: 'open', elevation: 1 });
     expect(map.hex('tS6')).toMatchObject({ terrain: 'open', elevation: 1 });
-    expect(map.hex('vN7')?.elevation ?? 0).toBe(0);
+    const ground = map.hex('vN7');
+    expect(ground).toMatchObject({ terrain: 'open' });
+    expect(ground!.elevation ?? 0).toBe(0);
     // Ground level across the O5 field: the hill blocks.
     expect(map.los('vN2', 'vN9')).toMatchObject({ clear: false, crest: true });
     // From one level-1 field hex to another, over the same hill: clear, no grain hindrance.

@@ -24,6 +24,16 @@ const SSR_PATH = 'path:ssr';
 const RASTERS: Record<string, RasterSource> = { m: LOS_M, n: LOS_N, o: LOS_O, t: LOS_T, u: LOS_U, v: LOS_V, w: LOS_W, x: LOS_X, y: LOS_Y, z: LOS_Z };
 const decoded = new Map<string, BoardRaster>();
 
+/**
+ * Pixels where VASL's LOS raster misses terrain the board art shows: [x, y, terrain code]. The raster is half the art's
+ * resolution, so a building corner can come out a pixel short.
+ * - Board y N5: the stone building's south-east roof corner reaches one raster pixel further than VASL records, so the
+ *   yL7–yP4 line crosses roof on both sides of it and is blocked (A6.1), as on the printed board art.
+ */
+const RASTER_CORRECTIONS: Record<string, [x: number, y: number, code: number][]> = {
+  y: [[749, 341, 40]],
+};
+
 export const availableBoards = () => Object.keys(BOARDS).sort();
 
 /** A board's hexes as recorded: id (with board letter) → terrain spec. For scenario data helpers. */
@@ -39,6 +49,7 @@ function raster(board: string): BoardRaster {
     const src = RASTERS[board];
     if (!src) throw new Error(`No LOS raster for board ${board}`);
     r = decodeRaster(board, src);
+    for (const [x, y, code] of RASTER_CORRECTIONS[board] ?? []) r.terrain[y * r.w + x] = code;
     decoded.set(board, r);
   }
   return r;
@@ -191,6 +202,11 @@ export interface PtoMapOptions {
   noHuts?: boolean;
   /** Bamboo counts as a jungle neighbour for `interiorDense` (S66 SSR 1: "bordered on all six hexsides by jungle or bamboo"). */
   interiorBamboo?: boolean;
+  /**
+   * River hexes by SSR (a road that "represents" a river): water, so they border no hex with jungle for
+   * `interiorDense`, and are never Dense themselves.
+   */
+  river?: string[];
   /** Paths by SSR: each list is a line of hexes a path runs through (S66 SSR 1: "along Hex Grain N2-U6"), hexside to hexside. */
   paths?: string[][];
   /** "Roads exist normally" (S70 SSR 1): roads, Woods-Roads and Orchard-Roads stay as printed (no paths). */
@@ -280,8 +296,9 @@ export function buildMap(
     if (o.interiorDense) {
       const grid = new HexGridMap({ boards: placements.map(({ board, x, y, rotation }) => ({ board, x, y, ...(rotation ? { rotation } : {}) })), terrain, losEffect: () => 'none' });
       const jungle = (h: string) => terrain[h]?.terrain === 'jungle' || terrain[h]?.terrain === 'jungle-light';
-      const border = (h: string) => jungle(h) || (!!o.interiorBamboo && terrain[h]?.terrain === 'bamboo');
-      const dense = new Set(Object.keys(terrain).filter((h) => jungle(h) && grid.hex(h) && grid.neighbors(h).length === 6 && grid.neighbors(h).every(border)));
+      const river = new Set(o.river ?? []);
+      const border = (h: string) => !river.has(h) && (jungle(h) || (!!o.interiorBamboo && terrain[h]?.terrain === 'bamboo'));
+      const dense = new Set(Object.keys(terrain).filter((h) => jungle(h) && !river.has(h) && grid.hex(h) && grid.neighbors(h).length === 6 && grid.neighbors(h).every(border)));
       for (const h of Object.keys(terrain)) if (jungle(h)) terrain[h] = { ...terrain[h]!, terrain: dense.has(h) ? 'jungle' : 'jungle-light' };
     }
   }

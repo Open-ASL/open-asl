@@ -4,15 +4,17 @@ import { hexOfLoc, locExists } from '../common/location';
 import type { DrNeededFire } from '../common/dice';
 import type { IftResult } from '../common/statics';
 import { isKnownTo, isVisibleTo } from '../sk1/known';
-import { areaFireColumn, attackFp, iftColumn, mgLongTargets, opportunityFirer, outsideDrm, residualFpLeft, rofEndedByFinal, withoutSecrets, type FireAttackCtx } from '../sk1/fire';
+import { areaFireColumn, attackFp, iftColumn, mgLongTargets, opportunityFirer, outsideDrm, RESIDUAL_OUTSIDE_DRMS, residualFpLeft, rofEndedByFinal, withoutSecrets, type FireAttackCtx } from '../sk1/fire';
 import { gun, isBroken, isPinned, mmc, pieceOf } from '../sk1/status';
 import { isHidden } from '../sk2/status';
+import { vehicle } from '../sk3/status';
 import { ammoShortage } from './ammoShortage';
-import { czAt, hiddenSpotAmong } from './concealment';
+import { czShownAt, hiddenSpotAmong } from './concealment';
 import { burnable } from './fire';
 import { isPillboxLoc } from './fortifications';
 import { pillboxKnownToSide } from './pillboxes';
 import { isBuildingLoc } from './rubble';
+import { isHwActive } from './hwStatus';
 
 /*
  * A DR that can yield no game result other than a SAN is not made (ASLRB A14.1: "Any such DR that can yield no game result
@@ -76,7 +78,7 @@ export function publicTargets(env: QueryEnv, attack: FireAttackCtx): { units: Pi
   }
   if (!attack.moving && enemy) {
     const loc = attack.target;
-    if (!locExists(env, loc) || czAt(env, loc, enemy).length > 0 || hiddenSpotAmong(env, enemy, [loc])) unseen = true;
+    if (!locExists(env, loc) || czShownAt(env, loc, enemy).length > 0 || hiddenSpotAmong(env, enemy, [loc])) unseen = true;
     else if (isPillboxLoc(loc) && !pillboxKnownToSide(env, hexOfLoc(loc), side)) unseen = true;
   }
   return { units: units.sort(), unseen };
@@ -107,7 +109,7 @@ function attackYields(env: QueryEnv, item: DrNeededFire['attacks'][number], f: D
 
   // A Cowering DR leaves less Residual FP than another (A8.2, A7.9): the DR decides how much.
   if (shift > 0 && full !== null && (f.mode === 'first' || f.mode === 'subsequentFirst') && env.query('fire.leavesResidual', { attack }, true)) {
-    const outside = outsideDrm(drmRes, env.query('fire.residualOutside', { attack }, ['sk1.drm.hindrance', 'sk1.drm.cx', 'sk1.drm.leadership']));
+    const outside = outsideDrm(drmRes, env.query('fire.residualOutside', { attack }, [...RESIDUAL_OUTSIDE_DRMS]));
     const bonus = env.query('fire.residualBonus', { target: attack.target, attack }, 0);
     const cowered = iftColumn(env, fp, shift);
     if (residualFpLeft(env, full, outside, bonus) !== (cowered === null ? 0 : residualFpLeft(env, cowered, outside, bonus))) return true;
@@ -116,18 +118,21 @@ function attackYields(env: QueryEnv, item: DrNeededFire['attacks'][number], f: D
   // An ordnance hit's HE: an Original KIA may rubble a building, kindle a Flame or eliminate a pillbox (B24.11, B25.13, B30.92).
   if (f.he && full !== null && tables.ift(full, 2).kind === 'KIA' && (isBuildingLoc(env, attack.target) || burnable(env, attack.target) || isPillboxLoc(attack.target))) return true;
 
-  // An ordnance hit on a Gun it sees: a Critical Hit destroys it, a KIA too, a K malfunctions it (C3.7, C11.4; SK4 6.7).
-  if (attack.ordnance) {
-    const enemy = otherSide(env.state, attack.side);
-    const guns = Object.values(env.state.pieces).filter((p) => p.side === enemy && !!gun(env, p) && hexOf(env.state, p) === hexOfLoc(attack.target) && isVisibleTo(env, p, attack.side));
-    if (guns.length && (attack.ordnance.ch || tries.some((t) => t.col !== null && grade(tables.ift(t.col, t.dr + drm)) >= 4))) return true;
-  }
+  // An ordnance hit on a Gun it sees: a KIA destroys it, a K malfunctions it (C11.4). A Critical Hit destroys it and its manning
+  // Infantry with no IFT DR (Q&A [K33] to C3.71 & C11.4: "No IFT DR if there is nothing else to affect"): those count for nothing.
+  const enemy = attack.ordnance ? otherSide(env.state, attack.side) : null;
+  const guns = enemy ? Object.values(env.state.pieces).filter((p) => p.side === enemy && !!gun(env, p) && hexOf(env.state, p) === hexOfLoc(attack.target) && isVisibleTo(env, p, attack.side)) : [];
+  if (guns.length && !attack.ordnance?.ch && tries.some((t) => t.col !== null && grade(tables.ift(t.col, t.dr + drm)) >= 4)) return true;
+  const chCrews = new Set(attack.ordnance?.ch ? guns.map((g) => (g.loc.kind === 'held' ? g.loc.by : null)).filter((u): u is PieceId => !!u) : []);
 
   const long = new Set(fixed ? [] : mgLongTargets(env, attack));
   for (const u of units) {
-    if (env.query('fire.immune', { attack, unit: u }, false)) continue;
     const p = pieceOf(env, u);
-    const needed = isBroken(p) || isPinned(p) ? 3 : 1;
+    // The Area Target Type attacks a Buttoned Up AFV itself, on the IFT (C3.332, C7.345, C1.55; SK4 7.11): it is not immune.
+    const attVsAfv = attack.ordnance?.targetType === 'ATT' && !!vehicle(env, p);
+    if (chCrews.has(u) || (!attVsAfv && env.query('fire.immune', { attack, unit: u }, false))) continue;
+    // A PTC is no result on a unit exempt from pin results, a Human Wave Unit (ASLRB A25.23).
+    const needed = isBroken(p) || isPinned(p) || isHwActive(p) ? 3 : 1;
     const own = withoutSecrets(env.explain('fire.unitDrm', { attack, unit: u }, 0)).value;
     for (const t of tries) {
       const col = t.col !== null && long.has(u) ? areaFireColumn(env, attack, t.col, 'vsMgLong') : t.col;

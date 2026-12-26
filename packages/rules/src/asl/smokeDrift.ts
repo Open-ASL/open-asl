@@ -3,7 +3,8 @@ import { hexOfLoc, type LocId } from '../common/location';
 import { statics } from '../common/pieces';
 import { SMOKE58, driftOf, driftSide, smoke58CounterDrm, smoke58Counters, smoke58Markers, type Smoke58 } from '../sk1/terrain';
 import { blazeAt, blazeLocations } from './fire';
-import { downwind, noWindHex, windAt } from './wind';
+import { burningWreckLocations } from './wreckBlaze';
+import { downwind, noWindHex, windAt, windOf } from './wind';
 
 /*
  * Drifting SMOKE (ASLRB A24.61; B25.2): full ASL only.
@@ -30,6 +31,41 @@ import { downwind, noWindHex, windAt } from './wind';
  *   drifts (`Smoke58.id`), so each drifting counter names its own source (`driftSide`).
  */
 
+/**
+ * An original SMOKE counter off the map that may drift onto it (ASLRB C1.71: "FFE SMOKE that lands offboard has no effect
+ * [EXC: it can Drift onboard in the normal manner]"): its name (no '#', '~' or ':'), the cube of its offboard hex, kind and
+ * Hindrance DRM. Contributed by the OBA module.
+ */
+export interface OffboardSmokeSource {
+  source: string;
+  cube: { q: number; r: number; s: number };
+  kind: 'smoke' | 'wp';
+  drm: number;
+}
+declare module '@asl/engine' {
+  interface QueryCatalog {
+    /** The original SMOKE counters off the map that may drift onto it (ASLRB C1.71); none by default. */
+    'smoke.offboardSources': { ctx: Record<string, never>; value: OffboardSmokeSource[] };
+  }
+}
+const offboardSources = (env: QueryEnv): OffboardSmokeSource[] => env.query('smoke.offboardSources', {}, []);
+type Cube = { q: number; r: number; s: number };
+/** The cube step across hexside `dir` (the wind's numbering), read off the map's own hexes. */
+function dirStep(env: QueryEnv, dir: number): Cube | null {
+  const map = statics(env).map;
+  for (const h of map.hexes()) {
+    const nb = downwind(env, h.id, dir);
+    const c = nb ? map.hex(nb)?.cube : undefined;
+    if (c) return { q: c.q - h.cube.q, r: c.r - h.cube.r, s: c.s - h.cube.s };
+  }
+  return null;
+}
+const hexAtCube = (env: QueryEnv, c: Cube): HexId | undefined => {
+  const map = statics(env).map as unknown as { atCube?: (c: Cube) => { id: HexId } | undefined; isHidden?: (id: HexId) => boolean };
+  const h = map.atCube?.(c);
+  return h && !map.isHidden?.(h.id) ? h.id : undefined;
+};
+
 /** An original SMOKE source (A24.61): its name in a drifting counter's side, Location, kind and Hindrance DRM. */
 export interface DriftSource {
   source: string;
@@ -41,8 +77,10 @@ export interface DriftSource {
 
 /** A terrain Blaze's smoke is +3 (A24.5; Q&A [K33] to A24.5 & B25.2). */
 const BLAZE_DRM = 3;
+/** A burning wreck's smoke, +2 (B25.14: Q&A to B25.14 & D9.3). */
+const WRECK_BLAZE_DRM = 2;
 
-/** Every original SMOKE source on the board: the ⅝" counters (named once they have drifted) and the Blazes. */
+/** Every original SMOKE source on the board: the ⅝" counters (named once they have drifted), the Blazes and the burning wrecks. */
 export function driftSources(env: QueryEnv): DriftSource[] {
   const out: DriftSource[] = [];
   for (const [hex, m] of Object.entries(env.state.hexMarkers).sort()) {
@@ -52,6 +90,7 @@ export function driftSources(env: QueryEnv): DriftSource[] {
     }
   }
   for (const loc of blazeLocations(env)) out.push({ source: loc, loc, kind: 'smoke', drm: BLAZE_DRM, blaze: true });
+  for (const loc of burningWreckLocations(env)) if (!blazeAt(env, loc)) out.push({ source: loc, loc, kind: 'smoke', drm: WRECK_BLAZE_DRM, blaze: true });
   return out;
 }
 
@@ -68,7 +107,17 @@ export function driftChains(env: QueryEnv): Map<string, { loc: LocId; dir: numbe
       out.set(d.source, chain);
     }
   }
-  for (const chain of out.values()) chain.hexes.sort((a, b) => map.distance(hexOfLoc(chain.loc), a) - map.distance(hexOfLoc(chain.loc), b) || a.localeCompare(b));
+  const off = new Map(offboardSources(env).map((x) => [x.source, x.cube]));
+  for (const [source, chain] of out) {
+    // An offboard source (C1.71): by the distance from its offboard hex.
+    const cube = off.get(source);
+    const dist = (h: HexId) => {
+      if (!cube) return map.distance(hexOfLoc(chain.loc), h);
+      const c = map.hex(h)!.cube;
+      return Math.max(Math.abs(c.q - cube.q), Math.abs(c.r - cube.r), Math.abs(c.s - cube.s));
+    };
+    chain.hexes.sort((a, b) => dist(a) - dist(b) || a.localeCompare(b));
+  }
   return out;
 }
 
@@ -76,10 +125,21 @@ export function driftChains(env: QueryEnv): Map<string, { loc: LocId; dir: numbe
 function staleReason(env: QueryEnv, hex: HexId, c: Smoke58): 'source' | 'wind' | 'dispersed' | null {
   const d = driftOf(c.side);
   if (!d) return null;
+  // Drifting from a counter off the map (C1.71): its source, the scenario's wind, the distance from its offboard hex.
+  const off = offboardSources(env).find((x) => x.source === d.source);
+  if (off || d.source.startsWith(OFFBOARD_SOURCE)) {
+    if (!off) return 'source';
+    const w = windOf(env);
+    if (w.force !== 'breeze' || w.dir !== d.dir) return 'wind';
+    const at = statics(env).map.hex(hex)?.cube;
+    return at && Math.max(Math.abs(at.q - off.cube.q), Math.abs(at.r - off.cube.r), Math.abs(at.s - off.cube.s)) > off.drm ? 'dispersed' : null;
+  }
   let drm: number;
   if (d.id === undefined) {
-    if (!blazeAt(env, d.loc)) return 'source';
-    drm = BLAZE_DRM;
+    // A terrain Blaze, or a burning wreck's (A24.61, B25.14: +2).
+    if (blazeAt(env, d.loc)) drm = BLAZE_DRM;
+    else if (burningWreckLocations(env).includes(d.loc)) drm = WRECK_BLAZE_DRM;
+    else return 'source';
   } else {
     const src = smoke58Counters(env.state.hexMarkers[d.loc]).find((x) => x.id === d.id && !driftOf(x.side));
     if (!src) return 'source';
@@ -89,6 +149,9 @@ function staleReason(env: QueryEnv, hex: HexId, c: Smoke58): 'source' | 'wind' |
   if (w.force !== 'breeze' || w.dir !== d.dir) return 'wind';
   return statics(env).map.distance(hexOfLoc(d.loc), hex) > drm ? 'dispersed' : null;
 }
+
+/** The name prefix of an offboard original SMOKE counter (C1.71). */
+export const OFFBOARD_SOURCE = 'offboard/';
 
 let syncing = false;
 
@@ -145,6 +208,7 @@ export function placeDrift(ctx: Ctx) {
     });
   }
   for (const loc of blazeLocations(ctx)) candidates.push({ loc, kind: 'smoke', drm: BLAZE_DRM, name: () => loc, known: loc });
+  for (const loc of burningWreckLocations(ctx)) if (!blazeAt(ctx, loc)) candidates.push({ loc, kind: 'smoke', drm: WRECK_BLAZE_DRM, name: () => loc, known: loc });
   syncing = true;
   try {
     for (const src of candidates) {
@@ -165,6 +229,23 @@ export function placeDrift(ctx: Ctx) {
         for (const e of smoke58Markers(h, m, [...smoke58Counters(m), { kind: src.kind, dispersed: true, side: driftSide(source, w.dir) }])) ctx.emit('hex.marker', e);
       }
       ctx.emit('asl.smoke.drift', { source, loc: src.loc, kind: src.kind, drm: src.kind === 'wp' ? 1 : 2, hexes: chain });
+    }
+    // C1.71: an offboard original counter drifts onto the map "in the normal manner", in the scenario's wind.
+    const w = windOf(ctx);
+    const step = w.force === 'breeze' && w.dir !== undefined ? dirStep(ctx, w.dir) : null;
+    for (const src of step ? offboardSources(ctx) : []) {
+      if (drifting.has(src.source)) continue;
+      const chain: HexId[] = [];
+      for (let n = 1; n <= src.drm; n++) {
+        const h = hexAtCube(ctx, { q: src.cube.q + n * step!.q, r: src.cube.r + n * step!.r, s: src.cube.s + n * step!.s });
+        if (h && !noWindHex(ctx, h)) chain.push(h);
+      }
+      if (!chain.length) continue;
+      for (const h of chain) {
+        const m = ctx.state.hexMarkers[h];
+        for (const e of smoke58Markers(h, m, [...smoke58Counters(m), { kind: src.kind, dispersed: true, side: driftSide(src.source, w.dir!) }])) ctx.emit('hex.marker', e);
+      }
+      ctx.emit('asl.smoke.drift', { source: src.source, loc: src.source, kind: src.kind, drm: src.kind === 'wp' ? 1 : 2, hexes: chain, offboard: true });
     }
   } finally {
     syncing = false;

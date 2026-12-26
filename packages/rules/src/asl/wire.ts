@@ -4,7 +4,7 @@ import { hexOfLoc, isGroundLoc, locOf } from '../common/location';
 import { PHASE_DECISION } from '../common/turn';
 import { AP, type AdvanceAction, type AdvanceEnterFn } from '../sk1/advance';
 import { FP, type AttackResolvedFn } from '../sk1/fire';
-import { MOVE_ENTER, MOVE_ENTERED, MOVE_SPENT, afterMfExpenditure, moveInternals, ppCarried, remaining, type MoveEnterFn, type MoveEnteredFn, type MoveSpentFn, type MoveState } from '../sk1/movement';
+import { MOVE_ENTER, MOVE_ENTERED, MOVE_SPENT, afterMfExpenditure, doubleTiming, mfCtx, moveInternals, ppCarried, remaining, type MoveEnterFn, type MoveEnteredFn, type MoveSpentFn, type MoveState } from '../sk1/movement';
 import { moveState } from '../sk1/moveState';
 import { ROUT_ENTERED, activeRout, mustRoutNow, routEscorts, routInPlace, routMfLeft, routRequirement, routersNow, type RoutEnteredFn } from '../sk1/rout';
 import { T, gun, isPinned, mmc, pieceOf, ppOf, setTags, smc } from '../sk1/status';
@@ -45,8 +45,9 @@ import { removeFortification, revealFortification, shownCounter, wireAt, type Fo
  * - Removal: a Placed DC's Original KIA (B26.51), a Set DC's Final KIA (B26.51, `asl/dcDetonate.ts`), the vehicle's colored 1
  *   (B26.53), Clearance (B24.73, `asl/clearance.ts`), falling rubble (B24.121). With the counter gone every position in the hex goes too.
  * Bypass beside Wire is refused in `asl/bypass.ts` (B26.44). Not here: Cavalry, motorcycles and gliders (B26.42: no such
- * units), VBM (B26.44), FFE (B26.52), Minimum Move and Dash (not built; when they are, they
- * never take a unit beneath Wire, B26.4, B26.46), A12.15 (a unit forced back into a Wire Location), Sewer Movement.
+ * units), VBM (B26.44), FFE (B26.52), A12.15 (a unit forced back into a Wire Location), Sewer Movement. A Minimum Move,
+ * Double Time and a Dash never take a unit beneath Wire (B26.4, B26.46: `arrive`); a Dash is not declared where it would
+ * have to get beneath Wire to go on (`asl/dash.ts`), and a Dashing stack makes no Wire Exit dr.
  */
 
 export const WIRE_EXT = 'asl.wire';
@@ -127,11 +128,11 @@ function arrive(ctx: Ctx, units: PieceId[], hex: HexId) {
   if (!c) return;
   const phase = ctx.state.phase;
   const ms = moveState(ctx);
-  const free = phase === 'RtPh' || (phase === 'MPh' && !ms?.doubleTime);
+  const free = phase === 'RtPh' || phase === 'MPh';
   for (const id of [...units].sort()) {
-    // Nor by a late Double Time (A4.5, B26.46), nor by a Minimum Move ("A unit may not use a Minimum Move to get beneath
-    // Wire", B26.4).
-    const freeHere = free && !(phase === 'MPh' && (ms?.lateDt?.includes(id) || ms?.minimum?.includes(id)));
+    // Nor by a unit Double Timing, from the start or late (A4.5, B26.46), nor by a Minimum Move ("A unit may not use a Minimum Move to get beneath
+    // Wire", B26.4), nor by a Dashing unit (B26.46: "nor Dash (A4.63) during a turn in which they attempt to move beneath Wire").
+    const freeHere = free && !(phase === 'MPh' && ((ms && doubleTiming(ms, id)) || ms?.lateDt?.includes(id) || ms?.minimum?.includes(id) || (!!ms?.dash && ms.units.includes(id))));
     const p = ctx.state.pieces[id];
     if (!p || p.loc.kind !== 'hex' || p.loc.hex !== hex || isVehicleDef(defOf(ctx, p))) continue;
     // The other side's hidden Wire: a unit that does not know of it passes it freely (A12.33) and gets no position.
@@ -165,7 +166,8 @@ export function wireExitIllegal(env: QueryEnv): string | null {
   if (!c || ms.level || ms.sub) return `No Wire in ${ms.hex}`;
   const top = stackOnTop(env, ms);
   if (top.length === 0) return 'No unit of the stack is on top of the Wire';
-  if (ms.doubleTime || top.some((u) => ms.lateDt?.includes(u))) return 'Infantry may not Double Time in a turn in which they attempt to move beneath Wire (ASLRB B26.46, A4.5)';
+  if (top.some((u) => doubleTiming(ms, u) || ms.lateDt?.includes(u))) return 'Infantry may not Double Time in a turn in which they attempt to move beneath Wire (ASLRB B26.46, A4.5)';
+  if (ms.dash) return 'Infantry may not Dash in a turn in which they attempt to move beneath Wire (ASLRB B26.46, A4.63)';
   if (ms.manhandle) return 'Units pushing a Gun may never push it under Wire (ASLRB B26.4, C10.3)';
   if (ms.dcPending) return 'Finish the DC placement first';
   return null;
@@ -214,6 +216,29 @@ function settle(ctx: Ctx) {
   ctx.emit('asl.wire.last', { last: { hex: st.hex, trail: next.trail?.length ?? 0, units: results } });
   ctx.emit('asl.wire.state', { state: null });
   afterMfExpenditure(ctx);
+}
+
+/** The moving stack's Wire Exit (B26.4): its units on top get beneath, each by its own dr (`move.wire`). */
+export function wireExit(ctx: Ctx) {
+  const ms = moveState(ctx)!;
+  const hex = ms.hex!;
+  const c = wireAt(ctx, hex)!;
+  if (ownHiddenWire(c, ctx.state.attacker)) {
+    // Its own hidden Wire: beneath for no MF and no dr, and no expenditure for the other side to see (A12.33).
+    const top = ms.units.filter((u) => onWire(pieceOf(ctx, u))).sort();
+    setWirePos(ctx, top, hex, 'beneath');
+    ctx.emit('asl.wire.exit', { hex, phase: 'MPh', units: top.map((unit) => ({ unit, dr: 0, mf: 0, outcome: 'beneath' as const })), free: true });
+    moveInternals.reAskMover(ctx);
+    return;
+  }
+  // One dr per unit on top, made at once (∆: no leadership or other DRM, A.10).
+  const rolls = stackOnTop(ctx, ms).map((unit) => ({ unit, dr: ctx.roll(`Wire Exit dr: ${unit} (ASLRB B26.4)`, 1).total }));
+  // A unit that started the turn on the Wire (it has entered no hex this MPh) and whose excess PP made the dr too
+  // high may now leave PP on top (B26.4).
+  const drop = ms.hexesEntered === 0 ? rolls.filter((x) => x.dr > remaining(ctx, ms, x.unit) && droppable(ctx, x.unit).length > 0 && x.dr <= remaining(ctx, ms, x.unit) + ppCarried(ctx, x.unit)).map((x) => x.unit) : [];
+  ctx.emit('asl.wire.state', { state: { hex, rolls, drop } });
+  if (drop.length) askDrop(ctx);
+  else settle(ctx);
 }
 
 function askDrop(ctx: Ctx) {
@@ -299,27 +324,7 @@ export const aslWireModule: RuleModule = {
       decisionKinds: [PHASE_DECISION],
       legal: (env) => (moveState(env) && !wireExitIllegal(env) ? [{ type: 'move.wire' }] : []),
       validate: (env) => wireExitIllegal(env),
-      resolve(ctx) {
-        const ms = moveState(ctx)!;
-        const hex = ms.hex!;
-        const c = wireAt(ctx, hex)!;
-        if (ownHiddenWire(c, ctx.state.attacker)) {
-          // Its own hidden Wire: beneath for no MF and no dr, and no expenditure for the other side to see (A12.33).
-          const top = ms.units.filter((u) => onWire(pieceOf(ctx, u))).sort();
-          setWirePos(ctx, top, hex, 'beneath');
-          ctx.emit('asl.wire.exit', { hex, phase: 'MPh', units: top.map((unit) => ({ unit, dr: 0, mf: 0, outcome: 'beneath' as const })), free: true });
-          moveInternals.reAskMover(ctx);
-          return;
-        }
-        // One dr per unit on top, made at once (∆: no leadership or other DRM, A.10).
-        const rolls = stackOnTop(ctx, ms).map((unit) => ({ unit, dr: ctx.roll(`Wire Exit dr: ${unit} (ASLRB B26.4)`, 1).total }));
-        // A unit that started the turn on the Wire (it has entered no hex this MPh) and whose excess PP made the dr too
-        // high may now leave PP on top (B26.4).
-        const drop = ms.hexesEntered === 0 ? rolls.filter((x) => x.dr > remaining(ctx, ms, x.unit) && droppable(ctx, x.unit).length > 0 && x.dr <= remaining(ctx, ms, x.unit) + ppCarried(ctx, x.unit)).map((x) => x.unit) : [];
-        ctx.emit('asl.wire.state', { state: { hex, rolls, drop } });
-        if (drop.length) askDrop(ctx);
-        else settle(ctx);
-      },
+      resolve: (ctx) => wireExit(ctx),
     });
     const dropDef = {
       decisionKinds: [WIRE_DROP_DECISION],
@@ -351,7 +356,7 @@ export const aslWireModule: RuleModule = {
         if (a.type === 'wire.drop') {
           for (const s of [...a.sw].sort()) ctx.emit('piece.moved', { id: s, loc: { kind: 'hex', hex: st.hex, pos: { wire: 'on' } } });
           const ms = moveState(ctx)!;
-          ctx.emit('sk1.move.state', { state: { ...ms, allowance: { ...ms.allowance, [a.unit]: ctx.query('unit.mf', { unit: a.unit, stack: ms.units, doubleTime: ms.doubleTime }, 0) } } });
+          ctx.emit('sk1.move.state', { state: { ...ms, allowance: { ...ms.allowance, [a.unit]: ctx.query('unit.mf', mfCtx(ms, a.unit, ms.units), 0) } } });
           ctx.emit('asl.wire.drop', { unit: a.unit, sw: a.sw, dr: st.rolls.find((x) => x.unit === a.unit)!.dr });
         }
         ctx.popDecision(d.id);
@@ -383,7 +388,7 @@ export const aslWireModule: RuleModule = {
         // Straight beneath an entrenchment of a Wire hex: units entering are on top of the Wire, which bars it (B26.4).
         if (beneath && isGroundLoc(to)) {
           const c = wireKnownTo(env, hexOfLoc(to), env.state.attacker);
-          if (c && !(ownHiddenWire(c, env.state.attacker) && !ms.doubleTime)) return 'Units entering a Wire Location are placed on top of the Wire, and cannot enter an entrenchment until beneath it (ASLRB B26.4)';
+          if (c && !(ownHiddenWire(c, env.state.attacker) && !ms.doubleTime && !ms.dtUnits?.length && !ms.dash)) return 'Units entering a Wire Location are placed on top of the Wire, and cannot enter an entrenchment until beneath it (ASLRB B26.4)';
         }
         return null;
       },

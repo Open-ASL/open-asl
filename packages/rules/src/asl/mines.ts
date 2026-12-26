@@ -24,6 +24,13 @@ import { mmc, smc, fireMarker } from '../sk1/status';
 import type { MineEntry } from '../sk1/movement';
 import { drNeeded, noteOriginalDr } from '../common/dice';
 
+declare module '@asl/engine' {
+  interface QueryCatalog {
+    /** Whether a minefield's attack on the moving stack's entry waits (none by default; a Human Wave's Impulse, A25.23). */
+    'mines.entryHeld': { ctx: { ms: MoveState }; value: boolean };
+  }
+}
+
 /*
  * Minefields in play (ASLRB B28; full ASL only: neither Starter Kit rulebook has minefields).
  *
@@ -123,6 +130,38 @@ export function revealMines(ctx: Ctx, c: FortRecord, strength: boolean, reason?:
   if (!presence && !flip) return;
   const counter: FortRecord = { ...c, ...(c.hidden ? { revealed: true as const } : {}), mines: { ...m, ...(flip ? { strengthRevealed: true as const } : {}) } };
   ctx.emit('asl.fort.revealed', { counter, reason: flip ? 'strength' : (reason ?? 'mineAttack') });
+}
+
+/**
+ * A HE Concentration FFE resolved in the minefield's hex (B28.62): an Original KIA eliminates its A-P and A-T mines; an
+ * Original K lowers the A-P strength one column (12 to 8 to 6; six FP are eliminated instead) and the A-T factors by one,
+ * both when both are there. The opponent is not told (B28.62); a Known (or revealed) counter is replaced by one with the
+ * new strength, a strength never shown staying unshown, or by a Dummy Minefield counter when nothing is left (B28.45).
+ * A hidden minefield whose presence was never shown goes without a word.
+ */
+export function ffeMines(ctx: Ctx, hex: HexId, original: 'KIA' | 'K') {
+  const c = minefieldAt(ctx, hex);
+  const m = c?.mines;
+  if (!c || !m || m.dummy || m.found) return;
+  const ap = original === 'KIA' || !m.ap || m.ap === 6 ? undefined : m.ap === 12 ? 8 : 6;
+  const at = original === 'KIA' || !m.at || m.at === 1 ? undefined : ((m.at - 1) as 1 | 2 | 3 | 4);
+  if (ap === m.ap && at === m.at) return;
+  const enemy = ctx.state.sides.find((s) => s !== c.side) ?? null;
+  const before = JSON.stringify(shownCounter(c, enemy));
+  if (!ap && !at) {
+    if (c.hidden && !c.revealed) return removeFortification(ctx, c.id, 'eliminated by a HE Concentration FFE (ASLRB B28.62)');
+    // B28.45: a Dummy Minefield counter in its place, its strength side down.
+    const counter: FortRecord = { ...c, mines: { ...(m.known ? { known: true as const } : {}), dummy: true } };
+    ctx.emit('asl.fort.mines', { counter, seen: JSON.stringify(shownCounter(counter, enemy)) !== before });
+    return;
+  }
+  const mines: MineFactors = { ...m };
+  if (ap) mines.ap = ap;
+  else delete mines.ap;
+  if (at) mines.at = at;
+  else delete mines.at;
+  const counter: FortRecord = { ...c, mines };
+  ctx.emit('asl.fort.mines', { counter, seen: JSON.stringify(shownCounter(counter, enemy)) !== before });
 }
 
 /**
@@ -294,7 +333,8 @@ export const aslMinesModule: RuleModule = {
       if (hex && !ms.level && !ms.sub && !ms.vehicle) {
         findDummy(ctx, hex);
         if (ms.mineEntry === 'clear') clearingEntry(ctx, moveState(ctx) ?? ms);
-        else if (minefieldAt(ctx, hex) && !mineEntryExempt(ctx, ms)) mineAttack(ctx, { hex, units: ms.units, way: 'enter', by: 'move' });
+        // A Human Wave's entry attack waits for the end of the Impulse (Q&A [K33] to A12.33, D14.3 & E1.16; `asl/humanWave.ts`).
+        else if (minefieldAt(ctx, hex) && !mineEntryExempt(ctx, ms) && !ctx.query('mines.entryHeld', { ms }, false)) mineAttack(ctx, { hex, units: ms.units, way: 'enter', by: 'move' });
       }
       next?.(ctx, moveState(ctx) ?? ms);
       // A vehicle is attacked after the hex's own entry costs and checks (B28.42, B28.51), before any Defensive First Fire.
@@ -445,6 +485,17 @@ export function mineExitExempt(env: QueryEnv, ms: Pick<MoveState, 'hex' | 'bypas
   if (!ms.bypass && !extra?.bypass && buildingHexside(env, from, toHex)) return true;
   if (extra?.ent && ms.ent && connectedTrenches(env, from).includes(toHex)) return true;
   return false;
+}
+
+/**
+ * The entry attack held for the end of a Human Wave Impulse (Q&A [K33] to A12.33, D14.3 & E1.16): one DR at every unit that
+ * entered `hex` in that Impulse, all moving as one stack (D14.3), each with its own entry's exemption (a building hexside,
+ * B28.44).
+ */
+export function heldMineEntry(ctx: Ctx, hex: HexId, entries: { unit: PieceId; from: HexId }[]) {
+  if (!minefieldAt(ctx, hex)) return;
+  const units = entries.filter((e) => !buildingHexside(ctx, e.from, hex) && ctx.state.pieces[e.unit]?.loc.kind === 'hex').map((e) => e.unit).sort();
+  if (units.length) mineAttack(ctx, { hex, units, way: 'enter', by: 'move' });
 }
 
 /** Whether the stack just arrived is exempt from the entry attack (B28.44; along a TB or clearing, B28.61, B24.74). */
@@ -702,7 +753,7 @@ export function mineVehicle(ctx: Ctx, vid: PieceId, hex: HexId, way: MineWay): b
         const res = statics(ctx).tables.ift(36, roll.total + drm);
         const effect: MineVehicleEvent['effect'] = res.kind === 'KIA' ? ((res.n ?? 1) >= 4 ? 'burningWreck' : 'wreck') : 'immobilized';
         ev({ kind: 'at', dr: roll.dice, drm, effect });
-        // A Burning Wreck's Blaze (B25.14) is not built: it is a wreck.
+        // A 4KIA's Burning Wreck (the `burning` tag, its Blaze B25.14) is `asl/vehicleKills.ts`, from this event.
         applyVehicleEffect(ctx, vid, effect === 'immobilized' ? 'immobilized' : 'wreck', `A-T mines (ASLRB B28.52)`);
       }
       stopped = true;

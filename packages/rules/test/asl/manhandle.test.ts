@@ -152,6 +152,19 @@ describe('C10.3, A4.8: TI after pushing', () => {
     expect(engine.env(afph).query('fire.illegal', { decl: { units: ['hs'], sw: [], target: 'uN7' }, mode: 'advancing', side: 'ge' }, null)).toMatch(/TI this Player Turn and may not fire \(ASLRB A4.8\)/);
   });
 
+  it('a Gun pushed with a CA change is not turned "without fire" (C3.22 EXC pushing, C10.3): no CA lock on it or its crew', () => {
+    const { engine, state } = bed([1, 1]);
+    let s = act(engine, state, { type: 'move.start', units: ['crew', 'hs'], manhandle: 'gun' }).state;
+    const r = act(engine, s, { type: 'move.manhandle', to: 'uN5', ca: 3 });
+    s = pass(engine, r.state);
+    expect(ev(r, 'sk2.gun.ca')[0]).toMatchObject({ gun: 'gun', to: 3, reason: 'manhandle' });
+    expect(s.pieces['gun']!.tags['ca']).toBe(3);
+    for (const id of ['gun', 'crew']) {
+      expect(s.pieces[id]!.tags['caLocked'], id).toBeUndefined();
+      expect(s.pieces[id]!.tags['caTurned'], id).toBeUndefined();
+    }
+  });
+
   it('a stack that starts a manhandling move but makes no Manhandling DR is not TI', () => {
     const { engine, state } = bed([]);
     let s = act(engine, state, { type: 'move.start', units: ['crew', 'hs'], manhandle: 'gun' }).state;

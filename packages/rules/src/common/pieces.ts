@@ -38,7 +38,7 @@ export const isFixedWeapon = (env: QueryEnv, p: Piece): boolean => {
 
 export const hexOf = (state: GameState, p: Piece): HexId | null => {
   if (p.loc.kind === 'hex') return p.loc.hex;
-  if (p.loc.kind === 'held') {
+  if (p.loc.kind === 'held' || p.loc.kind === 'aboard') {
     const holder = state.pieces[p.loc.by];
     return holder ? hexOf(state, holder) : null;
   }
@@ -46,6 +46,11 @@ export const hexOf = (state: GameState, p: Piece): HexId | null => {
 };
 
 export const isOnMap = (p: Piece) => p.loc.kind === 'hex';
+/**
+ * Whether a piece has left the map for good: exited (for VP, by an SSR or under Recall), or a Guard that escorted its
+ * prisoners off a Friendly Board Edge (ASLRB A20.53, full ASL). Neither comes back, enters or counts as waiting offboard.
+ */
+export const hasLeftMap = (p: Pick<Piece, 'loc'>) => p.loc.kind === 'offboard' && (p.loc.edge === 'exited' || p.loc.edge === 'escorted');
 export const isAlive = (p: Piece) => p.loc.kind !== 'eliminated';
 
 /*
@@ -119,7 +124,7 @@ export interface PieceEvents {
   'piece.tagged': { id: PieceId; tags: Record<string, Scalar> };
   /** Swap the counter (Casualty Reduction, ELR replacement, flips that change stats). `from` is the counter it was. */
   /** `reason`: 'elr' for an ELR replacement (SK1 5.1), 'cr' for Casualty Reduction. */
-  'piece.replaced': { id: PieceId; defId: string; from?: string; reason?: 'elr' | 'cr' | 'commissar' | 'ssr' | 'deploy' | 'step' | 'rally' | 'recombine' | 'bh' };
+  'piece.replaced': { id: PieceId; defId: string; from?: string; reason?: 'elr' | 'cr' | 'commissar' | 'commissar-sub' | 'ssr' | 'deploy' | 'step' | 'rally' | 'recombine' | 'bh' };
   'piece.eliminated': { id: PieceId; reason: string };
   /** null removes the marker. */
   /**
@@ -169,7 +174,8 @@ export const piecesModule: RuleModule = {
         const piece = d.pieces[p.id]!;
         // Keep where it died so possessed SW can be left in that Location (its LocId: the hex id at ground level).
         // Full ASL: and its entrenchment position, so a dropped weapon stays beneath the foxhole (ASLRB B27.13).
-        piece.tags = piece.loc.kind === 'hex' ? { lastHex: locKey(piece.loc), ...(piece.loc.pos?.ent ? { lastEnt: piece.loc.pos.ent } : {}), ...(piece.loc.pos?.wire ? { lastWire: piece.loc.pos.wire } : {}) } : {};
+        // A Passenger's: the vehicle it rode in, where its SW stay (ASLRB D6.31).
+        piece.tags = piece.loc.kind === 'hex' ? { lastHex: locKey(piece.loc), ...(piece.loc.pos?.ent ? { lastEnt: piece.loc.pos.ent } : {}), ...(piece.loc.pos?.wire ? { lastWire: piece.loc.pos.wire } : {}) } : piece.loc.kind === 'aboard' ? { lastAboard: piece.loc.by } : {};
         piece.loc = { kind: 'eliminated' };
       },
     });
@@ -187,7 +193,13 @@ export const piecesModule: RuleModule = {
       id: 'common.pieces.drop-sw-on-elimination',
       event: 'piece.eliminated',
       handler(ctx, ev) {
+        const aboard = ctx.state.pieces[ev.payload.id]?.tags['lastAboard'] as PieceId | undefined;
+        const inVehicle = aboard && ctx.state.pieces[aboard]?.loc.kind !== 'eliminated' ? aboard : null;
         for (const sw of swHeldBy(ctx.state, ev.payload.id).sort(byId)) {
+          if (inVehicle) {
+            ctx.emit('piece.moved', { id: sw.id, loc: { kind: 'aboard', by: inVehicle } });
+            continue;
+          }
           const loc = lastLocOf(ctx.state, ev.payload.id);
           const ent = ctx.state.pieces[ev.payload.id]?.tags['lastEnt'] as 'foxhole' | 'trench' | 'ditch' | undefined;
           const wire = ctx.state.pieces[ev.payload.id]?.tags['lastWire'] as 'on' | 'beneath' | undefined;

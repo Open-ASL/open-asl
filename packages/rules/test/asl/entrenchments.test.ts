@@ -567,7 +567,7 @@ describe('Rout, rally and advance with entrenchments (B27.41, A10.5, A10.531, A1
     s = tele(engine, s, 'r', 'uN5', 'foxhole');
     const t = act(engine, s, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT' } });
     const shot = t.events.find((e) => e.type === 'sk2.ordnance.shot')!.payload as { drm: number; outcome: string };
-    expect(labels(t.events, 'sk2.ordnance.shot')).toContain('+2 TEM (entrenchment, in place of the hex TEM)');
+    expect(labels(t.events, 'sk2.ordnance.shot')).toContain('Case Q: +2 TEM (entrenchment, in place of the hex TEM)');
     expect(shot.outcome).toBe('hit');
     expect(t.events.some((e) => e.type === 'sk1.fire.result' && (e.payload as { unit: string }).unit === 'r')).toBe(true);
     expect(unitLabels(t.events, 'r').some((l) => /\+2 TEM/.test(l))).toBe(false);
@@ -582,7 +582,7 @@ describe('Rout, rally and advance with entrenchments (B27.41, A10.5, A10.531, A1
     const t = act(engine, s, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'uN5', targetType: 'ITT' } });
     const shot = t.events.find((e) => e.type === 'sk2.ordnance.shot')!.payload as { th: number; ch: number; drm: number; dr: [number, number]; outcome: string };
     // Original 2 +2 TEM (and the shot's other DRM) is at most the 88's CH number here.
-    expect(labels(t.events, 'sk2.ordnance.shot')).toContain('+2 TEM (entrenchment, in place of the hex TEM)');
+    expect(labels(t.events, 'sk2.ordnance.shot')).toContain('Case Q: +2 TEM (entrenchment, in place of the hex TEM)');
     expect(2 + shot.drm).toBeLessThanOrEqual(shot.ch);
     expect(shot.outcome).toBe('ch');
     const hit = t.events.find((e) => e.type === 'sk2.ordnance.hit')!.payload as { ch: boolean; drm: number };
@@ -606,7 +606,7 @@ describe('Rout, rally and advance with entrenchments (B27.41, A10.5, A10.531, A1
     const both = run([2, 3, 6, 5]);
     const th = shotOf(both).th;
     expect(shotOf(both).outcome).toBe('hit');
-    expect(labels(both.events, 'sk2.ordnance.shot')).not.toContain('+2 TEM (entrenchment, in place of the hex TEM)');
+    expect(labels(both.events, 'sk2.ordnance.shot')).not.toContain('Case Q: +2 TEM (entrenchment, in place of the hex TEM)');
     expect(hitUnits(both).sort()).toEqual(['b', 'r']);
     expect(unitLabels(both.events, 'b').some((l) => /\+2 TEM/.test(l))).toBe(false);
     // A DR that hits by one or two: r is hit, b is not.
@@ -703,10 +703,14 @@ describe('A hidden own foxhole and the other seat (A12.33, B27.12, B27.41)', () 
     expect(w.events.find((e) => e.type === 'asl.fort.revealed')?.payload).toMatchObject({ reason: 'grown', counter: { hex: 'uM6', kind: 'foxhole' } });
     expect(types.indexOf('asl.fort.revealed')).toBeLessThan(types.indexOf('asl.entrench.attempt'));
     expect(fortificationView(win.engine.env(w.state), 'ru')).toMatchObject([{ hex: 'uM6', kind: 'foxhole', capacity: 2 }]);
-    // Nothing of it reaches the Russian before the reveal: the attempt's "2S" is told after it.
+    // Nothing of it reaches the Russian before the reveal: the attempt's "2S" is told after it. The digger is beneath the
+    // counter as it is revealed, so the reveal reaches him as the change of his view it makes (the counter and the squad's
+    // place beneath it), whether as the event or as a patch.
     const ru1 = stream(win.engine, 'ru', w0, w);
-    const shownAt = ru1.findIndex((e) => e.type === 'asl.fort.revealed');
+    const shownAt = ru1.findIndex((e) => JSON.stringify(e.payload).includes('ge.fort1'));
     expect(shownAt).toBeGreaterThanOrEqual(0);
+    expect(['asl.fort.revealed', 'view.patch']).toContain(ru1[shownAt]!.type);
+    expect(shownAt).toBeLessThan(ru1.findIndex((e) => e.type === 'asl.entrench.attempt'));
     expect(JSON.stringify(ru1.slice(0, shownAt))).not.toMatch(/ge\.fort1|capacity/);
     expect(ru1.find((e) => e.type === 'asl.entrench.attempt')?.payload).toMatchObject({ success: true, capacity: 2 });
     folds(win.engine, 'ru', w0, w);
@@ -817,5 +821,45 @@ describe('Labor across Player Turns (B24.8)', () => {
     }
     expect(s.attacker).toBe('ge');
     expect(parseLabor(s.pieces['r']!.tags['labor'])).toEqual({ task: 'entrench:uN5', drm: -1 });
+  });
+});
+
+describe('A foxhole dug beneath a stack the enemy may not inspect (A2.9, A12.16, B27.11, B27.12)', () => {
+  // The only Russian is broken: no Good Order unit of his sees the German stack in N5, so he may not inspect it (A12.16).
+  // The Armored Car stays on top, above the foxhole with the squad beneath it: the foxhole is one of the counters beneath.
+  const stream = (engine: Eng, viewer: string | null, before: GameState, t: { events: unknown[] }) => engine.redactTransition(viewer, (x) => redactState(engine, x, viewer), before, t.events as never);
+  const fortsOf = (s: GameState) => JSON.stringify(s.ext['asl.fortifications'] ?? null);
+  const bed = () => game([{ id: 'ac', def: 'ge.psw2341', side: 'ge', hex: 'uN5', tags: { vca: 3, ca: 3 } }, ge('g', 'uN5'), { ...ru('r', 'uA1'), tags: { broken: true } }], { dice: [1, 1] });
+  /** No step of the transition shows the Russian (or the public) the foxhole, and his stream folds into his final view. */
+  const unseen = (engine: Eng, before: GameState, t: { state: GameState; events: unknown[] }) => {
+    for (const viewer of ['ru', null]) {
+      expect(fortsOf(redactState(engine, t.state, viewer)), `${viewer}`).toBe(JSON.stringify({ counters: [] }));
+      const shown = stream(engine, viewer, before, t);
+      expect(JSON.stringify(shown), `${viewer}`).not.toMatch(/ge\.fort1|foxhole/);
+      const folded = engine.applyEvents(redactState(engine, before, viewer), shown);
+      expect(fortsOf(folded), `${viewer}`).toBe(fortsOf(redactState(engine, t.state, viewer)));
+      expect({ ...folded, seq: 0 }, `${viewer}`).toEqual({ ...redactState(engine, t.state, viewer), seq: 0 });
+    }
+    // The owner is told everything.
+    expect(JSON.stringify(stream(engine, 'ge', before, t))).toMatch(/ge\.fort1/);
+  };
+
+  it('a squad entrenching beneath its own Armored Car: the new foxhole is never shown to the other side', () => {
+    const { engine, state } = bed();
+    const t = act(engine, state, { type: 'entrench.attempt', loc: 'uN5', attempts: [{ unit: 'g' }] });
+    expect(t.events.find((e) => e.type === 'asl.entrench.attempt')?.payload).toMatchObject({ success: true, capacity: 1 });
+    expect(loc(t.state, 'g')).toEqual({ kind: 'hex', hex: 'uN5', pos: { ent: 'foxhole' } });
+    expect(fortCounters(engine.env(t.state))).toMatchObject([{ id: 'ge.fort1', kind: 'foxhole', hex: 'uN5', hidden: false }]);
+    unseen(engine, state, t);
+  });
+
+  it('the same on a hidden empty foxhole: grown to 2S it is placed openly, yet still beneath the Armored Car (B27.12, A12.33)', () => {
+    const { engine, state } = bed();
+    const s = place(engine, state, 'ge', [fox('uN5', 1, true)]);
+    const t = act(engine, s, { type: 'entrench.attempt', loc: 'uN5', attempts: [{ unit: 'g' }] });
+    expect(t.events.find((e) => e.type === 'asl.entrench.attempt')?.payload).toMatchObject({ success: true, capacity: 2 });
+    expect(loc(t.state, 'g')).toEqual({ kind: 'hex', hex: 'uN5', pos: { ent: 'foxhole' } });
+    expect(fortCounters(engine.env(t.state))).toMatchObject([{ id: 'ge.fort1', revealed: true, capacity: 2 }]);
+    unseen(engine, s, t);
   });
 });

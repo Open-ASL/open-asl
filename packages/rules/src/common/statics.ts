@@ -81,10 +81,18 @@ export interface SmcDef extends CounterBase {
    * Range. Wounded, his counter is flipped to its 1-3-8 side (A17.1). Never in a Starter Kit counter set.
    */
   hero?: { fp: number; range: number };
+  /**
+   * Full ASL: a Commissar (ASLRB A25.22, A25.224), the VASL Commissar layer's 10-0, 9-0 and 8+1. His rules are
+   * `asl/commissar.ts`; never in a Starter Kit counter set (a card's Commissar is a SSR on a plain leader).
+   */
+  commissar?: true;
 }
 
-/** Machine guns, flamethrowers and demolition charges (SK1), light mortars and light anti-tank weapons (SK2 ordnance SW). */
-export type SwType = 'LMG' | 'MMG' | 'HMG' | 'FT' | 'DC' | 'MTR' | 'BAZ' | 'PSK' | 'PIAT' | 'ATR' | 'PF' | 'BMG' | 'CMG' | 'AAMG' | 'RMG';
+/**
+ * Machine guns, flamethrowers and demolition charges (SK1), light mortars and light anti-tank weapons (SK2 ordnance SW); full
+ * ASL's U.S. recoilless rifles, SW that fire on the C3 To Hit Table (ASLRB C12.1).
+ */
+export type SwType = 'LMG' | 'MMG' | 'HMG' | 'FT' | 'DC' | 'MTR' | 'BAZ' | 'PSK' | 'PIAT' | 'ATR' | 'PF' | 'BMG' | 'CMG' | 'AAMG' | 'RMG' | 'Radio' | 'Phone' | 'RCL' | 'MOLP';
 
 export interface SwDef extends CounterBase {
   kind: 'sw';
@@ -93,7 +101,7 @@ export interface SwDef extends CounterBase {
    * Ordnance SW (SK4 4.4, 4.5): they secure a hit before resolving on the IFT. A Light Mortar has
    * its caliber ("50*": 50, '*'), the range in brackets on the counter and any Special Ammo.
    */
-  ordnance?: { caliber: number; barrel?: 'L' | 'LL' | '*'; minRange?: number; maxRange?: number; specialAmmo?: SpecialAmmoDef[] };
+  ordnance?: { caliber: number; barrel?: 'L' | 'LL' | '*'; minRange?: number; maxRange?: number; specialAmmo?: SpecialAmmoDef[]; ir?: IrAmmo };
   fp: number;
   range: number;
   pp: number;
@@ -113,14 +121,29 @@ export interface SwDef extends CounterBase {
    * Light Anti-Tank Weapon with its own To Hit Table on the counter back (SK4 4.4): the TH# per range
    * from 0, and the HEAT To Kill number. `fp` is the IFT column of a hit on Infantry in a building.
    */
-  latw?: { th: number[]; tk?: number };
+  latw?: {
+    th: number[];
+    tk?: number;
+    /** Full ASL: Special Ammo printed on the counter ("WP6" on the BAZ 45, ASLRB C13.46) with its Depletion Number. */
+    specialAmmo?: SpecialAmmoDef[];
+  };
+  /**
+   * A radio or Field Phone (ASLRB C1.2, C1.23): the Radio Contact value printed beside the ∆, with `fp` and `range` 0.
+   * Where the value varies with the date (the Russian 6/7/8, C1.2 EX) the back lists the dates: `steps` in date order,
+   * the first with no `from`. A radio breaks down on an Original Contact or Maintenance DR of 12 (C1.22); a Field Phone
+   * prints X12 (`x`), read as a B# under the optional C1.24.
+   */
+  contact?: { steps: { n: number; from?: { year: number; month?: number } }[] };
 }
 
-/** Ordnance types; BAZ/PSK/PIAT are Light Anti-Tank Weapons seen as ordnance (`ordnanceOf`). */
-export type GunType = 'AA' | 'AT' | 'INF' | 'ART' | 'MTR' | 'BAZ' | 'PSK' | 'PIAT' | 'PF' | 'MG' | 'ATR';
+/**
+ * Ordnance types; BAZ/PSK/PIAT are Light Anti-Tank Weapons seen as ordnance (`ordnanceOf`). RCL: a full ASL recoilless rifle
+ * (ASLRB C2.22, C12), a German Gun or a U.S. SW seen as ordnance.
+ */
+export type GunType = 'AA' | 'AT' | 'INF' | 'ART' | 'MTR' | 'BAZ' | 'PSK' | 'PIAT' | 'PF' | 'MG' | 'ATR' | 'RCL' | 'MOLP';
 
-/** Ordnance ammunition types (SK4 6.2). */
-export type AmmoKind = 'HE' | 'AP' | 'HEAT' | 'APCR' | 'APDS' | 'SMOKE' | 'WP';
+/** Ordnance ammunition types (SK4 6.2); Canister is full ASL's alone (ASLRB C8.4: the Starter Kit counter sets leave it out). */
+export type AmmoKind = 'HE' | 'AP' | 'HEAT' | 'APCR' | 'APDS' | 'SMOKE' | 'WP' | 'CANISTER';
 
 /**
  * One Special Ammo entry on a counter (SK4 6.2): "s7" is Smoke with Depletion Number 7; "A5²/4³/3⁴"
@@ -128,6 +151,9 @@ export type AmmoKind = 'HE' | 'AP' | 'HEAT' | 'APCR' | 'APDS' | 'SMOKE' | 'WP';
  * with no `from` applies from the start of the war. Before the first dated step the ammo is not
  * available. `theater` limits it to one theater ("P": PTO only).
  */
+/** IR availability (ASLRB C8.7, E1.93): always (true), or from a date (VASL's "IR^2+": 1942 on). */
+export type IrAmmo = true | { from: { year: number; month?: number } };
+
 export interface SpecialAmmoDef {
   kind: AmmoKind;
   steps: { n: number; from?: { year: number; month?: number } }[];
@@ -161,6 +187,8 @@ export interface GunDef extends CounterBase {
    * Depletion Number. A listed HE or AP is limited even where the caliber's scoring allows it.
    */
   specialAmmo?: SpecialAmmoDef[];
+  /** IR listed on the counter (ASLRB C8.7, E1.93): Illuminating Rounds, with no Depletion Number. */
+  ir?: IrAmmo;
   /** "No IF" on the counter: the Gun may not use Intensive Fire (SK4 3.2.4). */
   noIntensive?: boolean;
   /**
@@ -186,9 +214,27 @@ export interface GunDef extends CounterBase {
   maxRange?: number;
   /** Breakdown number; Guns without one have an inherent B# of 12 (SK4 6.12). */
   b?: number;
+  /** The B# is circled: Low Ammo on an Original To Hit DR ≥ it and < 12 (ASLRB D3.71). */
+  lowAmmo?: boolean;
   /** Repair dr (Guns repair on a 1) and whether an original repair dr of 6 removes it. */
   repair?: number;
   removeOnRepair6?: boolean;
+  /**
+   * Full ASL Gun movement (ASLRB C10), never read by the Starter Kit. `mCircled`: the M# is circled (bold in the Ordnance
+   * Listing), so (un)hooking costs two-thirds of the towing vehicle's MP (C10.11, C10.12). `nm`/`rfnm`: No Movement and
+   * Restricted Fire, No Movement (C10.25, C10.26). `hd`: horse-drawn, never towed by a motorized vehicle (Ordnance Listing
+   * key "h-d"); `towNa`: "Tow NA". `lf`: Limbered Fire (C10.24), with what the limbered side prints differently (barrel length,
+   * ROF, B#, mount; `tkUnlimbered`: the Basic To Kill Number still comes from the unlimbered side, British Ordnance Note C).
+   * `portee`: the vehicles that may carry it en portee and when, and whether it may then use Portee Fire (C10.5, C10.54;
+   * the Ordnance Notes).
+   */
+  mCircled?: boolean;
+  nm?: boolean;
+  rfnm?: boolean;
+  hd?: boolean;
+  towNa?: boolean;
+  lf?: { barrel?: 'L' | 'LL' | '*'; rof?: number; b?: number; mount: Mount; tkUnlimbered?: boolean };
+  portee?: { vehicles: string[]; from: { year: number; month?: number }; to: { year: number; month?: number }; fire: boolean };
 }
 
 /** Vehicle turret types (SK4 7.2): Fast, Slow, Restricted Slow, One Man Turret, or Non-Turreted (bow-mounted MA). */
@@ -214,6 +260,16 @@ export interface VehicleDef extends CounterBase {
   name: string;
   /** Fully Tracked (oval behind the MP) or an Armored Car (circle). */
   tracked: boolean;
+  /**
+   * Full ASL: the movement type when it is neither Fully Tracked nor an Armored Car (ASLRB D1.14 the circle-oval of a
+   * Halftrack, D1.15 the figure eight of a Truck). Absent on every Starter Kit vehicle. Until the Chapter B vehicle terrain
+   * costs exist, both move at the non-tracked rates.
+   */
+  movementType?: 'halftrack' | 'truck';
+  /** Full ASL: the "#PP" on the counter, its Passenger capacity (ASLRB D1.5, D6.1). Absent on a vehicle that carries none. */
+  pp?: number;
+  /** Full ASL: the "T#" on the counter, its Towing Number (ASLRB D1.5, C10.1): it may tow a Gun whose M# is ≥ it. */
+  tow?: number;
   /** Movement Point allowance. */
   mp: number;
   /** A red MP number: Mechanical Reliability, a DR on each start (SK4 3.3.2). */
@@ -222,7 +278,10 @@ export interface VehicleDef extends CounterBase {
   stallOn11?: boolean;
   /** The unit letter's box (low) or circle (high) in the counter's upper left (SK4 7.6). */
   groundPressure: 'low' | 'normal' | 'high';
-  /** An unarmored vehicle (no Armor Factors printed: trucks, jeeps; ASLRB D1.1). None is in the counter set yet. */
+  /**
+   * An unarmored vehicle: two ★ beneath the MP instead of Armor Factors (ASLRB D1.21: trucks, jeeps, unarmored halftracks);
+   * its `af` is all 0 and the ★ colours give its Target Size (D1.7).
+   */
   unarmored?: true;
   /** Armor Factors (SK4 7.1), the turret's already stepped along the AF ladder for the circle/square marks. */
   af: { hull: ArmorFacings; turret: ArmorFacings };
@@ -275,8 +334,12 @@ export interface VehicleDef extends CounterBase {
   cvp: number;
   /** The vehicle's identifying letter or number on the counter. */
   unitId?: string;
-  /** Crew Survival number (full ASL; informational). */
+  /** Crew Survival number (full ASL, ASLRB D5.6): a Final DR ≤ it after the vehicle's elimination puts its crew beneath the wreck. */
   cs?: number;
+  /** The CS# is red (ASLRB D5.7 Brew Ups): -1 to the Final To Kill DR for Burning Wreck determination only (C7.7 note A). */
+  csRed?: boolean;
+  /** The CS# is printed in lower case (ASLRB D5.6): the vehicle has no Crew Survival; the number is for its Passengers/Riders. */
+  csPassengersOnly?: boolean;
   /** The Vehicle Note number in the kit's notes booklet. */
   note?: number;
 }
@@ -599,7 +662,15 @@ export interface SideSetup {
   elr: number;
   /** A nationality's own ELR where the card prints one per group (S9: Americans 5, British 3); others use `elr`. */
   elrs?: Record<string, number>;
+  /**
+   * Full ASL: the country the side's Allied Minor counters stand for (ASLRB A25.9: Greek or Yugoslav forces opposing an
+   * all-Italian OB have their broken MMC's Morale one higher).
+   */
+  minorNation?: MinorNation;
 }
+
+/** The minor countries whose forces the Allied Minor counters represent (ASLRB A25.9, footnote 43). */
+export type MinorNation = 'polish' | 'belgian' | 'dutch' | 'norwegian' | 'greek' | 'yugoslav';
 
 export interface Statics {
   map: GameMap;
@@ -692,7 +763,12 @@ export interface ScenarioDef {
   needs?: string[];
   /** `columns` limits the playable hexrows of a board, e.g. ['A', 'V']. */
   /** `rows`: the playable hex numbers when the card cuts a board across ("hexes A-Q numbered ≤ 6"). */
-  boards: { board: string; position: string; rotation?: 0 | 180; columns?: [string, string]; rows?: [number, number] }[];
+  /**
+   * `art`: board art this scenario's map draws beyond what its rules pick (packages/content/src/boardArt.ts): `base`, a
+   * whole other drawing of the board (a scenario map with a river drawn in); `overlays`, transparent layers laid on it in
+   * order (woods drawn as rubble). Each names one of the board's art layers.
+   */
+  boards: { board: string; position: string; rotation?: 0 | 180; columns?: [string, string]; rows?: [number, number]; art?: { base?: string; overlays?: string[] } }[];
   /**
    * Which board-relative side (row 1 = N, column A = W) each scenario direction names, when the
    * card's north arrow is not the boards' own north. Edges in forces / VC use scenario directions.
@@ -852,9 +928,10 @@ export interface ScenarioForce {
         hexes: HexId[];
         description?: string;
         constraints?: SetupConstraint[];
-        /** Vehicles of a fixed setup: their Vehicle Covered Arc (hexspine 0-5, default 0) and whether they start Crew Exposed (SK3). */
+        /** Vehicles of a fixed setup: their Vehicle Covered Arc (hexspine 0-5, default 0), whether they start Crew Exposed, and whether they start in Motion (SK3). */
         vca?: number;
         ce?: boolean;
+        motion?: true;
       }
     | { kind: 'area'; description: string; hexes: HexId[]; maxMmcPerHex?: number; constraints?: SetupConstraint[] }
     | {
@@ -874,6 +951,11 @@ export interface ScenarioForce {
          * it waits until then.
          */
         appear?: boolean;
+        /**
+         * The card lets the force enter "on/after" `turn`: a unit that has not entered by the end of an APh of its side is
+         * due again the next Player Turn instead of being eliminated (ASLRB A2.5 otherwise requires entry on that turn).
+         */
+        orLater?: true;
       }
     /**
      * Placed by a dice roll from a chosen hex (S22 SSR 1: stacks scattered around a "rendezvous" hex); the

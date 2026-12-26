@@ -984,11 +984,15 @@ input[type='checkbox'] { accent-color: var(--brass); width: 16px; height: 16px; 
 .board-pane:has(.cc-overlay) .dice-tray { display: none; }
 .hud { z-index: 11; }
 .cc-panel {
-  width: min(1120px, 100%); max-height: 100%; overflow: auto; display: grid; grid-template-rows: auto auto 1fr auto; gap: 10px;
+  width: min(1120px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 10px;
   background: linear-gradient(180deg, rgba(16, 20, 16, 0.97), rgba(10, 12, 10, 0.95)); border: 1px solid var(--line-hi); border-top: 4px solid var(--side);
   border-radius: 6px; padding: 14px 16px 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 40px color-mix(in srgb, var(--side) 25%, transparent);
   animation: rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; scrollbar-width: thin; user-select: none; -webkit-user-select: none;
 }
+/* Every part keeps its full height: on a short screen the panel scrolls instead of squeezing the body, whose attack
+   cards would otherwise spill over the footer and take the taps meant for its buttons. */
+.cc-panel > * { flex: none; }
+.cc-panel > .cc-body { flex: 1 0 auto; }
 .cc-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .cc-head .kicker { font-family: var(--font-head); letter-spacing: 0.3em; text-transform: uppercase; color: var(--brass); font-size: 12px; }
 .cc-head .cc-title { font-family: var(--font-display); font-size: 26px; line-height: 1; color: var(--side); }
@@ -1023,6 +1027,15 @@ input[type='checkbox'] { accent-color: var(--brass); width: 16px; height: 16px; 
 .cc-unit i { background: #333a33; font: 600 9px var(--font-head); display: grid; place-items: center; text-align: center; overflow: hidden; }
 .cc-unit small { font: 700 9px var(--font-head); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
 .cc-unit.small img, .cc-unit.small i { width: 40px; height: 40px; }
+.cc-face { position: relative; display: block; line-height: 0; }
+/* A pinned unit: a red tab on the counter's top edge, like a label extension, leaving the counter uncovered. */
+.cc-pinned {
+  position: absolute; left: 0; right: 0; bottom: 100%; padding: 2px 0 1px; line-height: 1; text-align: center; pointer-events: none;
+  font: 700 8px var(--font-head) !important; letter-spacing: 0.08em; text-transform: uppercase; color: #fff;
+  background: var(--red-hi); border-radius: 3px 3px 0 0; box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.5);
+}
+/* Room above a row that holds a pinned unit, so its tab stays inside the zone and the row's counters stay level. */
+.cc-zone:has(.cc-pinned), .cc-stack:has(.cc-pinned), .cc-wd-unit:has(.cc-pinned) { padding-top: 15px; }
 .cc-unit.grab { cursor: grab; }
 .cc-unit.grab:hover img { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--brass-hi), 0 4px 8px rgba(0, 0, 0, 0.7); }
 .cc-unit.lifted { opacity: 0.35; }
@@ -1144,7 +1157,8 @@ p.cc-hint { margin: 0; text-transform: none; letter-spacing: 0.02em; font-size: 
 .aw-chits { display: inline-flex; gap: 2px; }
 .aw-chit { width: 26px; height: 26px; border-radius: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
 .aw-more { color: var(--brass); font-size: 10px; }
-.aw-label { max-width: 76px; }
+/* A word longer than the tile (a hex list, a counter name) breaks rather than running out of its tile, unmeasured. */
+.aw-label { max-width: 76px; overflow-wrap: anywhere; }
 /* Pushed in from an edge: a line back to what was right-clicked. */
 .aw-tether { position: absolute; height: 2px; margin-top: -1px; transform-origin: 0 50%; background: var(--brass); opacity: 0.55; pointer-events: none; }
 .aw-anchor {
@@ -1157,7 +1171,7 @@ p.cc-hint { margin: 0; text-transform: none; letter-spacing: 0.02em; font-size: 
 
 /* ================================================================== stack peek (hover a stack) */
 .stack-peek {
-  position: absolute; z-index: 7; pointer-events: none;
+  position: absolute; z-index: 7; pointer-events: none; overflow-y: auto; overscroll-behavior: contain;
   background: rgba(10, 12, 10, 0.94); border: 1px solid var(--line-hi); border-left: 3px solid var(--brass); border-radius: 3px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75); padding: 8px 10px; animation: rise 0.15s ease-out;
 }
@@ -1181,9 +1195,14 @@ p.cc-hint { margin: 0; text-transform: none; letter-spacing: 0.02em; font-size: 
 
 /* interactive stack card: the pointer can move onto it to pick chits */
 .stack-peek.interactive { pointer-events: auto; }
-.stack-peek .peek-close { position: absolute; top: 3px; right: 3px; z-index: 1; padding: 0 6px; min-height: 0; line-height: 20px; font-size: 12px; color: var(--muted); background: transparent; border: 0; box-shadow: none; cursor: pointer; }
+.stack-peek .peek-close { position: sticky; top: 3px; float: right; margin: -5px -7px 0 4px; z-index: 1; padding: 0 6px; min-height: 0; line-height: 20px; font-size: 12px; color: var(--muted); background: transparent; border: 0; box-shadow: none; cursor: pointer; }
 .stack-peek .peek-close:hover { color: var(--text); }
-.stack-peek .peek-close + .peek-top { padding-right: 18px; }
+/* A hover card takes no pointer events, so it never scrolls: cut to the playing area, it ends in a note pinned at its foot. */
+.stack-peek:not(.interactive) { overflow-y: hidden; }
+.stack-peek .peek-more {
+  position: sticky; bottom: 0; z-index: 1; margin: 6px -10px -8px; padding: 14px 10px 6px; font-size: 11px; color: var(--muted);
+  background: linear-gradient(rgba(10, 12, 10, 0), rgba(10, 12, 10, 0.98) 45%);
+}
 .stack-peek.interactive .peek-row > button {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 6px; border-radius: 4px; text-align: left;
   background: transparent; border: 1px solid transparent; color: var(--text); font: inherit; cursor: pointer; box-shadow: none;
@@ -1244,7 +1263,8 @@ p.cc-hint { margin: 0; text-transform: none; letter-spacing: 0.02em; font-size: 
 .keys .plus { color: var(--muted); margin: 0 4px; }
 kbd { display: inline-block; min-width: 1.6em; padding: 2px 6px; text-align: center; font-family: var(--font-head); font-size: 11px; letter-spacing: 0.06em; color: var(--brass-hi); background: var(--panel); border: 1px solid var(--line-hi); border-bottom-width: 2px; border-radius: 4px; }
 .set-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; backdrop-filter: blur(2px); }
-.set-panel { width: min(440px, calc(100vw - 32px)); background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line-hi); border-radius: 8px; padding: 16px 18px 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); animation: rise 0.25s cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* A dialog never runs past the window: taller than it (the shortcut list on a short screen), it scrolls inside. */
+.set-panel { max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; width: min(440px, calc(100vw - 32px)); background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line-hi); border-radius: 8px; padding: 16px 18px 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); animation: rise 0.25s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .set-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .set-head .kicker { font-family: var(--font-head); letter-spacing: 0.3em; text-transform: uppercase; color: var(--brass); font-size: 13px; }
 .set-panel section { padding: 10px 0 4px; border-top: 1px solid var(--line); }
@@ -1631,7 +1651,9 @@ button.google:hover:not(:disabled) { filter: none; background: #f2f2f2; }
 .deploy.person { flex-direction: column; align-items: flex-start; gap: 10px; }
 .side-pick { display: flex; align-items: center; gap: 10px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.save-warning { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 70; padding: 8px 14px; background: var(--red); color: #fff; border-radius: 4px; font: 600 12px var(--font-head); letter-spacing: 0.08em; text-transform: uppercase; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+/* The warning banners stack in one column centred over the playing area: two at once never cover each other. */
+.save-warnings { position: fixed; left: calc((100vw - var(--side-w)) / 2); bottom: 14px; transform: translateX(-50%); z-index: 70; max-width: calc(100vw - var(--side-w) - 24px); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.save-warning { padding: 8px 14px; background: var(--red); color: #fff; border-radius: 4px; font: 600 12px var(--font-head); letter-spacing: 0.08em; text-transform: uppercase; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
 
 /* match lists */
 .match-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -1763,11 +1785,20 @@ button.google:hover:not(:disabled) { filter: none; background: #f2f2f2; }
 /* The match strip (online seat, computer game) floats over the bottom of the board: the board's own bottom layer
    (hex readout, compass, dice, ROF choice) moves up above it rather than being hidden. */
 .game:has(~ .online-strip) { --strip-clear: 46px; }
-.online-strip { position: fixed; left: calc((100vw - var(--side-w)) / 2); bottom: 14px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 14px; background: color-mix(in srgb, var(--panel) 92%, black); border: 1px solid var(--line-hi); border-radius: 4px; font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
-/* The collapsed Orders button spans the bottom on phones; keep the status strip above it. */
+.online-strip { position: fixed; left: calc((100vw - var(--side-w)) / 2); bottom: 14px; transform: translateX(-50%); z-index: 58; display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 6px; background: color-mix(in srgb, var(--panel) 92%, black); border: 1px solid var(--line-hi); border-radius: 4px; font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+/* Stack error banners above .online-strip so they do not cover Claim / Concede buttons. */
+.online-strip ~ .save-warnings { bottom: 60px; }
+/* The collapsed Orders button spans the bottom on phones; keep the status strip and any warning above it. */
 @media (max-width: 900px) {
   :root.side-collapsed .online-strip { bottom: 56px; max-width: calc(100vw - 16px); }
+  :root.side-collapsed .save-warnings { bottom: 56px; max-width: calc(100vw - 16px); }
+  :root.side-collapsed .online-strip ~ .save-warnings { bottom: 102px; }
 }
+/* Below the dialogs (.set-backdrop, z-index 60): a briefing or settings dialog is never covered by the strip. Folded,
+   it keeps only whose move it is and the button that opens it out again. */
+.online-strip .strip-fold { padding: 2px 6px; min-width: 0; }
+.online-strip.folded { gap: 8px; padding-right: 10px; }
+.online-strip.folded > :not(.status):not(.strip-fold) { display: none; }
 .online-strip .status { font: 600 11px var(--font-head); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 .online-strip.mine { border-color: var(--green); }
 .online-strip.mine .status { color: var(--green); }
@@ -1832,6 +1863,9 @@ button.google:hover:not(:disabled) { filter: none; background: #f2f2f2; }
 .ledger-row .what { font-size: 13px; line-height: 1.3; }
 .ledger-row .meta { display: block; font-size: 11px; color: var(--muted); }
 .ledger-row .vp { font: 700 15px var(--font-head); color: var(--brass); }
+.ledger h4.ledger-group { margin: 10px 0 5px; font: 600 11px var(--font-head); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.ledger-row.struck .name, .ledger-row.struck .vp { text-decoration: line-through; opacity: 0.6; }
+.ledger .total .at-end { font-size: 11px; letter-spacing: 0.04em; text-transform: none; }
 @media (max-width: 640px) { .ledger { grid-template-columns: 1fr; } }
 .hex-readout .ctl { color: var(--side); }
 /* Rout Phase: why the routing unit may not step into the hex under the pointer, or that its rout may end there. */
@@ -1865,7 +1899,7 @@ button.google:hover:not(:disabled) { filter: none; background: #f2f2f2; }
 .ch-popout { font-size: 12px; letter-spacing: 0.04em; }
 /* The charts in a window of their own (/charts): the binder fills it. */
 .charts-window { position: fixed; inset: 0; display: grid; background: var(--panel); }
-.set-panel.charts.windowed { width: 100vw; height: 100vh; border: 0; border-radius: 0; box-shadow: none; animation: none; }
+.set-panel.charts.windowed { max-height: none; width: 100vw; height: 100vh; border: 0; border-radius: 0; box-shadow: none; animation: none; }
 .ch-page-body { flex: 1; overflow: auto; padding: 16px 18px 22px; animation: rise 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; align-items: start; }
 .set-panel .ch-card { background: rgba(0, 0, 0, 0.18); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px 14px; min-width: 0; }
@@ -2288,6 +2322,8 @@ button.google:hover:not(:disabled) { filter: none; background: #f2f2f2; }
 
 /* ================================================================== full ASL Withdrawal from Melee (ASLRB A11.2) */
 .cc-banner { border-left: 3px solid var(--brass); padding-left: 8px; }
+.cc-hth { display: flex; align-items: center; gap: 8px; }
+.cc-hth-counter { width: 40px; height: 40px; flex: none; }
 .cc-wd { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .cc-wd-side { display: grid; gap: 6px; align-content: start; }
 .cc-zone.wd, .cc-zone.solo { border-color: var(--line); background: rgba(0, 0, 0, 0.25); align-items: flex-start; }

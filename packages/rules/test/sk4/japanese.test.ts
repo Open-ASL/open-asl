@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Ctx, GameState, RuleModule } from '@asl/engine';
-import { FP, P as MP, attemptRally, attackCcv, ccAttackPreview, hiddenUnitsModule, hthActive, japaneseModule, sk2CoreModules, sk3CoreModules, type CheckGroupFn, type FireDeclaration, type FireMode, type ResolveFireFn, type SetupAction, type UnitFn } from '../../src';
+import { FP, P as MP, attemptRally, fpfCheck, attackCcv, ccAttackPreview, hiddenUnitsModule, hthActive, japaneseModule, sk2CoreModules, sk3CoreModules, type CheckGroupFn, type FireDeclaration, type FireMode, type ResolveFireFn, type SetupAction, type UnitFn } from '../../src';
 import { act, makeEngine, type PieceSpec } from '../fixtures';
 
 /**
@@ -16,6 +16,7 @@ const testHooks: RuleModule = {
       decisionKinds: ['phase'],
       resolve: (ctx, a) => void ctx.proc<CheckGroupFn>(MP.checkGroup)(ctx, a.units, { kind: a.kind, mod: a.mod, reason: 'test' }),
     });
+    r.action<Action & { unit: string; original: number }>({ type: 'test.fpf', decisionKinds: ['phase'], resolve: (ctx, a) => void fpfCheck(ctx, a.unit, a.original) });
     r.action<Action & { unit: string }>({ type: 'test.break', decisionKinds: ['phase'], resolve: (ctx, a) => ctx.proc<UnitFn>(MP.breakUnit)(ctx, a.unit) });
     r.action<Action & { unit: string; leader: string }>({ type: 'test.rally', decisionKinds: ['phase'], resolve: (ctx, a) => attemptRally(ctx, a.unit, a.leader, false, false) });
     r.action<Action & { decl: FireDeclaration; mode: FireMode }>({
@@ -162,6 +163,19 @@ describe('Japanese leaders (SK4 8.1.7)', () => {
     expect(piece(s, 'k').loc.kind).toBe('eliminated');
   });
 
+  it('take the FPF NMC by the same rule: the attack\u2019s original 12 kills, a failed check wounds, never a break', () => {
+    // The FPF NMC is a MC on the attack's own Original DR (SK1 3.3.1): no dice of its own, only the wound severity dr.
+    const { engine, state: s0 } = game([{ id: 'l', def: 'ja.L91', side: 'ja', hex: 'yK5' }, { id: 'k', def: 'ja.L80', side: 'ja', hex: 'yM5' }], { dice: [2] });
+    events = [];
+    let s = step(act(engine, s0, { type: 'test.fpf', unit: 'l', original: 12 }));
+    expect(piece(s, 'l').loc.kind).toBe('eliminated');
+    expect(outcomes('l')).toEqual(['eliminated']);
+    // 10 > 8 fails; wound severity dr 2: wounded, not broken.
+    s = step(act(engine, s, { type: 'test.fpf', unit: 'k', original: 10 }));
+    expect(piece(s, 'k').tags['wounds']).toBe(1);
+    expect(piece(s, 'k').tags['broken']).toBeUndefined();
+  });
+
   it('raise the morale of Japanese MMC with them by one, and are not replaced by ELR', () => {
     const { engine, state } = game([{ id: 'l', def: 'ja.L91', side: 'ja', hex: 'yK5' }, { id: 'a', def: 'ja.447', side: 'ja', hex: 'yK5' }, { id: 'b', def: 'ja.447', side: 'ja', hex: 'yM5' }]);
     const env = engine.env(state);
@@ -302,6 +316,61 @@ describe('Miscellaneous (SK4 8.1.8)', () => {
     expect(attacks.map((a) => a.side).sort()).toEqual(['am', 'ja']);
     for (const a of attacks) expect(a.killLabels).toEqual(['Hand-to-Hand']);
     expect(attacks.find((a) => a.side === 'am')!.kill).toBe(8);
+  });
+
+  it('8.1.8.4: in a simultaneous Hand-to-Hand CC, a Japanese attack keeps the Hand-to-Hand chart when the other attack eliminates its units', () => {
+    // The Marines roll first and kill the 4-4-7 (3:2, HtH kill 8, DR 2); the 4-4-7's own attack is simultaneous, so it
+    // is still made on the Hand-to-Hand chart (1:2, kill 6, -1: DR 6 - 1 = 5 eliminates; the normal chart's 4 would not).
+    const { engine, state: s0 } = game([{ id: 'a', def: 'ja.447', side: 'ja', hex: 'yK5' }, { id: 'm', def: 'am.768', side: 'am', hex: 'yK5' }], {
+      firstSide: 'am',
+      startPhase: 'CCPh',
+      hexMarkers: { yK5: { melee: true, hth: true } },
+      dice: [1, 1, 3, 3, ...Array(20).fill(5)],
+    });
+    events = [];
+    let s = s0;
+    for (let i = 0; i < 10 && !emitted('sk1.cc.attack'); i++) {
+      const d = engine.currentDecision(s)!;
+      const l = engine.legalActions(s, d.owner);
+      const decl = l.find((a) => a.type === 'cc.declare' && (a as unknown as { attacks: unknown[] }).attacks.length > 0);
+      s = step(engine.submit(s, decl ?? l.find((a) => a.type === 'cc.arranged') ?? l[0]!));
+    }
+    const attacks = events.filter((e) => e.type === 'sk1.cc.attack').map((e) => e.payload as { side: string; kill: number; drm: number; result: string; killLabels?: string[] });
+    expect(attacks.map((a) => [a.side, a.kill, a.result])).toEqual([['am', 8, 'eliminated'], ['ja', 6, 'eliminated']]);
+    expect(attacks[1]!.killLabels).toEqual(['Hand-to-Hand']);
+    expect(piece(s, 'a').loc.kind).toBe('eliminated');
+    expect(piece(s, 'm').loc.kind).toBe('eliminated');
+    expect(s.hexMarkers['yK5']?.['hth']).toBeUndefined();
+  });
+
+  it('8.1.8.4: a Hand-to-Hand CC that ends with no Melee leaves no Hand-to-Hand behind for a later CC there', () => {
+    // The 7-6-8 advanced into the woods; the Japanese ambush (dr 1 -1 vs 6) and kill it (HtH 1:2, DR 2) before it can
+    // attack: no Melee is left.
+    const { engine, state: s0 } = game([{ id: 'a', def: 'ja.447', side: 'ja', hex: 'yK5' }, { id: 'm', def: 'am.768', side: 'am', hex: 'yK5', tags: { advancedInto: 'yK5' } }], {
+      firstSide: 'am',
+      startPhase: 'CCPh',
+      terrain: { yK5: { terrain: 'woods' } },
+      hexMarkers: { yK5: { cc: true } },
+      dice: [6, 1, 1, 1, ...Array(20).fill(5)],
+    });
+    events = [];
+    let s = s0;
+    for (let i = 0; i < 10 && piece(s, 'm').loc.kind !== 'eliminated'; i++) {
+      const d = engine.currentDecision(s)!;
+      const l = engine.legalActions(s, d.owner);
+      const decl = l.find((a) => a.type === 'cc.declare' && (a as unknown as { attacks: unknown[] }).attacks.length > 0);
+      s = step(engine.submit(s, decl ?? l.find((a) => a.type === 'cc.arranged') ?? l[0]!));
+    }
+    expect(emitted('sk4.ja.handToHand')).toBe(true);
+    expect(events.filter((e) => e.type === 'sk1.cc.attack').map((e) => (e.payload as { side: string }).side)).toEqual(['ja']);
+    expect(piece(s, 'm').loc.kind).toBe('eliminated');
+    expect(piece(s, 'a').loc).toMatchObject({ kind: 'hex', hex: 'yK5' });
+    expect(s.hexMarkers['yK5']?.['melee']).toBeUndefined();
+    expect(s.hexMarkers['yK5']?.['hth']).toBeUndefined();
+    // A Marine CC there in a later turn, with no Japanese attack or ambush, uses the normal chart.
+    const fresh = { ...s, pieces: { ...s.pieces, n: { ...s.pieces['m']!, id: 'n', loc: { kind: 'hex', hex: 'yK5' }, tags: {} } } } as GameState;
+    expect(hthActive(engine.env(fresh), 'yK5')).toBe(false);
+    expect(ccAttackPreview(engine.env(fresh), 'yK5', 'am', { attackers: ['n'], targets: ['a'] }).killNotes ?? []).not.toContain('Hand-to-Hand');
   });
 
   it('8.1.8.4: no Hand-to-Hand when the Marines attack and the Japanese neither attack nor ambush', () => {

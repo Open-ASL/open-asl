@@ -13,10 +13,12 @@ import { isOrchardRoad, isWoodsRoad } from '../sk1/terrain';
 import { BYPASS_CZ, type BypassCzFn } from './bypass';
 import { WA_CONTEST, forfeitWa, hasWa, waUnseenAcross, type WaContestFn } from './wallAdvantage';
 import { gun, inMelee, isBroken, isGoodOrder, mmc, pieceOf, setTags, smc } from '../sk1/status';
-import { volBreakEnabler, volBreakStepPending } from './volBreak';
+import { VOL_BREAK_REFUSED_EVENT, volBreakEnabler, volBreakStepPending, type VolBreakRefusedEvent } from './volBreak';
 import { blazeAt } from './fire';
+import { adjacent } from './disruption';
 import { T2, isEmplaced, isHidden } from '../sk2/status';
-import { T3, inMotion, vehicle as vehicleDef } from '../sk3/status';
+import { T3, inMotion, isAbandoned, vehicle as vehicleDef } from '../sk3/status';
+import { passengersOf } from './passengers';
 import { T4, isConcealed, standInDoneTags } from '../sk4/status';
 import { CZ_CASE_G, CZ_UNSEEN_LOSS, concealmentActive, type CaseGFn, dropConcealment, gainConcealment, type UnseenLossFn } from '../sk4/concealment';
 import { hiddenUnitsParams } from '../sk2/hiddenUnits';
@@ -125,6 +127,23 @@ export function czAt(env: QueryEnv, loc: LocId, side: SideId): Piece[] {
     .filter((p) => isCz(p) && p.side === side && p.loc.kind === 'hex' && locKey(p.loc) === loc)
     .sort(byId);
 }
+/**
+ * The stand-in a seat's view shows for an enemy "?" stack in a Location (`piece.standIn`: one concealed piece of the unknown
+ * def standing for every "?" and concealed unit there). Never in the true state.
+ */
+const isCzStandIn = (p: Piece): boolean => p.defId === UNKNOWN_DEF_ID && p.tags[T4.concealed] === true && p.loc.kind === 'hex';
+/**
+ * The "?" of `side` in a Location as any seat sees them: its "?" pieces, or in a seat's view the stand-in for the enemy's
+ * stack. A public condition reads these (a "?" stands there, real or Dummy alike: A12.1 footnote 18), so it reads the same on
+ * the truth and in each seat's view.
+ */
+export function czShownAt(env: QueryEnv, loc: LocId, side: SideId): Piece[] {
+  const cz = czAt(env, loc, side);
+  if (cz.length) return cz;
+  return Object.values(env.state.pieces)
+    .filter((p) => p.side === side && isCzStandIn(p) && locKey(p.loc as never) === loc)
+    .sort(byId);
+}
 /** The concealed real units of `side` in a Location: Infantry and vehicles (A12.2). */
 export function realConcealedAt(env: QueryEnv, loc: LocId, side: SideId): Piece[] {
   return Object.values(env.state.pieces)
@@ -154,6 +173,9 @@ export function czHoldsBig(env: QueryEnv, loc: LocId, side: SideId): boolean {
  */
 export function czLook(env: QueryEnv, loc: LocId, side: SideId): { big: boolean; ca?: number } {
   const cz = czAt(env, loc, side);
+  // In a seat's view the enemy's stack is its stand-in, which carries what the seat sees: 5/8" and its Covered Arc.
+  const standIn = cz.length ? undefined : czShownAt(env, loc, side)[0];
+  if (standIn) return standIn.tags['big'] === true ? { big: true, ...(typeof standIn.tags[CZ_CA] === 'number' ? { ca: standIn.tags[CZ_CA] as number } : {}) } : { big: false };
   const big = cz.some(isCz5) || czHoldsBig(env, loc, side);
   if (!big) return { big };
   // The "?" a 5/8" Dummy stack moving as a vehicle carries along, a moment behind it in the Location it left, show no Covered
@@ -296,13 +318,17 @@ export function removeDummies(ctx: Ctx, loc: LocId, side: SideId, reason: string
 // ---------------------------------------------------------------- the Concealment Table's ranges
 
 /**
- * A Good Order ground unit for "?" loss (A12.1, A12.14): Good Order Infantry, or a vehicle with an inherent crew. "A vehicle
- * that has neither an inherent crew, nor Passenger(s), nor Rider(s), is considered 'broken' for '?' gain/loss purposes",
- * so a crewed vehicle forces the loss. A wreck has no crew; no other vehicle is crewless while Abandonment (D5.4) is not in
- * play.
+ * A12.1: "A vehicle that has neither an inherent crew, nor Passenger(s), nor Rider(s), is considered 'broken' for '?'
+ * gain/loss purposes (i.e., such a vehicle can neither force loss of '?' nor block placement of '?')": a wreck, or an
+ * Abandoned vehicle (D5.41: its crew has left) with no Personnel aboard.
  */
-const isLossWatcher = (env: QueryEnv, e: Piece): boolean =>
-  isInfantry(env, e) ? !isBroken(e) && isGoodOrder(env, e) : isVehicleDef(defOf(env, e)) && e.tags['wreck'] !== true;
+const emptyVehicle = (env: QueryEnv, v: Piece): boolean => v.tags['wreck'] === true || (isAbandoned(v) && passengersOf(env, v.id).length === 0);
+
+/**
+ * A Good Order ground unit for "?" loss (A12.1, A12.14): Good Order Infantry, or a vehicle with an inherent crew (or
+ * Personnel aboard), which forces the loss (`emptyVehicle`).
+ */
+const isLossWatcher = (env: QueryEnv, e: Piece): boolean => (isInfantry(env, e) ? !isBroken(e) && isGoodOrder(env, e) : isVehicleDef(defOf(env, e)) && !emptyVehicle(env, e));
 
 /** Good Order enemy ground units of `side` with a LOS to a Location, and the nearest one's range (A12.121, A12.14). */
 export function goodOrderWatchers(env: QueryEnv, loc: LocId, side: SideId): { piece: Piece; range: number }[] {
@@ -316,7 +342,7 @@ export function goodOrderWatchers(env: QueryEnv, loc: LocId, side: SideId): { pi
 }
 
 /** Whether `reason` is a cause that costs the "?" at any range in a Good Order LOS (Case A/E: a PTC or worse, A12.14; attacked by a Sniper dr, A14.3). */
-const ANY_RANGE = new Set(['hit', 'sniper', 'berserk', 'overstacked', 'ife', 'range0', 'caseH', 'motion', 'vehicleHit', 'immobilized', 'smokeDispenser', 'pushed', 'wpNmc']);
+const ANY_RANGE = new Set(['hit', 'sniper', 'berserk', 'overstacked', 'ife', 'range0', 'caseH', 'motion', 'vehicleHit', 'immobilized', 'smokeDispenser', 'pushed', 'wpNmc', 'rcl']);
 /**
  * The vehicle row's causes that need a Good Order LOS within 16 hexes (A12.121: "≤ 16 ... ABCD", "≥ 17 ... AB"): Case C
  * (any other action) and Case D (an Opportunity Firer designation, a CA change). Every other cause (moving, Motion, firing,
@@ -670,7 +696,7 @@ function deniers(env: QueryEnv, loc: LocId, side: SideId): { range: number; los:
   const seen = new Set<string>();
   for (const e of Object.values(env.state.pieces)) {
     if (e.side !== enemy || e.loc.kind !== 'hex' || isHidden(e) || e.tags['prisoner'] !== undefined) continue;
-    const ground = isInfantry(env, e) ? !isBroken(e) : isCz(e) ? true : isVehicleDef(defOf(env, e)) && e.tags['wreck'] !== true;
+    const ground = isInfantry(env, e) ? !isBroken(e) : isCz(e) ? true : isVehicleDef(defOf(env, e)) && !emptyVehicle(env, e);
     if (!ground) continue;
     const from = locKey(e.loc);
     if (seen.has(from)) continue;
@@ -748,10 +774,25 @@ export function gainCase(env: QueryEnv, p: Piece): 'na' | 'dr' | 'free' {
   return 'free'; // Case J
 }
 
-/** The units of `side` that may gain "?" at the end of its Player Turn, before any Concealment dr (A12.12). */
+/**
+ * The units of `side` that may gain "?" at the end of its Player Turn, before any Concealment dr (A12.12). An Abandoned
+ * vehicle never does: with nothing aboard it counts as broken (A12.1; A12.12 "A unit can never gain '?' while broken"),
+ * and one that has lost its "?" "cannot regain a '?' while abandoned" (Q&A to A12.2).
+ */
 const gainCandidates = (env: QueryEnv, side: SideId) =>
   Object.values(env.state.pieces)
-    .filter((p) => p.side === side && p.loc.kind === 'hex' && isCzUnit(env, p) && !isConcealed(p) && !isHidden(p) && isGoodOrder(env, p) && !isBroken(p) && p.tags['berserk'] !== true)
+    .filter(
+      (p) =>
+        p.side === side &&
+        p.loc.kind === 'hex' &&
+        isCzUnit(env, p) &&
+        !isConcealed(p) &&
+        !isHidden(p) &&
+        isGoodOrder(env, p) &&
+        !isBroken(p) &&
+        p.tags['berserk'] !== true &&
+        !(isVehicleDef(defOf(env, p)) && isAbandoned(p)),
+    )
     .sort(byId);
 
 /**
@@ -1038,7 +1079,7 @@ export function hiddenBeneathCz(ctx: Ctx, loc: LocId, side: SideId) {
 }
 
 function bounce(ctx: Ctx, ms: MoveState, to: LocId, cost: number) {
-  ctx.emit('sk4.concealment.bounce', { units: ms.units, hex: hexOfLoc(to), side: ctx.state.attacker });
+  ctx.emit('sk4.concealment.bounce', { units: ms.units, hex: hexOfLoc(to), side: ctx.state.attacker, loc: to });
   // Entering from offboard: bumped back offboard, its MPh over, no Defensive First Fire at all (it may enter in the APh;
   // Q&A [K33-ML] to A12.15).
   if (!ms.hex || !statics(ctx).map.hex(hexOfLoc(ms.hex))) {
@@ -1202,7 +1243,7 @@ export const aslConcealmentModule: RuleModule = {
       layer: 900,
       apply(v, { hex, side }, env) {
         if (v || !concealmentActive(env)) return v;
-        return czLocs(env, side).some((loc) => czAt(env, loc, side).length > 0 && hasLos(env, loc, hex));
+        return czLocs(env, side).some((loc) => czShownAt(env, loc, side).length > 0 && hasLos(env, loc, hex));
       },
     });
 
@@ -1228,7 +1269,7 @@ export const aslConcealmentModule: RuleModule = {
 
     // Case K's +2 against a "?" stack is one DRM whatever is beneath it (A12.11, C6.2): a Dummy stack is not "a hex with no
     // known enemy" but a concealed target, as a real one is, so the shot reads alike.
-    r.contribute({ id: 'asl.cz.stackAt', query: 'concealment.stackAt', ref: 'ASLRB A12.11', apply: (v, { loc, side }, env) => v || czAt(env, loc, side).length > 0 });
+    r.contribute({ id: 'asl.cz.stackAt', query: 'concealment.stackAt', ref: 'ASLRB A12.11', apply: (v, { loc, side }, env) => v || czShownAt(env, loc, side).length > 0 });
     r.suppress<'ordnance.thDrm'>({
       id: 'asl.cz.noHipTarget',
       query: 'ordnance.thDrm',
@@ -1236,7 +1277,7 @@ export const aslConcealmentModule: RuleModule = {
       ref: 'ASLRB A12.11, C6.2',
       when: (sc, env) => {
         const enemy = otherSide(env.state, sc.side);
-        return !!enemy && czAt(env, sc.target, enemy).length > 0;
+        return !!enemy && czShownAt(env, sc.target, enemy).length > 0;
       },
     });
 
@@ -1253,7 +1294,7 @@ export const aslConcealmentModule: RuleModule = {
         if (v || !concealmentActive(env)) return v;
         const enemy = otherSide(env.state, sc.side);
         if (!enemy) return v;
-        return czAt(env, sc.target, enemy).length > 0 || Object.values(env.state.pieces).some((p) => p.side === enemy && !!gun(env, p) && (isConcealed(p) || isHidden(p)) && locOf(env.state, p) === sc.target);
+        return czShownAt(env, sc.target, enemy).length > 0 || Object.values(env.state.pieces).some((p) => p.side === enemy && !!gun(env, p) && (isConcealed(p) || isHidden(p)) && locOf(env.state, p) === sc.target);
       },
     });
 
@@ -1274,7 +1315,7 @@ export const aslConcealmentModule: RuleModule = {
         if (!enemy || !knownEnemyAt(env, sc.target, sc.side).length) return v;
         const unseen = (u: PieceId, hidden: boolean) => !!env.state.pieces[u] && (hidden ? isHidden(env.state.pieces[u]!) : isConcealed(env.state.pieces[u]!)) && !isVisibleTo(env, env.state.pieces[u]!, sc.side);
         const hidden = targets.filter((u) => unseen(u, true));
-        if (!czAt(env, sc.target, enemy).length) return hidden.length ? { present: v.present, units: [...v.units, ...hidden] } : v;
+        if (!czShownAt(env, sc.target, enemy).length) return hidden.length ? { present: v.present, units: [...v.units, ...hidden] } : v;
         return { present: true, units: [...targets.filter((u) => unseen(u, false)), ...hidden] };
       },
     });
@@ -1295,7 +1336,7 @@ export const aslConcealmentModule: RuleModule = {
         const enemy = otherSide(env.state, attack.side);
         // A "?" in a pillbox is attacked at full FP (B30.7), and these never halve for concealment (A12.13 EXC).
         if (!enemy || attack.ordnance || attack.residual || attack.mine || isPillboxLoc(attack.target)) return shown;
-        const cz = czAt(env, attack.target, enemy).map((p) => p.id);
+        const cz = czShownAt(env, attack.target, enemy).map((p) => p.id);
         return cz.length ? [...new Set([...shown, ...cz])] : shown;
       },
     });
@@ -1356,12 +1397,34 @@ export const aslConcealmentModule: RuleModule = {
     // the step's existence never tells that a unit is under the "?".
     // A hidden unit may break voluntarily too (beneath a "?" first: A12.31; Q&A [K33] to A12.14 & A12.3), so the step also
     // opens wherever the card lets the side hide a unit and a unit there could break (public: the card and the map).
+    // A10.41's ADJACENT clause as the breaking side sees it: every enemy "?" stack ADJACENT, real or Dummy (A12.1 footnote 18).
+    r.contribute({
+      id: 'asl.cz.volBreakCz',
+      query: 'rout.volBreakCz',
+      ref: 'ASLRB A10.41, A12.1',
+      apply(v, { unit }, env) {
+        const p = env.state.pieces[unit];
+        const loc = p && p.loc.kind === 'hex' ? locKey(p.loc) : null;
+        if (!concealmentActive(env) || !p || !loc) return v;
+        const enemy = otherSide(env.state, p.side);
+        const locs = czLocs(env, enemy).filter((l) => l !== loc && czShownAt(env, l, enemy).length > 0 && adjacent(env, loc, l));
+        return [...v, ...locs.map((l) => czShownAt(env, l, enemy)[0]!.id)];
+      },
+    });
+    // Declared beside Dummy stacks alone, a Voluntary Break is refused and they are revealed and removed (A10.41, A12.11).
+    r.on<VolBreakRefusedEvent>({
+      id: 'asl.cz.volBreakRefused',
+      event: VOL_BREAK_REFUSED_EVENT,
+      handler(ctx, ev) {
+        for (const loc of ev.payload.locs) if (isDummyStack(ctx, loc, ev.payload.side)) removeDummyStack(ctx, loc, ev.payload.side, 'volBreak');
+      },
+    });
     r.contribute({
       id: 'asl.cz.volBreakOpens',
       query: 'rout.volBreakOpens',
       ref: 'ASLRB A10.41, A12.1',
       apply: (v, { side }, env) =>
-        v || (concealmentActive(env) && (czLocs(env, side).some((loc) => czAt(env, loc, side).length > 0 && !inMelee(env, loc) && !blazeAt(env, loc) && !!volBreakEnabler(env, czAt(env, loc, side)[0]!)) || hiddenMayBreak(env, side))),
+        v || (concealmentActive(env) && (czLocs(env, side).some((loc) => czShownAt(env, loc, side).length > 0 && !inMelee(env, loc) && !blazeAt(env, loc) && !!volBreakEnabler(env, czShownAt(env, loc, side)[0]!)) || hiddenMayBreak(env, side))),
     });
     // B9.324: a claim of WA over a hexside a "?" stack may hold it over. The claimant proves a non-Dummy unit (shown, if all
     // are concealed); then the "?" side shows a non-Dummy unit or forfeits WA: the WA window, opened whenever a "?" stack is
@@ -2447,7 +2510,8 @@ function forceOut(ctx: Ctx, f: Forced, done: Set<PieceId>, side: SideId) {
 /** Every Location where `side` has a "?" or a concealed unit. */
 function czLocs(env: QueryEnv, side: SideId): LocId[] {
   const out = new Set<LocId>();
-  for (const p of Object.values(env.state.pieces)) if (p.side === side && p.loc.kind === 'hex' && (isCz(p) || (isConcealed(p) && isCzUnit(env, p)))) out.add(locKey(p.loc));
+  // A seat's view shows an enemy stack as its stand-in (`czShownAt`).
+  for (const p of Object.values(env.state.pieces)) if (p.side === side && p.loc.kind === 'hex' && (isCz(p) || isCzStandIn(p) || (isConcealed(p) && isCzUnit(env, p)))) out.add(locKey(p.loc));
   return [...out].sort();
 }
 
@@ -2468,11 +2532,15 @@ function detectionOnEntry(ctx: Ctx, ms: MoveState, to: LocId, cost: number): 'on
 export const CZ_OVR_DECISION = 'czOvr';
 export type CzOvrAction = Action & { type: 'cz.ovr'; ovr: boolean };
 
-/** Whether the moving stack could overrun the lone SMC just revealed in `to` at double the entry's MF (A12.15 "if possible", A4.15). */
+/**
+ * Whether the moving stack could overrun the lone SMC just revealed in `to` (A12.15 "if possible", A4.15). No MF beyond the
+ * entry's are needed: "Does a unit that reveals an SMC through Detection that wishes to do an Infantry OVR need to spend the
+ * additional MF ...? A. Additional MF NA." (Q&A [K33] to A4.15 & A12.15), so the stack needs only the entry's own MF.
+ */
 function ovrAfterDetection(env: QueryEnv, ms: MoveState, to: LocId, cost: number): boolean {
   if (ovrIllegal(env, { ...ms, units: ms.units.filter((u) => !isCz(env.state.pieces[u])) }, to) || !ovrTarget(env, to)) return false;
   const mmcs = ms.units.filter((u) => !!mmc(env, pieceOf(env, u)));
-  return mmcs.every((u) => (ms.allowance[u] ?? 0) - (ms.spent[u] ?? 0) >= 2 * cost);
+  return mmcs.every((u) => (ms.allowance[u] ?? 0) - (ms.spent[u] ?? 0) >= cost);
 }
 
 /**
@@ -2484,8 +2552,8 @@ function detectAt(ctx: Ctx, ms: MoveState, to: LocId, cost = 0): 'on' | 'gone' |
   const enemy = otherSide(ctx.state, ctx.state.attacker)!;
   const hidden = Object.values(ctx.state.pieces).some((p) => p.side === enemy && p.loc.kind === 'hex' && locKey(p.loc) === to && isHidden(p) && isCzUnit(ctx, p));
   if (!czAt(ctx, to, enemy).length && !hidden) return 'on';
-  // A unit allowed to enter an enemy Location in the MPh (berserk, A4.14) is not stopped.
-  if (ms.units.some((u) => ctx.state.pieces[u]?.tags['berserk'] === true)) return 'on';
+  // A unit allowed to enter an enemy Location in the MPh (berserk, a Human Wave Unit: A4.14, A25.232) is not stopped.
+  if (ms.units.some((u) => ctx.state.pieces[u]?.tags['berserk'] === true || ctx.state.pieces[u]?.tags['humanWave'] === 'active')) return 'on';
   // A Known enemy unit there already: the entry is no attempt on a concealed Location alone.
   if (Object.values(ctx.state.pieces).some((p) => p.side === enemy && p.loc.kind === 'hex' && locKey(p.loc) === to && isInfantry(ctx, p) && !isConcealed(p) && !isHidden(p))) return 'on';
   if (hidden) hiddenBeneathCz(ctx, to, enemy);
@@ -2514,7 +2582,7 @@ function detectAt(ctx: Ctx, ms: MoveState, to: LocId, cost = 0): 'on' | 'gone' |
   // question carries what the Random Selection showed (the SMC's counter, never its id), and the step resumes with it.
   let ovr = false;
   if (cost > 0 && revealed.length === 1 && smc(ctx, pieceOf(ctx, revealed[0]!)) && ovrAfterDetection(ctx, moveState(ctx) ?? ms, to, cost)) {
-    const a = (ctx.answer() ?? ctx.suspend({ kind: CZ_OVR_DECISION, owner: ctx.state.attacker, deadlineClass: 'interrupt', data: { loc: to, def: pieceOf(ctx, revealed[0]!).defId, from: ms.hex ?? null, mf: 2 * cost } })) as CzOvrAction;
+    const a = (ctx.answer() ?? ctx.suspend({ kind: CZ_OVR_DECISION, owner: ctx.state.attacker, deadlineClass: 'interrupt', data: { loc: to, def: pieceOf(ctx, revealed[0]!).defId, from: ms.hex ?? null, mf: cost } })) as CzOvrAction;
     if (a.ovr) {
       ctx.emit('asl.cz.ovr', { loc: to, smc: revealed[0]! });
       if (realConcealedAt(ctx, to, enemy).length) {
@@ -2585,7 +2653,7 @@ function hiddenPaatcUnits(env: QueryEnv, loc: LocId, side: SideId): Piece[] {
  * that side stands there, or the card lets that side hold a hidden unit or Gun there (`hiddenSpotAmong`), whether one is
  * there or not (A12.1 footnote 18).
  */
-const paatcWindowOpens = (env: QueryEnv, loc: LocId, side: SideId): boolean => czAt(env, loc, side).length > 0 || hiddenSpotAmong(env, side, [loc]);
+const paatcWindowOpens = (env: QueryEnv, loc: LocId, side: SideId): boolean => czShownAt(env, loc, side).length > 0 || hiddenSpotAmong(env, side, [loc]);
 
 /** A vehicle counts as "unbroken" for "?" loss unless it has no crew left to see with (A12.1). */
 const unbrokenVehicle = (env: QueryEnv, ms: MoveState) =>
@@ -2798,8 +2866,14 @@ export const aslCzDetectModule: RuleModule = {
     r.procedure<MoveEnterFn>(MOVE_ENTER, (next) => (ctx, ms, to, cost, woods, extra) => {
       const r = concealmentActive(ctx) ? detectionOnEntry(ctx, ms, to, cost) : 'on';
       if (r === 'done') return;
-      // The SMC revealed alone is overrun: the OVR NTC and the entry at double the MF (A12.15, A4.15).
-      if (r === 'ovr') return ovrEnter(ctx, alive(ctx, moveState(ctx) ?? ms), to, 2 * cost, woods, extra, ovrTarget(ctx, to)!, (c, m, t, k, w, x) => next?.(c, m, t, k, w, x));
+      // The SMC revealed alone is overrun: the OVR NTC taken in the enemy Location (A4.15 "or in the enemy Location in the
+      // case of entry of a Location containing only a concealed SMC") and the entry at its own MF, no more (Q&A [K33] to
+      // A4.15 & A12.15). On a failed NTC "The MMC is returned and done" (Q&A [K33] to A4.15): forced back as by Detection,
+      // the MF spent in the Location it returns to, its MPh over, open to Defensive First Fire there (A12.15).
+      if (r === 'ovr') {
+        const cur = alive(ctx, moveState(ctx) ?? ms);
+        return ovrEnter(ctx, cur, to, cost, woods, extra, ovrTarget(ctx, to)!, (c, m, t, k, w, x) => next?.(c, m, t, k, w, x), (c) => bounce(c, cur, to, cost));
+      }
       next?.(ctx, ms, to, cost, woods, extra);
     });
     r.event<{ loc: LocId; smc: PieceId }>({ type: 'asl.cz.ovr', apply() {} });

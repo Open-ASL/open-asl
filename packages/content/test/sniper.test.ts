@@ -164,12 +164,20 @@ function sniperDecision(engine: Engine, state: GameState): string | null {
 describe('every choice offered for a Sniper decision is one the rules accept', () => {
   it('random play on the test beds: at every Sniper decision and window reached, each legal() choice validates and is offered to its owner alone', () => {
     const seen: Record<string, number> = {};
-    for (const [id, seed, steps] of [
+    for (const [id, seed, steps, ...rest] of [
       ['asl-testbed', 3, 1200],
       ['asl-testbed', 4, 1200],
       ['asl-testbed', 6, 1200],
+      ['asl-testbed', 7, 1200],
+      // Reaches the Sniper's choice between tied targets (A14.21), which few seeds do.
+      ['asl-testbed', 16, 1200],
       ['asl-testbed-concealment', 5, 400],
+      // Reaches the Sniper's choice between the Locations of a hex (A14.2), which few runs do. Its picks leave out Recovery
+      // (A4.44, listed among the legal actions in full ASL), Deliberate Immobilization attempts (C5.7) and Voluntary
+      // Abandonment of the armored car (D5.41): the longer RPh, MPh and fire lists would steer it elsewhere.
+      ['asl-testbed-concealment', 4, 400, 'noRecovery'],
     ] as const) {
+      const noRecovery = (rest as readonly string[]).includes('noRecovery');
       const scenario = scenarioById(id)!;
       playRandom(scenario, `sniper-legal-${id}-${seed}`, {
         rand: mulberry(seed),
@@ -184,7 +192,8 @@ describe('every choice offered for a Sniper decision is one the rules accept', (
             // Each is offered to the side whose choice it is, never to anyone else.
             expect(engine.legalActions(state, d.owner === 'ge' ? 'ru' : 'ge').filter((a: Action) => a.decisionId === d.id)).toEqual([]);
           }
-          return pickMostlyDoing(legal, state, engine, rand);
+          const picks = noRecovery ? legal.filter((a: Action) => a.type !== 'rally.recover' && a.type !== 'move.recover' && a.type !== 'vehicle.abandon' && !(a['shot'] as { deliberateImmobilization?: true } | undefined)?.deliberateImmobilization) : legal;
+          return pickMostlyDoing(picks.length ? picks : legal, state, engine, rand);
         },
       });
     }

@@ -1,15 +1,20 @@
-import type { PieceId, RuleModule } from '@asl/engine';
+import type { PieceId, QueryEnv, RuleModule } from '@asl/engine';
 import { isVehicleDef, defOf, statics, vehiclesInHex } from '../common/pieces';
 import { pieceOf } from '../sk1/status';
+import { attackOnWoodsRoad, onWoodsRoad } from '../sk1/fire';
+import { woodsRoadMover, type ShotCtx } from '../sk2/ordnance';
 import { hexOfLoc } from '../common/location';
-import { isMovingTarget, isWreck, vehicle } from './status';
+import { inMotion, isMovingTarget, isWreck, vehicle } from './status';
+
+/** The phases of a Player Turn after its Advancing Fire Phase. */
+const AFTER_AFPH = new Set(['RtPh', 'APh', 'CCPh']);
 import { heightOf } from '../sk2/elevation';
 
 /*
  * AFVs and wrecks as terrain (SK4 7.4, 7.4.1): Infantry in a hex with a friendly AFV or a wreck get
  * +1 TEM when they have no other positive TEM (and FFMO does not apply to them); a same-level LOS
  * through (not into or out of) a hex holding an AFV or wreck is hindered +1. A Moving Target gives
- * neither until the Advancing Fire Phase after it stops.
+ * neither until it stops, and then only after the Advancing Fire Phase.
  */
 
 declare module '@asl/engine' {
@@ -30,11 +35,15 @@ export const wrecksModule: RuleModule = {
   id: 'sk3.wrecks',
   ref: 'SK4 7.4, 7.4.1',
   summary: 'AFVs and wrecks as cover and as LOS Hindrances.',
-  requires: ['sk1.terrain', 'sk1.fire', 'sk3.vehicles'],
+  requires: ['sk1.terrain', 'sk1.fire', 'sk2.ordnance', 'sk3.vehicles'],
   install(r) {
-    /** A vehicle or wreck in `hex` that counts as cover/hindrance now (not a Moving Target this turn). */
+    /**
+     * A vehicle or wreck in `hex` that counts as cover/hindrance now. A Moving Target gives none "until it stops and then
+     * only after the AFPh" (SK4 7.4): one that has stopped (not in Motion) counts again from the Rout Phase of the Player
+     * Turn it moved in.
+     */
     const coverAt = (env: Parameters<typeof vehiclesInHex>[0], hex: string, side?: string) =>
-      vehiclesInHex(env, hex, side).filter((v) => (isWreck(v) || !isMovingTarget(v)) && env.query('vehicle.isTerrain', { vehicle: v.id }, true));
+      vehiclesInHex(env, hex, side).filter((v) => (isWreck(v) || !isMovingTarget(v) || (!inMotion(v) && AFTER_AFPH.has(env.state.phase))) && env.query('vehicle.isTerrain', { vehicle: v.id }, true));
     /** The vehicles and wrecks of `hex` that give the +1 TEM: those of `coverAt` a rule does not exclude. */
     const tem = (env: Parameters<typeof vehiclesInHex>[0], hex: string) => coverAt(env, hex).filter((v) => env.query('vehicle.givesCover', { vehicle: v.id }, true));
     r.contribute({
@@ -78,13 +87,24 @@ export const wrecksModule: RuleModule = {
       when: ({ unit, attack }, env) => {
         const p = pieceOf(env, unit);
         if (isVehicleDef(defOf(env, p)) || p.loc.kind !== 'hex') return false;
-        if (env.query('hex.tem', { hex: attack.target }, 0) > 0) return false;
+        // "applicable only if the unit can claim no other positive TEM": none moving along a Woods-Road (SK1 1.1.1).
+        if (!attackOnWoodsRoad(env, attack) && env.query('hex.tem', { hex: attack.target }, 0) > 0) return false;
         // On the Infantry Target Type the TEM went on the To Hit DR.
         if (attack.ordnance?.targetType === 'ITT') return false;
         return tem(env, p.loc.hex).some((v) => isWreck(v) || v.side === p.side);
       },
       apply: (v) => v + 1,
     });
+    // On the Infantry Target Type the TEM goes on the To Hit DR (SK4 3.2.4 Case 17), the +1 of a wreck or of an AFV friendly
+    // to the target among it: the units in the target hex are the firer's enemy, so an AFV of any side but the firer's. As
+    // on the IFT, only where the hex has no other positive TEM; a Woods-Road mover claims none from the woods (SK1 1.1.1).
+    const ittCover = (sc: ShotCtx, env: QueryEnv) => {
+      if (sc.shot.targetType !== 'ITT') return false;
+      if (env.query('hex.tem', { hex: sc.target }, 0) > 0 && !onWoodsRoad(env, woodsRoadMover(env, sc), [sc.loc ?? sc.hex], sc.target, !!sc.losBlind)) return false;
+      return tem(env, hexOfLoc(sc.target)).some((v) => isWreck(v) || v.side !== sc.side);
+    };
+    r.contribute({ id: 'sk3.th.afv-cover', query: 'ordnance.thDrm', ref: 'SK4 7.4', label: '+1 behind a vehicle or wreck', when: ittCover, apply: (v) => v + 1 });
+    r.suppress<'ordnance.thDrm'>({ id: 'sk3.suppress.th-ffmo-afv-cover', query: 'ordnance.thDrm', target: 'sk2.th.ffmo', ref: 'SK4 7.4', when: ittCover });
     // Cover from an AFV or wreck is a positive TEM: no FFMO (SK4 7.4 "negating FFMO").
     r.suppress<'fire.drm'>({
       id: 'sk3.suppress.ffmo-afv-cover',

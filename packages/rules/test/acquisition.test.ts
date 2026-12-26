@@ -183,7 +183,93 @@ describe('Acquired Target counters (SK4 6.10, 6.11)', () => {
     expect(t.state.pieces['g88']!.tags['acqHex']).toBeUndefined();
   });
 
-  it('a squad holding two light mortars: each keeps its own acquisition, and both are lost when the squad fires its inherent FP, breaks or moves (SK4 6.10, 6.11; SK1 4.0)', () => {
+  it('records no clearing for a weapon that holds no acquisition: a malfunctioning shot, a Covered Arc change; one held is cleared once, a CA turned for IFE included (SK4 6.8, 6.10; ASLRB C6.5)', () => {
+    const base = makeEngine({ pieces: [] });
+    const ca = spineFor(base.engine, base.state, 'yK5', 'yO5');
+    const mk = (dice: number[]) =>
+      makeEngine({
+        scenario: GE_VS_BR,
+        extra,
+        dice,
+        startPhase: 'PFPh',
+        pieces: [
+          { id: 'c1', def: 'ge.228c', side: 'ge', hex: 'yK5' },
+          { id: 'g88', def: 'ge.AA88L', side: 'ge', heldBy: 'c1', tags: { ca } },
+          { id: 'b1', def: 'br.457', side: 'br', hex: 'yO5' },
+        ],
+      });
+    const acqClears = (events: { type: string; payload: unknown }[]) =>
+      events.filter((e) => e.type === 'piece.tagged' && 'acq' in (e.payload as { tags: Record<string, unknown> }).tags);
+    // An Original 12 malfunctions the Gun: it had no counter, so nothing is cleared.
+    const a = mk([6, 6, 3, 3]);
+    let t = act(a.engine, a.state, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'yO5', targetType: 'ITT' } });
+    expect(t.state.pieces['g88']!.tags['malf']).toBe(true);
+    expect(acqClears(t.events)).toEqual([]);
+    // A Covered Arc change of a Gun with no counter: no clearing either.
+    const b = mk([]);
+    t = act(b.engine, b.state, { type: 'gun.changeCa', gun: 'g88', ca: (ca + 3) % 6 });
+    expect(acqClears(t.events)).toEqual([]);
+    // A held acquisition is cleared, once, when the crew breaks.
+    const c = mk([6, 3]);
+    t = act(c.engine, c.state, { type: 'fire.ordnance', shot: { weapon: 'g88', target: 'yO5', targetType: 'ITT' } });
+    expect(t.state.pieces['g88']!.tags['acqHex']).toBe('yO5');
+    t = act(c.engine, t.state, { type: 'test.tag', id: 'c1', tags: { broken: true } });
+    expect(acqClears(t.events)).toHaveLength(1);
+    // A Gun turning its CA for an IFE shot loses its counter as it turns, and the IFE records no second clearing (SK4 6.8).
+    const d = makeEngine({
+      scenario: { ...GE_VS_BR, firstSide: 'br' },
+      extra,
+      dice: [3, 3],
+      startPhase: 'PFPh',
+      pieces: [
+        { id: 'c1', def: 'br.228c', side: 'br', hex: 'yK5' },
+        { id: 'g40', def: 'br.AA40L', side: 'br', heldBy: 'c1', tags: { ca: (spineFor(base.engine, base.state, 'yK5', 'yN5') + 3) % 6, acq: 'ITT', acqHex: 'yK2', acqUnits: '', acqLevel: 1 } },
+        { id: 'e1', def: 'ge.467', side: 'ge', hex: 'yN5' },
+      ],
+    });
+    t = act(d.engine, d.state, { type: 'fire.ordnance', shot: { weapon: 'g40', target: 'yN5', targetType: 'IFE', ca: spineFor(base.engine, base.state, 'yK5', 'yN5') } });
+    expect(t.state.pieces['g40']!.tags['acqHex']).toBeUndefined();
+    expect(acqClears(t.events)).toHaveLength(1);
+  });
+
+  it('a squad holding two light mortars keeps acquisitions on one target only: firing either at another takes the first away (SK4 6.10)', () => {
+    // The target stays acquired "until the Weapon or its manning Infantry ... attacks a different target" (SK4 6.10): the
+    // squad manning both Mortars is that Infantry.
+    const mk = (m1: Record<string, string | number> = { acq: 'ATT', acqHex: 'yN5', acqUnits: '', acqLevel: 1 }, m2: Record<string, string | number> = {}) =>
+      makeEngine({
+        scenario: GE_VS_BR,
+        extra,
+        dice: [3, 3, 3, 3, 3, 3, 3, 3],
+        startPhase: 'PFPh',
+        pieces: [
+          { id: 'q1', def: 'ge.467', side: 'ge', hex: 'yK5' },
+          { id: 'm1', def: 'ge.MTR', side: 'ge', heldBy: 'q1', tags: m1 },
+          { id: 'm2', def: 'ge.MTR', side: 'ge', heldBy: 'q1', tags: m2 },
+          { id: 'b1', def: 'br.457', side: 'br', hex: 'yN5' },
+          { id: 'b2', def: 'br.457', side: 'br', hex: 'yN4' },
+          { id: 'b3', def: 'br.457', side: 'br', hex: 'yL5' },
+        ],
+      });
+    const both = (s: GameState) => [s.pieces['m1']!.tags['acqHex'], s.pieces['m2']!.tags['acqHex']];
+    // The second Mortar fires at another hex: it acquires that one, and the first loses its acquisition.
+    const a = mk();
+    expect(both(act(a.engine, a.state, { type: 'fire.ordnance', shot: { weapon: 'm2', target: 'yN4', targetType: 'ATT' } }).state)).toEqual([undefined, 'yN4']);
+    // At the same hex, both keep it: "a target can be acquired by more than one Weapon".
+    const b = mk();
+    let t = act(b.engine, b.state, { type: 'fire.ordnance', shot: { weapon: 'm2', target: 'yN5', targetType: 'ATT' } });
+    expect(both(t.state)).toEqual(['yN5', 'yN5']);
+    // The squad's own FP: both Mortars lose theirs.
+    t = act(b.engine, t.state, { type: 'fire', decl: { units: ['q1'], sw: [], target: 'yL5' } });
+    expect(both(t.state)).toEqual([undefined, undefined]);
+    // Breaking or moving takes both away (SK1 4.0).
+    const onN5 = { acq: 'ATT', acqHex: 'yN5', acqUnits: '', acqLevel: 1 };
+    const c = mk(onN5, onN5);
+    expect(both(act(c.engine, c.state, { type: 'test.tag', id: 'q1', tags: { broken: true } }).state)).toEqual([undefined, undefined]);
+    const d = mk(onN5, onN5);
+    expect(both(act(d.engine, d.state, { type: 'test.teleport', id: 'q1', hex: 'yK4' }).state)).toEqual([undefined, undefined]);
+  });
+
+  it('a squad firing its MG at a different target loses its Mortar\'s acquisition; at the acquired hex it keeps it (SK4 6.10)', () => {
     const mk = () =>
       makeEngine({
         scenario: GE_VS_BR,
@@ -193,26 +279,15 @@ describe('Acquired Target counters (SK4 6.10, 6.11)', () => {
         pieces: [
           { id: 'q1', def: 'ge.467', side: 'ge', hex: 'yK5' },
           { id: 'm1', def: 'ge.MTR', side: 'ge', heldBy: 'q1', tags: { acq: 'ATT', acqHex: 'yN5', acqUnits: '', acqLevel: 1 } },
-          { id: 'm2', def: 'ge.MTR', side: 'ge', heldBy: 'q1', tags: { acq: 'ATT', acqHex: 'yN4', acqUnits: '', acqLevel: 1 } },
+          { id: 'l1', def: 'ge.LMG', side: 'ge', heldBy: 'q1' },
           { id: 'b1', def: 'br.457', side: 'br', hex: 'yN5' },
-          { id: 'b2', def: 'br.457', side: 'br', hex: 'yN4' },
           { id: 'b3', def: 'br.457', side: 'br', hex: 'yL5' },
         ],
       });
-    const both = (s: GameState) => [s.pieces['m1']!.tags['acqHex'], s.pieces['m2']!.tags['acqHex']];
-    // One Mortar firing at its own acquired hex leaves the other's acquisition alone: two weapons, two counters.
     const a = mk();
-    let t = act(a.engine, a.state, { type: 'fire.ordnance', shot: { weapon: 'm2', target: 'yN4', targetType: 'ATT' } });
-    expect(both(t.state)).toEqual(['yN5', 'yN4']);
-    // The squad's own FP: both Mortars lose theirs.
-    t = act(a.engine, t.state, { type: 'fire', decl: { units: ['q1'], sw: [], target: 'yL5' } });
-    expect(both(t.state)).toEqual([undefined, undefined]);
+    expect(act(a.engine, a.state, { type: 'fire', decl: { units: [], sw: ['l1'], target: 'yL5' } }).state.pieces['m1']!.tags['acqHex']).toBeUndefined();
     const b = mk();
-    t = act(b.engine, b.state, { type: 'test.tag', id: 'q1', tags: { broken: true } });
-    expect(both(t.state)).toEqual([undefined, undefined]);
-    const c = mk();
-    t = act(c.engine, c.state, { type: 'test.teleport', id: 'q1', hex: 'yK4' });
-    expect(both(t.state)).toEqual([undefined, undefined]);
+    expect(act(b.engine, b.state, { type: 'fire', decl: { units: [], sw: ['l1'], target: 'yN5' } }).state.pieces['m1']!.tags['acqHex']).toBe('yN5');
   });
 
   it('tells a side\'s Guns apart by letter, in id order, each side from A', () => {

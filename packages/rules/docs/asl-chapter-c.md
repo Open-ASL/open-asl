@@ -1,0 +1,667 @@
+# Full ASL Chapter C: coverage ledger
+
+Every numbered Chapter C rule of the eASLRB v3.14 (with its footnotes and the divider charts that carry rules), the
+Chapter D and E rules Chapter C needs (D1.5 and D6 for towing and Passengers, E1's night rules for Illuminating
+Rounds, E7.6 Aerial Observation, E12 Barrages), and where each stands in the engine today. The Starter Kit rulesets
+(`packages/rules/src/sk2`, `sk3`, `sk4`) and the shared `common` code count, as in the Chapter A ledger.
+
+**Legend:**
+- ✅ done: implemented in shared code (the SK rulesets count) or the full ASL modules.
+- ◐ SK-simplified or partial: the Missing column says what is left.
+- ✗ missing.
+- ⏸ deferred, the Missing column giving the reason (optional rules until a scenario SSR enables one, Chapter E night
+  play outside Illuminating Rounds, terrain or counters not in the set, Chapter D vehicle rules not yet built).
+- — not applicable in a computer game (counter notes, historical footnotes).
+
+**Columns:** Rule is the eASLRB number; Name is the rule's header as printed ("(untitled)" for numbered paragraphs
+without one; no rule text is reproduced here). Where it is today names the file (paths under `packages/rules/src/`
+unless they start with `content`) and the query id or function. Missing is what the full rule still needs. Group is the
+build group meant to close the row:
+1.1 To Hit Cases (C5, C6); 1.2 the To Hit Table, its modifications and general ordnance rules (C., C3, C4);
+2.1 Gun rules (C2); 2.2 ammunition (C8); 3.1 To Kill (C7); 3.2 Guns as targets (C11); 4.1 mortars (C9);
+4.2 Recoilless Rifles (C12); 4.3 LATW (C13); 5.1 Passengers, Riders and trucks (D6); 5.2 towing, limbering, trailers
+and portee (C10, D1.5); 5.3 manhandling (C10.3); 7.1 batteries, radios and Battery Access; 7.2 the AR, Accuracy, Error,
+SR/FFE options and Correction; 7.3 FFE resolution; 7.4 Observers and Fire Missions; 7.5 OBA's effects on Chapter B
+terrain; 8.1 Bombardment and Rocket OBA; 8.2 Barrages, Illuminating Rounds and the aerial Observer; 9 the rest.
+
+**Updating:**
+1. When a rule lands, set the row to ✅ (or ◐ with what remains) and cite the test in
+   `packages/rules/test/asl/<topic>.test.ts` that proves it.
+2. A behaviour change to a ✅ row must keep its tests passing or update the row.
+3. Add a short reading here when the row needed one.
+
+**Totals (407 rows, the Chapter D/E table included):** ✅ 314 · ◐ 34 · ✗ 0 · ⏸ 50 · — 9. Chapter C alone (323 rows): ✅ 261 · ◐ 31 · ✗ 0 · ⏸ 22 · — 9. The Chapter A/B table (42 rows, as `asl-chapter-a.md` has them): ✅ 23 · ◐ 17 · ⏸ 2.
+
+## C. Introduction and definitions
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C.1 | INDIRECT FIRE | ✅ | `sk2/ordnance.ts` (mortars fire as Direct Fire ordnance on the To Hit Table; Air Burst in woods); `asl/levels.ts` (B23.32 Indirect Fire into a multi-level building); every Indirect Fire path reaches OBA: `asl/obaFfe.ts` attacks carry `ordnance.indirect` (B13.3 Air Burst, B23.32, B27.3, D4.2 by the same flag); tests `obaFfe.test.ts`, `hullDown.test.ts` › The trench +2 against Indirect Fire | — | 7.3 |
+| C.2 | ORDNANCE | ✅ | `sk2/status.ts` `ordnanceOf`, `mgAsOrdnance` (a MG as ordnance vs an AFV, SK4 4.1); `sk2/ordnance.ts` | — | 1.2 |
+| C.3 | TO HIT/EFFECTS DRM | ✅ | `sk2/ordnance.ts` (To Hit DRM via `ordnance.thDrm`; TEM on the To Hit DR, not again on the IFT DR, SK4 6.0); audited: TEM and Hindrance stay off the Effects DR on the ITT and come back as TEM on the ATT's IFT DR; test `chapterCAudits.test.ts` › C.3 | — | 1.2 |
+| C.4 | ORDNANCE AREA FIRE | ✅ | `sk4/concealment.ts` `sk4.th.concealed-target` (Case K +2, no halving, SK4 8.3.2); `sk2.th.pinned` (Case D for a pinned firer); Case D for Encircled (`asl.encircle.toHit`, Case L per A7.7) and Overstacked firers (`asl.overstack.firer.th`); a LATW in a shallow stream has no terrain on the boards in use; test `chapterCAudits.test.ts` › C.4 (Case B and Case K together in the AFPh, a pinned firer's Case D) | — | 1.1 |
+| C.5 | VERTEX AIMING POINT | ✅ | `asl/snapShot.ts`, `asl/bypass.ts` (vertex LOS for Infantry fire); ordnance range and CA are counted to the target hex (C.5A, C.5B hold for a Bypass target in the hex fired at); `OrdnanceShot.at`, `ordnance.los`, `asl/vertexAim.ts` (fire at a stack in Bypass traced to a corner it bypassed, A4.34; refused in the Starter Kit, for Canister and the VTT); the Gun composer's corner pick on the map; test `vertexAim.test.ts` | — | 1.2 |
+| C.5A | RANGE | ✅ | `sk2/ordnance.ts` (range to the target hex), `asl/bypass.ts` | — | 1.2 |
+| C.5B | FIRE WITHIN CA | ✅ | `sk2/ordnance.ts` (the CA must hold the target hex); `asl/vertexAim.ts` with `sk2/ordnance.ts`: the whole target hex in the CA, range to the target hex; test `vertexAim.test.ts` › the C.5 example | — | 1.2 |
+| C.5C | (untitled) | ✅ | `sk2/ordnance.ts` (TEM and Acquisition of the target hex); `asl/vertexAim.ts`: no obstacle TEM on Case Q for an all-Bypass target, FFMO (Case J4) in the open part; acquisition keeps the target hex; test `vertexAim.test.ts` | — | 1.2 |
+| C.6 | HE USE ON IFT | ✅ | `content/src/tables.ts`, `sk2/ammo.ts` `ammoColumn` (HE FP by caliber, the IFT column); test `content/test/heColumns.test.ts` › C.6 (every Gun of 60mm or more on the column its caliber lists; the ATT half, a CH double) | — | 1.2 |
+| C.7 | HEAVY PAYLOAD | ✅ | `asl/criticalHits.ts` `heavyPayloadDrm` (`asl.ift.heavyPayload`: a Gun's CH of more than 36 FP on the 36 column at −1 per whole 8 FP beyond: 120/122mm −1, 150/152/155mm −3; test `rules/test/asl/toHitTable.test.ts` › Heavy Payload); `asl/obaFfe.ts` (≥ 250mm -1 per 50mm, CH over 36 FP); tests `obaFfe.test.ts` › an Original 2 is a CH on the doubled FP (C1.5, C1.53, C.7), `toHitTable.test.ts` › Heavy Payload | — | 7.3 |
+| C.8 | MOVING VEHICULAR TARGET | ✅ | `sk3/vehicleFire.ts` `sk3.th.movingVehicle` (SK case 24); `sk3/vehicleFire.ts` `movingTarget` tag; test `vehicleMove.test.ts` › case 24 by the MP spent in the firer’s continuous LOS | — | 1.1 |
+| C.9 | UNDECLARED ORDNANCE TARGET TYPE | — | Every To Hit DR is declared with its Target Type (`OrdnanceShot.targetType`); no undeclared DR can occur; the VTT at a hidden/concealed target is allowed (Q&A C.9 & C3.31) | The legal-list order (ITT, ATT, IFE, VTT) stays as it is: no undeclared DR is ever resolved by it | 1.2 |
+
+## C1 Offboard Artillery (OBA)
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C1.1 | (untitled) | ✅ | `asl/oba.ts` `ObaBatteryDef` (the `oba` special rule: nationality, caliber, ammo, battalion mortar, Pre-Registration, the radio/Field Phone counter or an Offboard Observer), `radioOf` (one radio a battery, matched by def in id order); `sk1/offboardArtillery.ts` stays the SK scenario rule | — (the OBA actions after Contact and Access are C1.3 on: 7.2-7.4) | 7.1 |
+| C1.2 | RADIO CONTACT ATTEMPT | ⏸ | `asl/oba.ts` `asl.oba.contact` (PHASE_DECISION; `obaContactIllegal`: the phase owner, only before the side's first attack of the PFPh/DFPh, one attempt a battery a phase, a Good Order leader possessing the working radio, not a Guard with US# < his prisoners'), `contactValue` (the counter's dated Contact, C1.2 EX via `sk2/ammo.ts` `stepAt`); wheel `screen.obaContact.*`; `test/asl/oba.test.ts` | OP tanks (H1.46) and Riders (D6) as the EXC's Observers: no such units yet. Deferred: OP tanks are Chapter H (H1.46); Riders are D6.2. | 7.1 |
+| C1.21 | BATTERY ACCESS | ✅ | `asl/oba.ts` `obaDraw` (black gains, red fails, takes every AR/SR/FFE off (`clearMission`) and ends the battery's phase (`step` done), the second non-extra red loses it for the scenario; an `extra` chit mixed back, never counted), the draw that must follow Contact/Maintenance when no SR/FFE is onboard or a FFE:C is (`onboardMission`); `asl/obaMission.ts` the extra draw (`extraDrawDue`: a non-hidden enemy MMC/SMC/non-wreck vehicle in/adjacent to the AR, or the SR/FFE:C being Converted, none Known to the Observer: unconcealed, or concealed in non-Concealment Terrain in his LOS; the event names no unit), Access ending with a RPh with a FFE:C onboard (`asl.oba.ffeCAtRph`); events shown to both sides; `test/asl/oba.test.ts`, `test/asl/obaMission.test.ts`; FFE:C flips in `asl/obaFfe.ts`; tests `oba.test.ts`, `obaFfe.test.ts` | — | 7.1, 7.2 |
+| C1.211 | DRAW PILE | ✅ | `asl/obaTables.ts` `obaAccessRow` (A25 OBA ACCESS column by nationality and date), `drawPileOf` (+1 black Pre-Registered, +1 black Plentiful or the U.S./Finnish column's included chit deducted for Normal, +1 red Scarce); `asl/oba.ts` `obaDraw`: each draw a chit at random among those left (no order stored: nothing to leak), the previous chit removed for good at the next draw or loss of Access (`held`); `test/asl/oba.test.ts` (twin views across seeds) | — | 7.1 |
+| C1.22 | MAINTAINING RADIO CONTACT | ✅ | `asl/oba.ts`: Maintenance DR at −1 (−2 `battalionMortar`), the Observer's sole action; an Original 12 malfunctions the radio (A9.72 repair); a failed DR or an Observer lost is involuntary (Access kept, `involuntaryAt`); not rolling before the start ends, or the Observer accompanying a rout (A10.711), is voluntary (Access lost, `loseContact`); `test/asl/oba.test.ts`; `asl/oba.ts` `seesBlastHeight`, `involuntaryAt`, the FFE:C Cancelled at the RPh end; test `oba.test.ts` › Maintenance and losing Contact | — | 7.1 |
+| C1.23 | FIELD PHONES | ✅ | `asl/oba.ts`: Contact/Maintenance on ≤ 11; X12 eliminates; never moved (`asl.oba.phoneStays` leaves it in its Location); Security Area along its column/row to the Friendly Board Edge fixed as play begins, its owner's alone (redacted); cut by the opponent's Original 2 DR for his unit in it (`dr.original` with `units`); `test/asl/oba.test.ts`; the HE FFE's Original KIA in the area (`obaCutLines` from `asl/obaFfe.ts`, 7.3); the phone's Observer sets up HIP by its own right (`hidden.ownRight`, `asl.oba.phoneHip`), the setup wheel's Hide entry; test `oba.test.ts` › Field Phones (C1.23) | — | 7.1 |
+| C1.24 | RADIO/FIELD-PHONE MALFUNCTION & REPAIR | ✅ | `asl/oba.ts` (the `c124` param): a Field Phone's 12 malfunctions it (B#); `sw.repairNumber` 2 and `sw.repairSixRemoves` false for radios and phones (`sk1/rally.ts` queries, the counter's values by default); `test/asl/oba.test.ts` | — | 7.1 |
+| C1.3 | ARTILLERY REQUEST (AR) | ✅ | `asl/obaMission.ts` `asl.oba.ar` (any hex of the map, A6.11: LOS checked once down, `seesHex` to any non-Aerial Location; none: the AR off, the actions over, `asl.oba.cancelChoice` to the opponent when a SR/FFE is onboard), the extra draw (C1.21), the Accuracy dr (`accuracyOf`: ≤ 2 British/German/U.S., ≤ 1 others and an Offboard Observer, A25.212 never; drm the least Hindrance of his LOS to the hex's Locations, `accuracyHindrance`; +1/+2 Correcting to Convert at 7-12/13-18; no dr when impossible, C1.4 EX), the SR; web: `fx/oba/obaWheel.ts` `obaMissionItems`, the pick on the map (`ObaLayer`, `ObaMission.tsx`); `test/asl/obaMission.test.ts`, `apps/web/test/obaMission.test.tsx` | — | 7.2 |
+| C1.31 | DIRECTION/EXTENT OF ERROR | ✅ | `asl/obaMission.ts` `error`: one DR, the coloured dr names the AR counter's hexside (`hexsideForDr`, 1 at its top, clockwise; as the Sniper's Random Location DR), the white dr the hexes along that Hex Grain (`alongGrain`); the path in the event for the drift drawn hex by hex | — | 7.2 |
+| C1.32 | BLAST HEIGHT/AREA | ✅ | `asl/obaMission.ts` `seesHeight` (any height from the Base Level through two levels, four for WP, `blastLevels`; traced with `map.losAt`; SMOKE never blocks; none offboard; Q&A to C1.32 & C1.62), `blastArea(env, at, type)` (the hex and the six adjacent; Harassing Fire every hex within two; offboard ones left out, `offboardBlast` keeps them for SMOKE drift) | — | 7.2, 7.4 |
+| C1.321 | OFFBOARD SR/FFE | ✅ | `asl/obaMission.ts` `ObaPos` (a cube, with the hex when on the map): a round drifting off is kept where it fell, may be Corrected back; no Blast Height and out of LOS offboard; a FFE's Blast Area only its onboard hexes; web: positions off the map drawn by extrapolating the grid (`obaGeom.ts`) | — | 7.2 |
+| C1.322 | END OF ACTIONS | ✅ | `asl/obaMission.ts`: placing a SR, Correcting one without predesignated Conversion (and a red chit, an AR without LOS) set the battery's `step` to done for the phase | — | 7.2 |
+| C1.33 | SR & FFE:1/2 OPTIONS | ✅ | `asl/oba.ts` `resolveContact` (a SR/FFE:1/2 from an earlier phase, Access held: `step` options, no draw), `asl/obaMission.ts` (a mandatory step holds `fire.illegal`, `ordnance.illegal` and `phase.endBlocked` with the reason; `lapseObaSteps` takes the passive option should the start pass) | — | 7.2 |
+| C1.331 | (untitled) | ✅ | `asl.oba.leave` (a SR whose Blast Height he sees), `asl.oba.correct` (`correctIllegal`) | — | 7.2 |
+| C1.332 | (untitled) | ✅ | `asl.oba.correct` with `convert` (needs the Blast Height in LOS; then Converts if C1.333 holds) | Mission types other than HE: 7.4 | 7.2 |
+| C1.333 | (untitled) | ✅ | `asl.oba.convert` (`mayConvertAt`: LOS to the Base Level, or to the Blast Height and a Location in/adjacent with a Known enemy unit; the extra draw) | Mission types other than HE: 7.4 | 7.2 |
+| C1.334 | (untitled) | ✅ | `asl.oba.leave` for a FFE:1/2 (`mayLeaveFfe`: disregarding SMOKE, LOS to the Base Level, or to the Blast Height and a Location that held a Known enemy unit this mission, recorded by `asl.oba.knownNearFfe`), Correction up to 3 | FFE resolution after it is left: 7.3 | 7.2 |
+| C1.335 | (untitled) | ✅ | `mustCorrect` (disregarding SMOKE no Blast Height nor Known enemy Location in/adjacent): only Correct (no Accuracy dr, error not capped) or Cancel; Q&A: a Known enemy beside an unseen SR allows Cancel and a new AR, not Correction | — | 7.2 |
+| C1.336 | (untitled) | ✅ | `asl.oba.cancel` of a SR: off, the step back to `ar` (Q&A: a new AR may, not must, follow) | — | 7.2 |
+| C1.337 | (untitled) | ✅ | `asl.oba.cancel` of a FFE:1/2: off, the Fire Mission and Access end | — | 7.2 |
+| C1.34 | FFE:C | ✅ | `asl/oba.ts` `resolveContact`: drawn for; with Access and a LOS to its Blast Height before the draw, `step` ffeC; without it removed (C1.343, Q&A); Cancelled at the end of its RPh without Contact (C1.22); `asl/obaFfe.ts` (FFE:C attacks and flips); test `obaFfe.test.ts` › a FFE:C is never resolved in a fire phase (C1.34) | — | 7.2, 7.3 |
+| C1.341 | (untitled) | ✅ | `asl.oba.ffeCSr` (a SR in its hex, then `srAfterFfeC`: left or Corrected) | — | 7.2 |
+| C1.342 | (untitled) | ✅ | `asl.oba.convert` from the `ffeC` step (as C1.333, with the extra draw) | Mission types other than HE: 7.4 | 7.2 |
+| C1.343 | (untitled) | ✅ | `asl.oba.ffeCRemove` (then an AR may be placed), and the lapse when no choice is made | — | 7.2 |
+| C1.35 | CANCELLED SR/FFE | ✅ | `clearMission`; a Cancelled FFE (voluntary, the opponent's C1.3 option, a voluntary loss of Contact, a red chit) ends Access; a Cancelled SR does not end the mission | — | 7.2 |
+| C1.4 | CORRECTING OBA | ✅ | `asl.oba.correct` (`correctIllegal`: a SR up to 18, a FFE up to 3, never its present hex; the error capped at ⌈d/3⌉ unless it had to be Corrected, then no Accuracy dr); a Corrected FFE moves (`asl.oba.ffe` from 'move'); web: reach ring and error cap on the map | — | 7.2 |
+| C1.5 | FFE RESOLUTION | ✅ | `asl/obaFfe.ts` `resolveFfe` (once a phase, `resolvedAt`; FFE:1 → FFE:2 → FFE:C flips, `asl.oba.ffeFlip`; one DR per Blast Area hex, every Location of it, at the C.6 FP; friend and foe; every onboard Blast Area hex rolled, empty ones too, so no roll tells of a hidden unit); timing: the C7.2 seam, the afterAction when Contact can no longer be attempted, after a failed attempt, the start/phase end, `asl.oba.ffeNow` (forgo the attempt); the side's attacks wait (`asl.oba.ffeFirst`); `test/asl/obaFfe.test.ts`, `content/test/artilleryFixtures.test.ts` | Sewer/cave/Aerial immunity (G-chapter Locations not in play) | 7.3 |
+| C1.51 | ENTERING A FFE | ✅ | `asl/obaFfe.ts` `ffeEntryAttack` (MPh each new hex, higher level or out of a pillbox, APh, RtPh; FFE:1/2/C; only the entering units; FFMO/FFNAM in the MPh via `ordnance.ffeEntry`; no rubble/line cut); the CCPh through the `asl.ffe.enter` seam (Withdrawal, Street Fighting's entry and return); the more vulnerable: out from beneath a foxhole or trench (MPh/APh), Wall Advantage claimed in a building Location, going CE; a stack turned back re-entering (A12.15); `test/asl/obaFfe.test.ts`, `test/asl/obaRows.test.ts` | — | 7.3, 7.5 |
+| C1.52 | TEM | ✅ | `asl/obaFfe.ts` (`indirect`, `oba`, Air Burst from terrain); `sk2/elevation.ts` no Height Advantage for OBA (B10.31); Hindrance/SMOKE suppressed for ordnance; `asl/entrenchments.ts` +4 vs OBA (B27.3) | Cave +6 (G11) | 7.3 |
+| C1.53 | CH | ✅ | `asl/obaFfe.ts` `ffeColumn` (Original 2: doubled FP, > 36 the 36 column -1 per whole 8 FP over, C.7; positive TEM reversed by the existing CH contribution) | WP CH (C3.76) with WP missions | 7.3 |
+| C1.54 | FRIENDLY UNITS | ✅ | `asl/obaFfe.ts` `asl.oba.ffeMorale` (-1 within any friendly HE FFE, and within a friendly Bombardment while it lasts, `asl/bombardment.ts`; not heroic/berserk; Observer exempt by Accurate placement/Correction, `ffe.exempt`, `srAccurate`; prisoners by their own side) | WP | 7.3, 8.1 |
+| C1.55 | (untitled) | ◐ | `asl/obaFfe.ts` (the Area Target Type vehicle line via `FP.applyResult`, hit location by the OBA's Original DR, A7.308 cap `capVehicles`); `asl/entrenchments.ts`, `asl/hullDown.ts`; the AFV's crew: the AF and OT DRM are the vehicle's alone, a CE crew takes the CE DRM instead unless on positive TEM (`vehicle.areaCrewDrm`); a concealed AFV loses "?" to a PTC or worse in a Good Order enemy's LOS (Q&A to A12.2); a Final DR ≤ half the K/# DR burns the wreck and a KIA above it gives Crew Survival (`asl/vehicleKills.ts` on `FP.applyResult` and `VS.effectApplied`, C7.6, D5.6), a FFE Immobilization's TC taken within the FFE's resolution (`runImmobilizationTcs`, D5.5); `test/asl/obaRows.test.ts`; `asl/trucks.ts` `airBurstOt`: an unarmored vehicle or an Open-Topped AFV in an Air Burst takes no AF/OT/CE DRM and an OT AFV +1 with no TEM (D5.311); a HE FFE or Gun HE on the ATT attacks a truck on the ★ Vehicle line; tests `obaRows.test.ts` › unarmored vehicles and Open-Topped AFV in Air Bursts, `trucks.test.ts` › C1.55 | Deferred part: D5.311's crew as Infantry in the Air Burst (the vehicle's inherent crew is not a unit here). | 7.3, 7.5 |
+| C1.56 | (untitled) | ✅ | `asl/obaFfe.ts` (no `vsConcealed`: never halved) | — | 7.3 |
+| C1.57 | FFE LOS HINDRANCE | ✅ | `asl/obaFfe.ts` `asl.oba.ffeHindrance` (`los.trace`, +1 per HE FFE ≥ 70mm any stage, two-level column per Blast Area hex, `columnOnLos`; a Barrage's +1, E12.52) | — | 7.3, 8.2 |
+| C1.6 | OBSERVER | ◐ | `asl/oba.ts`: one radio a phase; a radio's use (even a failed DR) leaves no other action that phase (`fire.illegal`, `unit.actionIllegal`), no move in the next MPh after a PFPh use (`move.cannotStart`), a Prep/Final Fire marker unless hidden/concealed, "?" kept (`obaUsed`, Player Turn); a radio/phone is not a weapon; voluntary rout loses Contact; LOS to the AR (`seesHex`); concealed enemy units always Known to him, for OBA only (`knownToObserver`: the extra draw, C1.333-C1.335; footnote 5 is a designer's note, the rule's "always" governs); `test/asl/oba.test.ts`, `test/asl/obaMission.test.ts`; at night an Observer's target is Known only within its NVR (`knownToObserver`); test `obaMission.test.ts` › at night a concealed unit in non-Concealment Terrain in his LOS is not Known to him (C1.6 EXC) | Deferred part: the OP tank and CE-in-AFV parts are Chapter H; no Winter Camouflage SSR; no bocage terrain. | 7.4 |
+| C1.61 | (untitled) | ✅ | `asl/oba.ts` `asl.oba.check` (afterAction): an Observer not in Good Order (or gone, or without a working radio) loses Contact at once, involuntarily; another Observer re-establishes it with a new Contact attempt; `test/asl/oba.test.ts` | — | 7.4 |
+| C1.62 | VISION EFFECTS | ✅ | `asl/obaMission.ts` `accuracyHindrance` (the least Hindrance of his LOS to the hex's Locations, SMOKE in his own hex included, as Accuracy drm); none in a Pre-Registered hex (C1.62 EXC, `accuracy`); `test/asl/obaMission.test.ts`, `test/asl/obaMissionTypes.test.ts` | — | 7.2, 7.4 |
+| C1.63 | OFFBOARD OBSERVER | ✅ | `asl/oba.ts` `offboard: { hex, level }`: Contact and Maintenance automatic (no DR), called at the start of the phase from the wheel of that hex; Accuracy ≤ 1 (`accuracyOf`), ≤ 4 in a Pre-Registered hex; every LOS check from that hex at that level though the hex has no such level (`observerLoc`), its Hindrances as for any LOS; no piece, so nothing fired into the hex touches him; `test/asl/oba.test.ts`, `test/asl/obaMissionTypes.test.ts` | — | 7.4 |
+| C1.7 | FIRE MISSIONS | ✅ | `asl/obaMission.ts` `ObaMissionType` (`he`, `harass`, `smoke`, `wp`), `missionIllegal` (Harassing NA for 60mm and 250+mm; SMOKE as the scenario says, else German and Russian batteries, Q&A to C1.7 c; WP only when granted; neither in Heavy Winds); announced at each Conversion (C1.333, C1.342), a Correction predesignated to Convert (C1.332) and a direct FFE:1 (C1.731), kept for the Fire Mission; web: the wheel's per-type groups, greyed with reasons; `test/asl/obaMissionTypes.test.ts`, `apps/web/test/obaMission.test.tsx` | — (IR: E1.93 rows; Barrage, SMOKE Barrage, Creeping Barrage: E12 rows) | 7.4, 8.2 |
+| C1.71 | SMOKE | ✅ | `asl/obaSmoke.ts` `placeFfeSmoke` (a ⅝" SMOKE/WP counter of the side at the ground of each onboard Blast Area hex, full in the PFPh, Dispersed in the DFPh, C8.51/C8.6; none in Marsh, a Water Obstacle but its bridge, an Interior Building hex, C8.52), the offboard part kept (`offSmoke`) and drifting onto the map (`smoke.offboardSources`, `asl/smokeDrift.ts`), dispersing, gusting and going in Heavy Winds; `asl/obaFfe.ts` WP: a resolution DR a hex (C3.76, CH on an Original 2), the A24.31 NMC of every vulnerable unit in every Blast Area hex (`wpNmc`), the DR as the A24.32 Flame DR (`TryFlameOpts.dice`), WP NMC on entry (C1.51), Morale -1 (C1.54); SMOKE: no attack, no Morale -1; no C1.57 for either; `test/asl/obaMissionTypes.test.ts` | Mud, Deep Snow, rain (no such weather yet) | 7.4 |
+| C1.72 | HARASSING FIRE | ✅ | `asl/obaMission.ts` `blastArea(…, 'harass')` (19 hexes), `asl/obaTables.ts` `harassFp` (the chart's column), `asl/obaFfe.ts` `ffeColumn` (CH at double the full FP, C3.75); a HE FFE for entering, Morale and the line cut, no C1.57 Hindrance; web: the blue FFE (`harass` on `ObaCounter`), the FFEBhar Blast Area art, 19 staggered rounds; `test/asl/obaMissionTypes.test.ts` | — | 7.4 |
+| C1.73 | PRE-REGISTERED FIRE | ✅ | `asl/obaPreReg.ts`: `preRegistered: true \| n`; the `asl.oba.preRegister` decision before either side sets up (any map hex, no LOS, Q&A to C1.73), secret (`viewBattery`: the opponent and spectators see only the hexes revealed); the Observer fixed as play begins (the leader possessing the radio/phone on the map, or the Offboard Observer; none: never usable); revealed when an AR in the hex passes its LOS check; the extra black chit (C1.211); web: the hexes picked on the map, the composer's Record; `test/asl/obaMissionTypes.test.ts`, `packages/content/test/artilleryFixtures.test.ts` | DYO purchase (H1.53) | 7.4 |
+| C1.731 | (untitled) | ✅ | `asl/obaMission.ts` `resolveAr` with `direct`: on the Fire Mission's first AR in the hex, a FFE:1 of the type announced at once (the extra draw still made, Q&A to C1.21 & C1.731), Accuracy then error as for a SR; web: "FFE:1 on a Pre-Registered hex" per type, the pick lit on those hexes | — | 7.4 |
+| C1.732 | (untitled) | ✅ | `asl/obaMission.ts` `accuracy` (`preReg`: an Original dr ≤ 4, no drm, every battery incl. Russian and Offboard Observer), `error` (`halve`: the Extent of Error dr halved FRU, before a Correction's cap); placement and Correction alike | — | 7.4 |
+| C1.733 | (untitled) | ✅ | `preRegUsable`: that battery and the Observer it started with only; any Fire Mission type | — | 7.4 |
+| C1.8 | BOMBARDMENT | ✅ | `asl/bombardment.ts` (`bombardment` SSR module, params `firer`, `boards`): the `asl.bombard.area` decision after setup, "?" placement, the Sniper counters and Bore Sighting, before the first RPh; `test/asl/bombardment.test.ts`, `packages/content/test/bombardmentFixtures.test.ts` (T27B); web: the area chosen on the map, the composer's Bombard, the beats `bombardArea`-`bombardResult` (`fx/oba/Bombardment.tsx`), `apps/web/test/bombardment.test.tsx` | DYO purchase (H1.8) | 8.1 |
+| C1.81 | AREA | ✅ | `bombardAreas` (every board; two printed halfboards of boards butting along their long edges, west A-Q or east Q-GG, rotation swapping the halves), `areaCoords` (a butted half hex keeps both its coordinates: spared if either is), `sparedCoords` (six public dr, the last three +6, Finals ≤ 10 spare their row); the area, spared and attacked hexes are public (`asl.bombard.area`/`spared`/`fire`) | — | 8.1 |
+| C1.82 | EFFECTS | ✅ | `personnelMcs`: a 2MC for each Personnel unit per Location and side (`checkGroup`, its TEM as a negative DRM: entrenchment -4, woods +1 Air Burst, pillbox NCA, no B23.32 level DRM), Original doubles < 12 Casualty Reduction as well, broken units DM (Q&A), hidden/"?" units keep their status on a pass and are revealed on a Pin or worse; a hidden unit's DR is its owner's alone (`CheckOptions.secret`); SW/Guns of a failed possessor and those lying in the hex a NMC at 7 (fail 1 malfunction, 2 eliminated); C1.54's Morale -1 for the firer's units while it lasts; Dummy stacks ML 7, one secret DR, a Pin or failure eliminates them (Q&A to A12.14) | Marsh -2 (no Marsh terrain); Vulnerable PRC of non-vehicles (none) | 8.1 |
+| C1.821 | EQUIPMENT | ✅ | `vehicleNmcs`: NMC at 6 unarmored, 8 OT or CT with every AF ≤ 4, else 9; failed by 1 Immobilized, by 2+ a wreck with its crew lost (no burning wreck or crew Survival in this ruleset); CE crew take the Personnel MC as Vulnerable PRC; C1.54 -1 applies | Burning wreck, crew Survival (Chapter D) | 8.1 |
+| C1.822 | TERRAIN | ✅ | `buildingNmc` (wood 8, stone 9, +1 Completely Fortified, claimed and revealed if hidden and it changes the result, A12.121 & C1.822 Q&A; failed by n: the top n levels rubbled, `rubbleLocation` by `bombardment`, occupants of rubbled Locations as B24.1), `fortNmcs` (pillbox 10/11: destroyed with its contents as B30.92's elimination; Wire, roadblock, minefields at 9: removed, B26.52, B28.62, B29.5); a hidden Fortification's check its owner's alone | Bridges (no bridge terrain) | 8.1 |
+| C1.823 | FIRE/SHELLHOLES | ✅ | `fireOrShellhole`: an Original 12 on any Bombardment MC in the hex: a shellhole where they may be (dr ≤ 3 when a Flame is also possible), else a Flame in burnable terrain; one per hex; `asl/shellholes.ts` (`asl.shellholes`, B2.1-B2.3: Open Ground, orchard, brush, grain, plowed; not buildings/rubble; entrenchments there removed, units moved out of them); B2.4's one-MF Open Ground entry and B2.3's Infantry-only TEM in `asl/shellholes.ts` (`rules/test/asl/shellholeEntry.test.ts`) | B2.4's RtPh one-MF entry with Interdiction | 8.1 |
+| C1.9 | ROCKET OBA | ✅ | `rocket: true` on a battery: HE Concentration only (`missionIllegal`), the AR's FFE:1 placed at once with no Accuracy dr and automatic Error (`resolveAr`, halved FRU on a Pre-Registered hex), Harassing Fire's 19-hex Blast Area at full FP (`BlastShape` `rocket`, `ffeShape`), no SR (`ffeCSrIllegal`), no Correction (`correctIllegal`), no Conversion, one Fire Mission per battery (`BatteryState.missions`, `obaContactIllegal`); a HE Concentration for B2.1 shellholes and C1.54; web: red 19-hex FFE (FFERhar), `rocketImpact` beats, the "Rocket FFE…" wheel entry, other Fire Missions greyed; `test/asl/rocketOba.test.ts` | — (Rocket OBA never fires IR or Barrage: `missionIllegal`) | 8.1 |
+| C1 footnotes 1–5 | Notes 1–5 | ✅ | Dated Contact (1, `contactValue`), battalion mortar −2 (2), involuntary loss (3), Observer status (5) in `asl/oba.ts`; note 4 is C1.54 (`asl.oba.ffeMorale`); test `obaFfe.test.ts` › friendly units within a FFE (C1.54) | — | 7.1 |
+
+**Readings for a FFE's effects on Chapters A and B:**
+- A10.51 names "FFE" with no type, so a rout avoids a SMOKE FFE's Blast Area as any other; C1.51's FFMO is the MPh's
+  alone, so a routing unit entering one is attacked without it.
+- B28.45 with B28.62: a hidden minefield lowered or eliminated by a FFE is the owner's secret; a Known one's new strength is
+  shown only if its strength was shown; an eliminated Known minefield leaves a Dummy counter, so the other side learns
+  nothing it could not see.
+- C1.51 "more vulnerable": coming out from beneath a foxhole or trench (MPh or APh), claiming Wall Advantage in a building
+  Location (in the open it changes nothing), and going CE are each attacked; a Withdrawal or Street Fighting move is an
+  entry only when it reaches a new hex, a higher level or leaves a pillbox, never a move within the hex.
+- A12.15: a stack turned back by hidden or concealed units is attacked as it re-enters the Location it left, never in the
+  Location it bounced from.
+- C1.55 with D.8B: the AF and OT DRM are the AFV's own; its CE crew takes the CE DRM in their place unless the vehicle is on
+  positive TEM or entrenched. The reduced CE DRM of D5.311 (Q&A to B13.3) is not applied.
+- B27.4 EXC: a unit pinned on a combined entry stays on top as the existing placement already does; no FFE case of its own.
+
+## C2 Gun Classifications
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C2.1 | GUNS/SW | ✅ | `sk2/status.ts` `ordnanceOf`; non-crew use: `asl/smcGuns.ts` (A21.13), Non-Qualified penalties (`sk2.th.nonQualified`); the U.S. RCL SW (C12.2) through `ordnance.nonQualified` (`asl/rcl.ts`) | — | 2.1, 4.2 |
+| C2.2 | COUNTERS | ✅ | `content/src/counters.ts`, `content/src/generated/counters.json` (50 Guns: type, caliber, barrel, ROF, M#, Target Size, mount, QSU, gunshield, ammo; `lowAmmo` for a printed circled B#, D3.71, none in the set yet) | Counter fields not yet carried: IFE on Guns other than AA (RFNM/NM/h-d/Tow NA, the circled M# and the limbered side's LF are carried, C10) | 2.1 |
+| C2.21 | GUN CALIBER SIZE | ✅ | `sk2/ammo.ts` (`ammo.he/ap` from the over/underscored caliber; HE vs unarmored, AP vs armored by default in the shot dialog) | — | 2.2 |
+| C2.22 | GUN TYPE | ✅ | `content/src/counters.ts` `type` (MTR, AT, INF, ART, AA, RCL; `GunType`/`SwType` 'RCL' in `common/statics.ts`) | — | 2.1, 4.2 |
+| C2.23 | FACING | ✅ | `sk2/guns.ts` (CA by hexspine; art barrel per SK4 3.2.4) | — | 2.1 |
+| C2.24 | RATE OF FIRE (ROF) | ✅ | `sk2/ordnance.ts` (`sk2.ordnance.rof.base`, colored dr ≤ ROF keeps it; IFE: `sk2.sw.rof.ife`); `asl/opportunityFire.ts`; `sk3/vehicleFire.ts` (BFF MP between shots); a Gun Duel winner keeping ROF fires again only after the loser's shot (Q&A [Gen24.2]: `asl/gunDuel.ts` resolves both shots before anything else); the MP-tied Defensive First Fire count: `asl/caseJ.ts` (C6.17); tests `vehicleFire.test.ts` › with ROF kept the MA fires again after another MP, `chapterCAudits.test.ts` › C2.241, `caseJ.test.ts` | — | 2.1 |
+| C2.2401 | GUN DUELS | ◐ | `asl/gunDuel.ts`: a Defensive First Fire attack at the moving vehicle by firers none of which is concealed or hidden waits (`gunDuel` decision, the vehicle's owner; timeout declines): an ordnance shot on the Vehicle Target Type, a Gun's IFE, a PF, or an attack on the IFT (Infantry, MG, a vehicle's MG, MOL, a thrown DC; SK seam `sk1.move.defFire.pause`); the answer is one of the vehicle's Bounding First Fire attacks at a firing Location with no CA change: its MA (or IFE), its MGs together or each alone (`sk3/vehicleMg.ts` `fireBffMg`); Gun Duel DRM = the To Hit DRM of Cases A–I and N plus the other firer-based DRM (CX, leadership, overstacking, Encircled, hero, Wire), never Case C4's lower-die doubling; non-ordnance as if ordnance: its IFT firer-based DRM, Case D (+2), Case E (+2, ×2 woods/building/rubble), Case H (+2 captured SW), a vehicle MG's Case C as T (turret-mounted CMG/AAMG) or NT (+1), C1/C2 by MP in view; A.5 for a FG; IFE without Case N or (non-vehicular) Case A; a PF Case D and C3; lower fires first, equal: both DR made (the DEFENDER's first, after its CA change), lower Final To Hit or IFT DR first (IFT: pre-made DR through `FP.resolve`'s `roll`), equal Final DR both resolved; the second attack made only by firers still able (a dropped SW does not fire); a later duel of the same pair counts each side's printed ROF (`asl.gunDuel.pairs`, cleared at the end of the MPh); each side's AFV aimed at by a duel shot chooses Hull Down or in-hex TEM before any DR (`askHdChoice`); the DEFENDER's duel shot is credited the C6.17 MP that minimize its Case J; web: the Gun Duel panel and log lines. Tests `rules/test/asl/gunDuel.test.ts` (13), `rules/test/asl/gunDuelAttacks.test.ts` (17) | Deferred part: Passenger FP/SW (D6.72, Passenger fire is Chapter D); OVR (D7); Gyrostabilizer (D11.1: no such vehicle); a DEFENDER vehicle MG attack that turns its turret is turned as it is resolved, not before an equal-DRM roll-off (a turn ahead of the IFT attack needs the D3.51 turn record to keep its Case A on the IFT). | 2.1 |
+| C2.241 | FIRST/FINAL FIRE | ✅ | `sk1/movement.ts`, `sk2/ordnance.ts` (First Fire and Final Fire for Guns as SK4); full ASL: Final Fire Intensive Fire at any range, not only adjacent (`asl/gunRules.ts` `asl.intensive.finalAnyRange` on `ordnance.finalIntensiveAdjacent`); test `chapterCAudits.test.ts` › C2.241 (DFPh ROF kept) | — | 2.1 |
+| C2.25 | RANGE LIMIT | ✅ | `common/statics.ts` `minRange`/`maxRange` (bracketed counter ranges; mortars' minimum, C9.4); `asl/toHitTable.ts` (the C3 table past 24 hexes, C4.3); `asl/toKillTable.ts` (AP/APCR/APDS To Kill numbers past 24 hexes by Case D, refused only where the chart says NA, C7.24) | — | 1.2 |
+| C2.26 | SPECIAL AMMO | ✅ | `sk2/ammo.ts` (`specialAmmo` with Depletion Numbers by date); see C8 | — | 2.2 |
+| C2.27 | MANHANDLING NUMBER (M#) | ✅ | `sk2/manhandle.ts`, `asl/manhandle.ts` (M# vs the Manhandling DR); towing T# ≤ M# and the circled M# (`asl/towing.ts`, C10.1, C10.11) | — | 5.3 |
+| C2.271 | GUN TARGET SIZE | ✅ | `sk2/ordnance.ts` `sk2.th.targetSize` (Small +1, Large −1; Case P) | — | 1.1 |
+| C2.28 | BREAKDOWN | ✅ | `sk2/ordnance.ts` (inherent B12, printed B#, permanent removal); `asl/drNeeded.ts` cites C2.28 | — | 2.1 |
+| C2.29 | INFANTRY FIREPOWER EQUIVALENT (IFE) | ✅ | `sk2/ordnance.ts` (`sk2.fire.illegal.ife`, `sk2.sw.rof.ife` −1 ROF); `asl/smcGuns.ts`, `asl/fpf.ts`, `asl/snapShot.ts`, `asl/sprayingFire.ts`, `sk1/fire.ts` (no Fire Lane, no Snap Shot, no Cowering, single-unit attack); Long Range to 32 hexes, FP halved beyond 16 (`asl/gunRules.ts` `asl.ife.longRange` on `fire.swLongRange`). `rules/test/asl/gunRules.test.ts` › IFE at 20 hexes | Case A as an IFT DRM (D3.52) and a Gun's IFE with a vehicle's MG: audited, already as SK | 2.1 |
+| C2.3 | 360° MOUNT | ✅ | `content/src/counters.ts` `mount` (360° Guns treated as T for Case A) | — | 2.1 |
+| C2.4 | MOVEMENT/FIRE LIMITATIONS | ✅ | `content` `qsu`, `nm`, `rfnm`, `hd`, `towNa`, `lf`, `mCircled` from the counter art; `asl/limber.ts`, `asl/towing.ts` | — | 5.2 |
+| C2.5 | CONDITIONAL ROF | ✅ | `sk2/ordnance.ts` (`sk2.ordnance.rof.base`: NT CA change −1 ROF, not 76–82mm mortars; no-ROF Gun gets an Intensive Fire counter after a CA-change shot, SK4 3.2.4); full ASL: only non-vehicular NT Guns lose it, a vehicle's NT MA keeps its ROF (`asl/gunRules.ts` `asl.gun.rof.conditional`). `rules/test/asl/gunRules.test.ts` › C2.5 | OVR Prevention exception (C5.64, no OVR) | 2.1 |
+| C2.6 | GUN DEPRESSION/ELEVATION | ✅ | `asl/levels.ts` (range ≥ level difference; mortars/AA exempt; own building hex) for Guns and every vehicle MA (`asl.levels.gun-elevation`), and vehicle BMG/CMG/RMG/FT/IFE (`asl.levels.vehicle-mg-elevation`; an AA MA's CMG and IFE exempt); LATW and Infantry MG exempt; `asl/roadblocks.ts`. `rules/test/asl/gunRules.test.ts` › C2.6 | Cliff exception (none on the boards) | 2.1 |
+| C2.7 | PROHIBITED HEXES | ⏸ | `sk2/guns.ts` `gunBuildingIllegal` (Small/AT/INF only in buildings, never upper levels; Fortified exception via B23.93); a dm mortar may not be reassembled where its Gun could not set up (`asl/dismantled.ts` `dmConvertIllegal`). `rules/test/asl/gunRules.test.ts` › C2.7 | Water Obstacle, crag, marsh, paddy prohibitions (no such terrain in the engine); vehicle/boat exception (D6); rooftop mortars. Deferred: Water Obstacles, crags, marsh and paddies are not on boards t–z; rooftops wait for Chapter B. | 2.1 |
+| C2.8 | FIRE & MOVEMENT | ✅ | `sk2/manhandle.ts` (a pushed Gun does not fire that Player Turn; A4.41); audited for C2.1: nothing missing | — | 2.1 |
+| C2.9 | (untitled) | — | Counter notes are data (`note` on vehicle defs); no rule to run | Chapter H notes per Gun as counters arrive | 9 |
+| C2 footnote 6 | Note 6 | — | Historical note to C2.24 | — | 9 |
+
+## C3 Basic To Hit and Effects
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C3.1 | (untitled) | ✅ | `sk2/ordnance.ts` (To Hit then Effects) | — | 1.2 |
+| C3.2 | COVERED ARC (CA) | ✅ | `sk2/guns.ts`, `asl/fieldOfFire.ts`, `asl/pillboxes.ts` (CA by hexspine; pillbox CA) | — | 1.2 |
+| C3.21 | FIRING WITHIN CA | ✅ | `sk2/ordnance.ts` (a shot outside the CA turns it first, Case A) | — | 1.1 |
+| C3.22 | CHANGING CA WITHOUT FIRE | ✅ | `sk2/guns.ts` `caChangeIllegal`, `sk2/status.ts` `caTurnedIllegal` (end of a friendly fire phase); audited for C2.1; test `manhandle.test.ts` › a Gun pushed with a CA change is not turned "without fire"; `towing.test.ts` › C3.22: a Gun its crew cannot fire | — | 5.3 |
+| C3.3 | TO HIT (TH) TABLE | ✅ | `asl/toHitTable.ts` `c3BasicTh`, `c3ToHit` (`ordnance.thNumber`: the C3 Basic TH# by Target Type, range band 0–6 … > 54 and red/black, the chart's number kept for IFE and LATW; tests `rules/test/asl/toHitTable.test.ts` › reads the Starter Kit chart cell…, › beyond 24 hexes…) | — | 1.2 |
+| C3.31 | VEHICLE TARGET TYPE | ✅ | `sk2/ordnance.ts`, `asl/cz58.ts` (VTT at a "?" stack, C3.31), `sk3/panzerfaust.ts` | No motorcycles yet | 1.2 |
+| C3.32 | INFANTRY TARGET TYPE | ✅ | `sk2/ordnance.ts` (HE only, unarmored targets, Location, per-unit To Hit with TEM, C3.32 EX: `asl/entrenchments.ts`); HEAT at Infantry by C8.31 (`asl/specialAmmo.ts`); tests `gunTargets.test.ts` › C11.52 AP: a K eliminates the Gun and its crew, `ittCeCrew.test.ts` | — | 1.2 |
+| C3.33 | AREA TARGET TYPE | ✅ | `sk2/ordnance.ts` (mortars and Smoke always ATT; all units in the hex, friendly too; no ATT in own hex); the hardest-hit Case K miss leaves out the units out of the mortar's LOS (`HitInfo.hardestMissed`); direct ATT attacks every level of the hex in the firer's LOS (`asl.levels.area-levels-seen`); AP/HEAT never on the ATT; tests `levels.test.ts` › Area Target Type: the units out of the firer's LOS, Area Target Type by Direct Fire: every level | — | 1.2 |
+| C3.331 | (untitled) | ✅ | `asl/hullDown.ts`, `asl/entrenchments.ts` (C3.331 cited: TEM to the Effects DR, HD exception); test `chapterCAudits.test.ts` › C3.331 (no C1–C4, E, G, L, Q on the ATT) | — | 1.1 |
+| C3.332 | (untitled) | ✅ | `sk3/vehicleFire.ts` (SK4 7.11: KIA destroys, K/# or one above Shocks/Immobilizes, the crew takes the rest); `asl/vehicleKills.ts` (a Final DR ≤ half the K/# DR burns it, C1.55; the Immobilization TC, D5.5; Crew Survival, D5.6); `asl/vehicleKills.ts` Area Target Type/Indirect Fire burns (C1.55); tests `mortarVsAfv.test.ts`, `obaRows.test.ts` › an AFV killed by a FFE | — | 3.1 |
+| C3.4 | MULTIPLE TARGETS | ✅ | `sk2/ordnance.ts` (Location targets, immunity of non-moving units in Defensive First Fire), `asl/overstacking.ts`; out-of-LOS units on the ATT (C3.33 row), the too-close level shot, DFF immunity of non-moving units; tests `levels.test.ts`, `fortified.test.ts` › C2.6, `wp.test.ts`, `overstackingVehicles.test.ts`, `pillboxes.test.ts` | — | 1.2 |
+| C3.41 | (untitled) | ◐ | `sk2/ordnance.ts` (ITT/ATT vs an empty hex, Guns, buildings); the ITT may fire at an empty Location in full ASL (`asl.ord.emptyLocation`), the wheel's Fire entry at an empty hex; tests `levels.test.ts` › the Infantry Target Type attacks the target Location alone, `roadblocks.test.ts` | Deferred part: the bridge half: no bridge terrain on the boards in use. | 1.2 |
+| C3.5 | FP MODIFIERS | ✅ | `sk2/ordnance.ts` (no PBF/TPBF doubling, no halving for AFPh/pinned/concealed) | — | 1.2 |
+| C3.51 | (untitled) | ✅ | `sk2/ordnance.ts` | — | 1.2 |
+| C3.52 | (untitled) | ✅ | `sk2/ordnance.ts` (no shot beyond `maxRange`) | — | 1.2 |
+| C3.53 | (untitled) | ⏸ | `sk2/ordnance.ts` | HE halved into marsh or vs fording Infantry (twice with the ATT): no such terrain yet. Deferred: no marsh or fording terrain on the boards in use. | 1.2 |
+| C3.6 | IMPROBABLE HITS | ✅ | `asl/criticalHits.ts` `originalTwoOutcome` (`ordnance.thOutcome`; the subsequent dr in `sk2/ordnance.ts`; turret/hull forced by `HitInfo.location`, a HD hull hit misses in `asl/hullDown.ts`); GunComposer note; test › Improbable Hits | — | 1.2 |
+| C3.7 | CRITICAL HITS (CH) | ✅ | `asl/toHitTable.ts` (ITT CH number ⌈TH/2⌉−1 of the Modified TH#), `asl/criticalHits.ts` (an ITT Original 2 + subsequent dr 1 or ≤ half; ATT/VTT/LATW only-the-lowest-Final-DR case: CH on a dr 1, else a hull hit, a turret hit vs HD; never for a MG or Deliberate Immobilization); `asl/drNeeded.ts`; tests › Critical and Improbable Hits; FFE CH (C1.53) in `asl/obaFfe.ts`; test `obaFfe.test.ts` › an Original 2 is a CH on the doubled FP | — | 1.2 |
+| C3.71 | (untitled) | ✅ | `sk2/ordnance.ts`, `asl/pillboxes.ts`, `asl/wp.ts` (doubled FP, TEM reversed; one unit by Random Selection); FFE CH vs non-armored targets in `asl/obaFfe.ts`; test `obaFfe.test.ts` › an Original 2 is a CH on the doubled FP | — | 1.2 |
+| C3.72 | (untitled) | ✅ | `sk3/toKill.ts` (CH vs an AFV doubles the Basic TK#); an ATT CH vs an AFV doubles FP and reverses TEM (`sk2/ordnance.ts`, C3.71), resolved as C3.332 (`asl/vehicleKills.ts` burns and TCs); HE CH by FFE vs an AFV via C1.55 (`asl/obaFfe.ts`, `asl/vehicleKills.ts`); tests `obaRows.test.ts` › an AFV under OBA, › an AFV killed by a FFE | — | 3.1 |
+| C3.73 | (untitled) | ✅ | `asl/rubble.ts`, `asl/fire.ts` (no extra terrain effect) | — | 1.2 |
+| C3.74 | (untitled) | ✅ | `sk2/ordnance.ts` (CH provisions to the Random Selection target; a vehicle always takes the CH) | — | 1.2 |
+| C3.75 | HARASSING FIRE & BARRAGE | ✅ | `asl/obaFfe.ts` (Harassing Fire and Barrage CH at double the full FP); tests `obaMissionTypes.test.ts` › its CH at double the full FP (C3.75), `barrage.test.ts` › a CH doubles the full FP (C3.75) | — | 7.3 |
+| C3.76 | WP | ✅ | `asl/wp.ts` (ordnance WP; C3.33, C8.6); WP FFE resolution DR before the NMC, its Flame (A24.32), `asl/obaFfe.ts`; test `obaMissionTypes.test.ts` › WP Concentration (C1.71, C3.76) | — | 7.3 |
+| C3.8 | MULTIPLE HITS | ✅ | `asl/multipleHits.ts` (`asl.multipleHit` decision, `multipleHit.choose`: VTT two To Kill DR, the second hit placed by the first DR, a HD hull hit forfeits; ITT keep or roll the second IFT DR, both Original DR for the SAN; deadline: roll and take the better; a stray A5.132 hit qualifies); `GameScreen.tsx` composer, `game/describe.ts` log; tests `rules/test/asl/multipleHits.test.ts` | Vehicle Note R / Chinese Note 7 Multiple Hits of bigger Guns and ≥ 2 TK DR per hit (not in the counter data) | 1.2 |
+| C3.9 | LOCATION OF VEHICULAR HITS | ✅ | `sk3/toKill.ts`, `asl/hullDown.ts` (colored dr < white dr turret; HD hull hit misses; CH vs HD target) | — | 3.1 |
+| C3 footnotes 7–8 | Notes 7–8 | ✅ | Note 7 (C3.33) read with mortars; note 8 (Multiple Hits vs the same target) in `asl/multipleHits.ts` | — | 1.2 |
+
+## C4 Basic To Hit Number modifications
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C4.1 | BARREL LENGTH | ✅ | `asl/toHitTable.ts` `c4Mods` (a modification of the Basic TH#, shown in the shot preview and the log; tests › each C4 row by range, › the C4.5 EX) | — | 1.2 |
+| C4.11 | * | ✅ | `asl/toHitTable.ts` `c4Mods` (a modification of the Basic TH#, shown in the shot preview and the log; tests › each C4 row by range, › the C4.5 EX) | — | 1.2 |
+| C4.12 | L | ✅ | `asl/toHitTable.ts` `c4Mods` (a modification of the Basic TH#, shown in the shot preview and the log; tests › each C4 row by range, › the C4.5 EX) | — | 1.2 |
+| C4.13 | LL | ✅ | `asl/toHitTable.ts` `c4Mods` (a modification of the Basic TH#, shown in the shot preview and the log; tests › each C4 row by range, › the C4.5 EX) | — | 1.2 |
+| C4.2 | SMALL CALIBERS | ✅ | `asl/toHitTable.ts` `c4Mods` (a modification of the Basic TH#, shown in the shot preview and the log; tests › each C4 row by range, › the C4.5 EX); errata: the ≤ 40mm −1 for any weapon | — | 1.2 |
+| C4.3 | APCR/APDS | ✅ | `asl/toHitTable.ts` `c4Mods` (a modification of the Basic TH#, shown in the shot preview and the log; tests › each C4 row by range, › the C4.5 EX); `sk2.th.apcr-range` suppressed on the C3 table; German 28LL/40LL even with HE; `asl/specialAmmo.ts` (28LL/40LL APCR without Depletion, its AP/APCR on the 1 FP column, Q&A to C8.31 & German Ordnance Note 7) | — | 1.2 |
+| C4.4 | SMOKE | ✅ | `asl/toHitTable.ts` `c4Mods` (a modification of the Basic TH#, shown in the shot preview and the log; tests › each C4 row by range, › the C4.5 EX); `sk2.th.smoke` suppressed on the C3 table (a LATW keeps its own) | — | 1.2 |
+| C4.5 | MODIFIED TH# | ✅ | `sk2/ordnance.ts` `toHitNumber()` (`ordnance.thNumber`: `basic` + `mods`), used by the ITT CH and Improbable Hits | — | 1.2 |
+
+## C5 Firer-based To Hit DRM
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C5.1 | CASE A; FIRE OUTSIDE CA | ✅ | `sk2/ordnance.ts` `sk2.th.caChange` (T/360° +1 per hexspine, ST +2/+1/+1, NT +3/+1/+1, doubled in woods/building) | Bypass TCA side Target Facing (D2.321) | 1.1 |
+| C5.11 | (untitled) | ✅ | `sk2/ordnance.ts`, `sk3/vehicleFire.ts`, `sk3/vehicleMg.ts` (turret vs VCA pivot; NT pivot) | — | 1.1 |
+| C5.12 | (untitled) | ✅ | `sk2/ordnance.ts` (Case A only on the shot that changed the CA) | — | 1.1 |
+| C5.13 | BOUNDING FIRST FIRE | ✅ | `sk3/vehicleFire.ts` `sk3.th.suppress.ca-bff` (no Case A in the ATTACKER's MPh; CA only via MP) | — | 1.1 |
+| C5.2 | CASE B; FIRE IN AFPh | ✅ | `sk2/ordnance.ts` `sk2.th.afph` (+2, +3 in woods/building/rubble; not a vehicle that moved; not Opportunity Fire); `asl/afphLimits.ts` (one shot in the AFPh), `asl/opportunityFire.ts` | — | 1.1 |
+| C5.3 | CASE C; BOUNDING FIRER | ⏸ | `sk3/vehicleFire.ts` `sk3.th.bounding` (SK flat values = Case B +2 plus T/ST +2, NT +3); `asl/toHitCases.ts` `asl.th.caseC.woods` (Case B's +3 from woods/building/rubble: one more) | Stabilized Gun +1 (no stabilized data, D11.1); Passengers' fire (Group 5.1). Deferred: stabilized Guns need D11.1 gyrostabilizer data, not in the counter set; Passenger fire is D6.72. | 1.1 |
+| C5.31 | CASE C1; BOUNDING FIRST FIRER, RESTRICTED AIM | ✅ | `sk3/vehicleFire.ts` (SK +5/+6 at 2½–3 MP); test `chapterCAudits.test.ts` › C5.31/C5.32 (Case C +6/+5/+4, the AFPh) | — | 1.1 |
+| C5.32 | CASE C2; BOUNDING FIRST FIRER, LIMITED AIM | ✅ | `sk3/vehicleFire.ts` (SK +6/+7 at ≤ 2 MP); test `chapterCAudits.test.ts` › C5.31/C5.32 | — | 1.1 |
+| C5.33 | BOUNDING FIRST FIRE | ◐ | `sk3/vehicleFire.ts` (continuous LOS MP count, shot before any MP); the Gun Duel answer to Defensive First Fire (`asl/gunDuel.ts`, C2.2401); a Bounding First Fire (MA `vmove.bff` or MGs `vmove.bffMg`) declared before any MP (`vmove.begin`, nothing spent) waits while the DEFENDER may declare a Gun Duel (`gunDuel` decision, `vsBff`): a Defensive First Fire attack at the vehicle (ordnance, IFE, PF, IFT) by units in the Location aimed at only (Q&A [K33]: no third parties), with a Gun Duel DRM not above the vehicle's ("that he might win"); resolved as C2.2401's duel, then the move goes on. Test `rules/test/asl/gunDuelAttacks.test.ts` | Deferred part: CC Reaction Fire (D7.21) as the DEFENDER's attack (Q&A [K33-d]: a vehicle in Bypass of the Infantry's Location, not in Melee): a new attack kind for the duel. | 2.1 |
+| C5.34 | CASE C3; LATW | ✅ | `sk2/ordnance.ts` `sk2.th.latwAfph`, `sk2.th.backblast` (+2 each, +4 both; Desperation choice C13.81); `asl/opportunityFire.ts`; an unpinned Opportunity Firer takes neither from a ground floor (`asl/latw.ts`); the U.S. 57mm RCL after moving `asl.rcl.th.movedAfph` (C12.22) | — | 1.1, 4.2, 4.3 |
+| C5.35 | CASE C4; MOTION FIRER | ⏸ | `sk3/vehicleFire.ts` `sk3.th.motionFire`, `sk3.th.extra.lower-die` (lower dr doubled) | Gyrostabilizer: Case C/C1/C2 +1 instead of doubling (no stabilized counters yet, D11.1). Deferred: stabilized Guns need D11.1 gyrostabilizer data, not in the counter set. | 1.1 |
+| C5.4 | CASE D; PINNED FIRER | ✅ | `sk2/ordnance.ts` `sk2.th.pinned` (+2, no Multiple ROF); Encircled/Overstacked firers (C.4 row); test `chapterCAudits.test.ts` › C.4 | — | 1.1 |
+| C5.5 | CASE E; FIRING WITHIN HEX | ◐ | `sk3/vehicleFire.ts` `sk3.th.withinHex` (+2, ×2 in woods/building/rubble); `asl/toHitCases.ts`: a Gun fires the ITT or VTT within its hex (`ordnance.ownHex`; never the ATT, C3.33; a SW keeps the VTT alone), the chart's 0–6 hex band (`ordnance.thRange`), no J3/J4; L and M cannot arise at range 0; Case R within the hex: a wreck or AFV other than firer and target, and SMOKE, add their Hindrance (`asl.th.caseE.hindrance`, D9.4); test `toHitCases.test.ts` › a wreck/AFV other than firer and target, and SMOKE | Deferred part: both firer and target in Bypass (CAFP LOS) needs Vehicular Bypass Movement (D2.3); a Case C shot within the hex from a moving vehicle. | 1.1 |
+| C5.51 | CA CHANGE | ✅ | `asl/toHitCases.ts` `ordnance.ownHexAim` (no CA change at range 0, except in Defensive First Fire: turned to take in the hexside the mover entered by, with Case A) | — | 1.1 |
+| C5.6 | CASE F; INTENSIVE FIRE | ✅ | `sk2/ordnance.ts` `sk2.th.intensive` (+2, one extra shot, B# −2, Intensive Fire counter); `asl/opportunityFire.ts` (AFPh only for Opportunity Fire); `asl/gunRules.ts` `asl.intensive.finalAnyRange` (DFPh Intensive Fire at any range); test `gunRules.test.ts`; test `chapterCAudits.test.ts` › C5.6 (pinned crew, Shocked/Stunned vehicles, +1 a later Intensive Fire) | — | 1.1 |
+| C5.61 | TO HIT PENALTY | ✅ | `sk2/ordnance.ts` `sk2.th.intensive` | — | 1.1 |
+| C5.62 | MALFUNCTION | ✅ | `sk2/ordnance.ts` (breakdown −2 while Intensive Firing) | — | 1.1 |
+| C5.63 | RESTRICTIONS | ✅ | `content` `noIntensive` ("No IF"); Case B only within Case C | — | 1.1 |
+| C5.64 | OVR PREVENTION | ⏸ | — | Deferred: one more Intensive Fire shot vs an OVR-ing vehicle in the Gun's hex needs vehicle OVR (D7), not built. Deferred: OVR Prevention needs vehicle Overrun (D7). | D7 |
+| C5.641 | (untitled) | ⏸ | — | Deferred with C5.64: an unmarked Gun's OVR Prevention shot without the Intensive Fire penalty or No Fire counter. Deferred: OVR Prevention needs vehicle Overrun (D7). | D7 |
+| C5.7 | CASE G; DELIBERATE IMMOBILIZATION ATTEMPT | ✅ | `asl/deliberateImmobilization.ts` `asl.th.caseG` (+5; `OrdnanceShot.deliberateImmobilization`, offered in `legal()`, the wheel and the shot composer) | — | 1.1 |
+| C5.71 | (untitled) | ✅ | `asl/deliberateImmobilization.ts` (VTT only, not MG/mortar, ≤ 6 hexes, Basic TK# (the To Kill Table's value before Case D: its 3–6 hex column, C7.24 EX) > lowest hull AF, not HD/Immobilized, a Known target; Case N suppressed; Acquisition still gained) | — | 1.1 |
+| C5.72 | (untitled) | ✅ | `asl/deliberateImmobilization.ts` (wraps `OP.resolveHit`: a hull hit Immobilizes, CH or not; a turret hit has no effect; no TK DR, no Collateral Attack); the crew's Immobilization TC (D5.5) after the hit: `asl/vehicleKills.ts` | — | 1.1 |
+| C5.8 | CASE H; CAPTURED GUN | ✅ | `sk2/ordnance.ts` `sk2.th.captured`, `sk2.th.nonQualified` (+2 each, +4 both, red TH#, B# −2) | — | 1.1 |
+| C5.9 | CASE I; BUTTONED UP | ✅ | `sk3/vehicleFire.ts` `sk3.th.bu` (+1); an OT AFV never fires its MA BU (`sk3/openTopped.ts`), so Case I falls on CT AFV only | — | 1.1 |
+| C5 Other | Firer-based DRM elsewhere | ⏸ | CX (`sk2.th.cx`), Leadership (`sk2.th.leadership`), Stun (`sk3.th.stun`), Overstacked (`asl/overstacking.ts`), Encircled (`asl/encirclement.ts`); Spotted Fire +2 (`asl/spotters.ts` `asl.th.spotted`, ledger C9.31) | Deferred: the Bypass TCA needs Vehicular Bypass Movement (D2.3, Chapter D). | 1.1 |
+| C5 footnote 9 | Note 9 (C6.17) | — | Historical note | — | 9 |
+
+## C6 Target-based To Hit DRM
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C6.1 | CASE J; MOVING/MOTION VEHICULAR TARGET | ✅ | `sk3/vehicleFire.ts` `sk3.th.movingVehicle` (SK case 24: +2/+3/+4 by MP in LOS); `asl/dash.ts` (Case J vs a Dashing unit, A4.63); Case J alone outside Defensive First Fire, the DFPh included; tests `vehicleMove.test.ts` › case 24 by the MP spent in the firer’s continuous LOS (the DFPh shot in full ASL and the Starter Kit) | — | 1.1 |
+| C6.11 | CASE J1; RESTRICTED AIM | ✅ | as C6.1 (+3 at ≤ 3 MP); test `vehicleMove.test.ts` › case 24 by the MP spent in the firer’s continuous LOS | — | 1.1 |
+| C6.12 | CASE J2; LIMITED AIM | ✅ | as C6.1 (+4 at ≤ 1 MP); test `vehicleMove.test.ts` › case 24 by the MP spent in the firer’s continuous LOS | — | 1.1 |
+| C6.13 | CASE J3; FFNAM | ✅ | `sk2/ordnance.ts` `sk2.th.ffnam` (−1 Defensive First Fire vs Non-Assault Movement) | Not with Case E | 1.1 |
+| C6.14 | CASE J4; FFMO | ✅ | `sk2/ordnance.ts` `sk2.th.ffmo`; `sk2/elevation.ts` (Height Advantage removes FFMO) | Not with Case E | 1.1 |
+| C6.15 | (untitled) | ◐ | `sk1/movement.ts`, `sk3/vehicleFire.ts` (continuous-LOS MP count reset out of LOS); each Defensive First Fire shot's credited MP (`asl/caseJ.ts`) start from the C6.15 count; test `vehicleMove.test.ts` › case 24 by the MP spent in the firer's continuous LOS, `caseJ.test.ts` | Deferred part: continuity is traced hex to hex, not centre-dot/vertex; the VBM part needs Vehicular Bypass Movement (D2.3). | 1.1 |
+| C6.16 | (untitled) | ✅ | `sk3/vehicleFire.ts` (unspent MP spent in the last hex); Dash (A4.63) in `asl/dash.ts`; tests `vehicleMove.test.ts` › case 24 by the MP spent in the firer’s continuous LOS, `dash.test.ts` | — | 1.1 |
+| C6.17 | (untitled) | ◐ | `sk1/movement.ts` (shots per MF/MP spent in the Location); `asl/caseJ.ts`: each shot at a moving vehicle is credited MP of its Location, what the best Case J1/J2 needs and at least one, later shots refused when under one MP is left (the EX's "only one more time"), default `ordnance.caseJMp` keeps SK; a Gun Duel's DEFENDER shot ("must, if engaging in a Gun Duel") is credited the same minimizing MP (`asl/gunDuel.ts`); tests `caseJ.test.ts`, `gunDuelAttacks.test.ts`; the firer's split (C6.17 "one or more shots" per MP expenditure): a Vehicle-target shot marked `mpSplit` is credited one MP, the rest left for further shots at a worse Case J (`asl/caseJ.ts` `mpSplitRefusal`; never in a Gun Duel, whose shot takes the best Case J; refused in the Starter Kit, `ordnance.mpSplitIllegal`); web: the "· one MP" Vehicle shot entry; `rules/test/asl/caseJ.test.ts` › C6.17 split, `web/test/shotOptions.test.ts` | Deferred part: Target Facing: the move's trail keeps no VCA per MP. | 1.1 |
+| C6.2 | CASE K; CONCEALED TARGET | ✅ | `sk4/concealment.ts` `sk4.th.concealed-target` (+2, no halving; SMOKE exception); `sk2/hip.ts` `sk2.th.hip-target`; pillbox occupants exempt (`asl/pillboxes.ts` `asl.pb.no.*`) | Cave occupants (G11.812, Chapter G) | 1.1 |
+| C6.3 | CASE L; POINT BLANK RANGE | ✅ | `sk3/vehicleFire.ts` `sk3.th.pointBlank` (VTT −2/−1); the SK ITT chart folds −2/−1 into its range 1/2 TH# (10, 9); test `toHitTable.test.ts` › Case L on the Infantry Target Type (ASLRB C6.3) | — | 1.1 |
+| C6.4 | CASE M; BORE SIGHTED LOCATION | ✅ | `asl/boreSight.ts` `asl.th.caseM` (−2 by the original crew/possessor; Case N set aside where both apply, M never the worse); Scenario Defender per the Index (`scenarioDefender`) | — | 1.1 |
+| C6.41 | (untitled) | ⏸ | `asl/boreSight.ts` `boreSightWeapons` (Guns, vehicle MA, MMG/HMG, light mortars) | Secondary Armament (no SA data). Deferred: no Secondary Armament data in the counter set. | 1.1 |
+| C6.42 | (untitled) | ✅ | `asl/boreSight.ts` (decision `asl.boreSight` after setup, before play; outside the weapon's hex, LOS, Normal Range ≤ 16, ground level in a building; record secret until claimed: redactor) | Bore Sighting through a Spotter's LOS (C9.3): Spotters are designated in a fire phase (`asl/spotters.ts`), after the setup's Bore Sighting, so none exists yet when it is recorded | 1.1 |
+| C6.43 | (untitled) | ◐ | `asl/boreSight.ts` (only by the original crew/possessor; lost after any action that leaves the weapon out of its setup Location, dm, or its vehicle at another VCA); Entrenched position and (un)Limber change the record (`asl/boreSight.ts`); test `toHitCases.test.ts` › is lost for good when the weapon (un)limbers, is hooked up, or changes its Entrenched position (C6.43) | Deferred part: Crest status, (un)Hook/(un)Pack (Group 5.2). | 1.1 |
+| C6.44 | (untitled) | ✅ | `asl/boreSight.ts` `asl.boreSight.ift` (−2 IFT when every FG part Bore Sighted the Location; not Spraying/Snap/Residual; vs Infantry only in Defensive First Fire) | — | 1.1 |
+| C6.5 | CASE N; ACQUIRED TARGET | ◐ | `sk2/ordnance.ts` (½" counter on the target, −1/−2; LATW/MG never acquire; Smoke never acquires; one target per manning unit), `sk3/vehicleFire.ts`; a mortar fires only on the ATT (Area acquisition); no Gun or vehicle MA under 20mm in the counter set; test `content/test/heColumns.test.ts` › C6.5 | Deferred part: the bridge half: no bridge terrain on the boards in use. | 1.1 |
+| C6.51 | (untitled) | ⏸ | `sk2/ordnance.ts` (counter stays in the Location when its targets die or leave LOS) | Deferred: choosing which scattered unit stays acquired at the next shot at it or at the end of its move is a new decision timing; today the Gun's owner chooses when the stack splits (a subset of the rule's choice). | 1.1 |
+| C6.52 | BRACKETING | ✅ | `sk2/ordnance.ts` (an acquisition applies to any Target Type at its Location); `asl/toHitCases.ts` (none vs a Location with no Known unit on the ITT/VTT; a mortar never transfers Area Acquisition) | — | 1.1 |
+| C6.521 | AREA ACQUISITION | ✅ | `sk2/ordnance.ts` (⅝" Area counter, SK4 6.11; all mortars); `asl/toHitCases.ts` `asl.th.caseN.concealed` (not transferred to the ITT/VTT vs a concealed unit; lost by such a shot) | — | 1.1 |
+| C6.53 | MULTIPLE ROF | ✅ | `sk2/ordnance.ts` (−1 then −2 on consecutive shots) | — | 1.1 |
+| C6.54 | IFE | ✅ | `sk2/ordnance.ts` (IFE never places or uses Acquisition) | — | 1.1 |
+| C6.55 | GYROSTABILIZER | ⏸ | `sk3/vehicleFire.ts` (`ordnance.acquires` false for BFF/Motion fire) | Stabilized Guns keep Acquisition for Motion/BFF shots with LOS kept (needs D11.1 data). Deferred: stabilized Guns need D11.1 gyrostabilizer data, not in the counter set. | 1.1 |
+| C6.56 | SMOKE | ✅ | `sk2/ordnance.ts` (Smoke never acquires and loses Acquisition; an existing one applies to the Smoke shot) | — | 1.1 |
+| C6.57 | CONCEALED | ✅ | `sk2/ordnance.ts` (only the ATT, or a shot that removes the "?") | — | 1.1 |
+| C6.58 | (untitled) | — | Counter letters/colours: the UI draws the Acquired counter of each Gun | Footnote 11 | 9 |
+| C6.6 | CASE O; HAZARDOUS MOVEMENT | ✅ | `sk2/ordnance.ts` `sk2.th.hazardous` (−2; not with Case J) | — | 1.1 |
+| C6.7 | CASE P; TARGET SIZE | ✅ | `sk2/ordnance.ts` `sk2.th.targetSize`, `sk3/vehicleFire.ts` `sk3.th.vehicleSize`; pillbox occupants exempt (`asl/pillboxes.ts`) | Cave occupants (G11.83, Chapter G) | 1.1 |
+| C6.8 | CASE Q; TEM | ◐ | `sk2/ordnance.ts` `sk2.th.tem`, `sk2.th.emplacement`; fortified (`sk1/fortified.ts`); HD exception (`asl/hullDown.ts`) | Deferred part: BAZ WP exception (with C13.46). | 1.1 |
+| C6.9 | CASE R; HINDRANCE | ✅ | `sk2/ordnance.ts` `sk2.th.hindrance`, `sk2.th.target-smoke` | — | 1.1 |
+| C6 Other | Target-based DRM elsewhere | ⏸ | vs Overstacked −1 (`asl/overstacking.ts`, A5.131) | vs Cavalry −2 (A13.5), Motorcyclist −1 (D15.5): no such counters. Deferred: no Cavalry or Motorcyclist counters. | 1.1 |
+| C6 footnotes 10–12 | Notes 10–12 | — | Notes to C6.4, C6.58, C6.8 | — | 9 |
+
+## C7 To Kill
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C7.1 | (untitled) | ✅ | `sk3/toKill.ts` `resolveToKill` (VTT and LATW hits on the To Kill Tables); footnote 13 | — | 3.1 |
+| C7.11 | TK# DERIVATION | ✅ | `sk3/toKill.ts` (Basic TK# by ammo/caliber/range from `content/src/tables.ts` `toKill`, modified, minus AF), `asl/dcPosition.ts`, `asl/mines.ts` (C7.11 AF table) | AF Table entries for vehicles not in the counter set | 3.1 |
+| C7.12 | AERIAL AF | ⏸ | `asl/dcPosition.ts`, `asl/mines.ts` (worst AF's Aerial AF for an optimally placed DC and A-T mines) | Aircraft attacks (Chapter E), Underbelly hits (D4.3). Deferred: aircraft attacks are Chapter E7; Underbelly Hits are D4.3. | 3.1 |
+| C7.2 | MODIFIED TK# | ✅ | `sk3/toKill.ts` | — | 3.1 |
+| C7.21 | CASE A; AFV REAR TARGET FACING | ✅ | `sk3/toKill.ts` (+1 rear), `asl/dcPosition.ts`, `asl/molotovAfv.ts`, `asl/flamethrower.ts` | — | 3.1 |
+| C7.22 | CASE B; AERIAL/DC/MOL ELEVATION ADVANTAGE vs AFV | ⏸ | `asl/dcPosition.ts` (DC Position DR), `asl/molotovAfv.ts` (MOL with a level of advantage) | Aircraft hit +1 (+2 OT): Chapter E. Deferred: aircraft attacks are Chapter E7; Underbelly Hits are D4.3. | 3.1 |
+| C7.23 | CASE C; AFV CH | ✅ | `sk3/toKill.ts` (Basic TK# doubled before modifications) | — | 3.1 |
+| C7.24 | CASE D; RANGE EFFECTS VS AFV | ✅ | `asl/toKillTable.ts` (`caseD`, `fullTkNumber`, the `ordnance.tkNumber` query: Basic TK# at 7-12 hexes plus the Case D change for AP by caliber band, APCR ≤57/≥75mm and APDS, to 36+ hexes; NA refused, `ordnance.ammoRangeIllegal`); within 24 hexes it equals the Starter Kit table except the 47L/50 APCR at 19-24 hexes (SK 8, chart 10) (`content/test/toKillTable.test.ts`) | — | 3.1 |
+| C7.3 | (untitled) | ✅ | `sk3/toKill.ts` (four tables) | — | 3.1 |
+| C7.31 | AP TO KILL TABLE | ⏸ | `content/src/tables.ts`, `sk2/ammo.ts`; the unarmored parts, `asl/trucks.ts` `unarmoredTk` (C7.311); test `trucks.test.ts` | Deferred: the remaining calibers and APDS Guns are not in the counter set. | 3.1 |
+| C7.311 | (untitled) | ✅ | `asl/trucks.ts` (`unarmoredTk`): the Unarmored line, no barrel/range/AF; C7.321 (APCR/APDS as AP), C7.331 (HEAT 11), C7.34 (HE by size) | — | 3.1, 5.1 |
+| C7.32 | APCR/APDS TO KILL TABLE | ⏸ | `content/src/tables.ts`, `sk2/status.ts` (12.7mm row for HMG50); the unarmored parts, `asl/trucks.ts` `unarmoredTk` (C7.321); test `trucks.test.ts` | Deferred: the remaining calibers and APDS Guns are not in the counter set. | 3.1 |
+| C7.321 | (untitled) | ✅ | `asl/trucks.ts` D6.71 Unarmored lines; test `trucks.test.ts` › D6.71: the Unarmored line of the To Kill Tables | — | 3.1 |
+| C7.33 | HEAT TO KILL TABLE | ✅ | `content/src/tables.ts`, `sk3/infantryVsAfv.ts`, `sk3/panzerfaust.ts` (no range effect) | — | 3.1 |
+| C7.331 | (untitled) | ✅ | `asl/trucks.ts` D6.71 Unarmored lines; test `trucks.test.ts` › D6.71: the Unarmored line of the To Kill Tables | — | 3.1 |
+| C7.332 | (untitled) | ✅ | `sk3/toKill.ts` (no range modification for HEAT) | — | 3.1 |
+| C7.34 | HE TO KILL TABLE | ✅ | `content/src/tables.ts`, `sk3/toKill.ts`, `asl/molotovAfv.ts`, `sk2/guns.ts`; `asl/trucks.ts` D6.71 Unarmored lines; OBA/ATT HE on the IFT (C1.55); tests `trucks.test.ts` › D6.71, `mortarVsAfv.test.ts` | — | 3.1 |
+| C7.341 | (untitled) | ✅ | `sk3/toKill.ts` | — | 3.1 |
+| C7.342 | (untitled) | ✅ | `asl/trucks.ts` D6.71 Unarmored lines (CH doubled); test `trucks.test.ts` › D6.71: the Unarmored line of the To Kill Tables | — | 3.1 |
+| C7.343 | (untitled) | ✅ | `sk3/toKill.ts` (HE TK DR one over Final: turret Shock / hull Immobilization) | — | 3.1 |
+| C7.344 | FT/MOL | ✅ | `asl/flamethrower.ts`, `asl/molotovAfv.ts`, `sk3/infantryVsAfv.ts`; an Original FT TK DR of 2 destroys and burns whatever the DRM (`ft.vsAfv.autoKill`, `asl/vehicleKills.ts`) | — | 3.1 |
+| C7.345 | MORTARS | ✅ | `sk2/ordnance.ts` (mortars resolve on the IFT); vs an AFV by C1.55 (`asl/vehicleKills.ts`; the IFT DR is made against a lone Buttoned Up AFV, `asl/drNeeded.ts`); tests `mortarVsAfv.test.ts`, `areaTargetVehicles.test.ts` | — | 3.1 |
+| C7.346 | DC | ✅ | `asl/dcPosition.ts`, `asl/dcThrown.ts`, `sk3/infantryVsAfv.ts` | — | 3.1 |
+| C7.35 | DUD | ✅ | `sk3/toKill.ts` (Original TK DR 12), `asl/flamethrower.ts`, `sk3/infantryVsAfv.ts`; footnote 15 | — | 3.1 |
+| C7.4 | SHOCK/UNCONFIRMED KILL (UK) | ✅ | `sk3/vehicleStatus.ts` (Shock, UK, recovery DR, `shockRecuperation`); footnote 16 | — | 3.1 |
+| C7.41 | OCCURRENCE | ✅ | `sk3/toKill.ts` (`possibleShock` NTC, HE turret Shock, turret = Final TK# Shock), `asl/dcPosition.ts`; FFE/Indirect Fire/ATT K-result routes (C1.55) in `asl/vehicleKills.ts`, `sk3/vehicleFire.ts`; tests `mortarVsAfv.test.ts`, `obaRows.test.ts` › an AFV killed by a FFE | — | 3.1 |
+| C7.42 | EFFECT | ⏸ | `sk3/vehicleStatus.ts` (crew BU, no action), `asl/rout.ts`; recuperation "At the end of the next RPh" in full ASL (`asl/vehicleKills.ts`; the Starter Kit's at its start, SK4 3.1 g); a UK wreck has no Crew Survival DR | Passengers of a shocked AFV, Vulnerable Riders' Collateral and unloading (D6). Deferred: no armored transport (D6.6) in the counter set. | 5.1 |
+| C7.5 | IMMOBILIZATION | ✅ | `sk3/toKill.ts` (hull hit = Final TK#), `asl/dcPosition.ts`, `asl/molotovAfv.ts`, `sk3/infantryVsAfv.ts`; the Crew TC (D5.5) and Abandonment: `asl/vehicleKills.ts` | Indirect Fire K vs the hull: with OBA (7.3) | 3.1 |
+| C7.6 | BURNING WRECK | ✅ | `asl/vehicleKills.ts` (the `burning` tag set as each result is known: TK ≤ half the Final TK#, FT/MOL below it, FT Original 2, ATT/IF ≤ half the K/# DR, CC ≤ half the CCV or a 1 after an Original 2, A-T 4KIA; a red CS# -1, D5.7; no Crew Survival), `asl/wreckBlaze.ts` (B25.14 Wreck Blaze) | — | 3.1 |
+| C7.7 | AFV DESTRUCTION TABLE | ⏸ | `sk3/toKill.ts` (kill = wreck); `asl/vehicleKills.ts` (burn columns with note A, Crew Survival on a non-burning kill, D5.6); burn columns and Crew Survival (`asl/vehicleKills.ts`), unarmored vehicles (`asl/trucks.ts`, D6.9); test `trucks.test.ts` | Deferred: Passengers of an armored vehicle need armored transport (D6.6), not in the counter set. | 3.1, 5.1 |
+| C7 footnotes 13–16 | Notes 13–16 | — | Notes to C7.1, C7.311, C7.35, C7.4 | — | 9 |
+
+## C8 Special Ammunition
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C8.1 | AMMUNITION DEPLETION | ✅ | `sk2/ammo.ts` (announce before the To Hit DR; per shot with Multiple ROF) | — | 2.2 |
+| C8.11 | APCR (A)/APDS (D) | ✅ | `sk2/ammo.ts` `depletionAt` (by date steps; APDS is an ammunition kind); footnotes 18, 19; `asl/specialAmmo.ts` (`ammo.unlimited`: the German 28LL/40LL, C4.3) | — | 2.2 |
+| C8.12 | AMMUNITION SUPPLY CHART | ✅ | Counter data carry per-date Depletion Numbers (the counters decide: the chart is the source of their printed numbers, C8.12) | Plentiful/Scarce Ammo SSR effects: with the scenario that names one | 2.2 |
+| C8.2 | ELITE | ✅ | `asl/nationality.ts` (`elite-formation` SSR: Depletion +1) | DYO Majority Squad Type: not needed for printed scenarios | 2.2 |
+| C8.3 | HEAT (H) | ✅ | `asl/specialAmmo.ts` `heatDateDenied` (ordnance HEAT from May 1942 German, 1943 U.S./British/Russian; full ASL only: the Starter Kit does not enforce SK4 6.2's dates); SCW without Depletion (`sk3/panzerfaust.ts`, LATW); footnote 20 | — | 2.2 |
+| C8.31 | HE EQUIVALENCY | ✅ | `sk2/ammo.ts` `ammoColumn` (HEAT one column left of HE; AP <37mm 1, else 2; APCR/APDS 1), `asl/specialAmmo.ts` (HEAT at Infantry behind a wall or known roadblock, or in rubble; the German 37mm H#[9]: 12 FP, no Residual, German Ordnance Note B TH 11 −1/hex to 9 hexes, ROF −1; 28LL/40LL AP 1), `asl/roadblocks.ts` `heatWallCover` (a hedge is no wall), `asl/pillboxes.ts`, `sk3/panzerfaust.ts`; footnote 21 | — | 2.2 |
+| C8.4 | CANISTER (C) | ◐ | `asl/canister.ts` (vertex two hexsides away, five per CA; three building levels; IFT DR for Depletion/breakdown/ROF in `sk2/ordnance.ts` fireCanister; FP 12/16/20/24 by size, halved for BFF, Motion, AFPh after manning, Intensive, pinned, HIP/"?"; per-Location LOS, Hindrance, TEM, CA change; enemy units only; DFF only the movers; no Residual; acquisition lost); data: `tools/vasl-import` "C#" with "A" = August, Starter Kit sets strip it (`content/src/counters.ts` `withCanister`); web: wheel entry, numbered vertices on the map, composer preview; footnote 22; at night a cluster Location out of LOS by NVR alone is attacked at an extra half when the firer sees a Known enemy in another of its Locations; vs a pillbox only through its CA at half (B30.112) (`canisterPlans`, `canisterSight`); tests `canister.test.ts` › C8.4 at night and vs a pillbox, `pillboxes.test.ts` › Canister vs a pillbox | Deferred part: SMOKE/LV halving (Smoke never blocks LOS here; no LV rule); PTO +3 (no full ASL PTO scenario). | 2.2 |
+| C8.41 | (untitled) | ✅ | `asl/canister.ts` `canisterAdjacent` (firer's hex never; at the firer's level the adjacent hex along the line ½, both along a hexside ¼, no PBF) | — | 2.2 |
+| C8.42 | (untitled) | ✅ | `asl/canister.ts` (attacks `by: 'other'`: no rubble, no Fire, no Wire; a KIA takes SW as any KIA: the engine has no HE-only SW rule) | — | 2.2 |
+| C8.5 | SMOKE (s) | ✅ | `sk2/ordnance.ts`, `sk2/status.ts` (Smoke by ordnance in the PFPh/DFPh; dispersed in the AFPh); `asl/specialAmmo.ts` (at a Location of friendly units only, Q&A to A7.4, C3.33, C8.5 & C8.6); footnote 23; OBA SMOKE's counters (`asl/obaSmoke.ts`, C1.71) | — | 2.2, 7.4 |
+| C8.51 | (untitled) | ✅ | `sk2/ordnance.ts` (smoke dispersed: `smokeDispersed`); footnote 24 | — | 2.2 |
+| C8.52 | (untitled) | ✅ | `asl/wp.ts`, `sk1/terrain.ts` (ordnance SMOKE at ground level; upper level rules) | — | 2.2 |
+| C8.6 | WHITE PHOSPHORUS (WP) | ✅ | `asl/wp.ts` (ordnance WP: NMC, Smoke, Flame DR A24.32); `asl/specialAmmo.ts` (any friendly fire phase, the AFPh too, before any fire but SMOKE by the side that phase; DFF likewise, Q&A [K33-ARE]); footnote 25 | WP FFE (C3.76) | 2.2 |
+| C8.7 | ILLUMINATING ROUNDS (IR) | ✅ | `asl/ir.ts` (a mortar whose counter lists IR, E1.93; no Depletion Number); `test/asl/night.test.ts` | — | 8.2 |
+| C8.8 | AP/HE LIMITED STOWAGE | ✅ | `content` counters list an `HE`/`AP` special ammo step (JgdPz 38(t) HE7, PzKw IVD AP7); `sk2/ammo.ts` (Depletion on that kind; the other round is the default) | — | 2.2 |
+| C8.9 | DEPLETION NUMBERS | ✅ | `sk2/ammo.ts`, `sk2/ordnance.ts` (< uses it; = uses it and runs out; > none and the shot is lost) | — | 2.2 |
+| C8.91 | (untitled) | ✅ | `sk2/ammo.ts` `depletionAt` (yearly numbers) | — | 2.2 |
+| C8.92 | (untitled) | ✅ | `sk2/ammo.ts` (Intensive Fire leaves Depletion Numbers unchanged) | — | 2.2 |
+| C8 footnotes 17–25 | Notes | — | Historical notes | — | 9 |
+
+## C9 Mortars
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C9.1 | (untitled) | ✅ | `sk2/ordnance.ts` (mortars: ATT only, Indirect Fire resolution, Air Burst in woods) | — | 4.1 |
+| C9.2 | LIGHT MORTARS | ✅ | `sk2/status.ts` `ordnanceOf` (light mortar SW as a 360° Gun), `asl/smcGuns.ts`, `asl/dismantled.ts` (76–82mm dm 5 PP), `sk1/movement.ts` | — | 4.1 |
+| C9.3 | SPOTTERS | ✅ | `asl/spotters.ts` (`spotter.designate`: one Good Order Personnel unit, not the possessor, in the mortar's hex or an adjacent one at any level, for the mortars of one hex; the ATTACKER in his PFPh, the DEFENDER in his DFPh or Defensive First Fire (ASOP 2.22A, 4.21D; Q&A [K33]); kept until eliminated, broken or captured, a new one from the start of the owner's next MPh (ASOP 3.11A); Reduction keeps it; a Guard with US# below its prisoners' none (Q&A [Gen25.2]); a Deploying Spotter names the HS that keeps it (Q&A [K33] to A1.31, `rally.deploy` `spotterKeep`); spotting a SW use (`destroyWeapon`'s tags); A7.212; an Opportunity mortar's Spotter under the Bounding Fire counter and the AFPh-end breakdown DR; secret while the mortar or Spotter is hidden/concealed (Q&A [K33]), the shot event without the Spotter for such a viewer); shared seam `OrdnanceShot.spotter`, `ShotCtx.losFrom`/`shotLosFrom` (Hindrance, blocked LOS, CZ58 hinderers, roadblock HE); `rules/test/asl/spotters.test.ts`, `content/test/spotterFixture.test.ts` (fixture `ord-spotter`), `apps/web/test/spotters.test.ts` | Vehicles with a mortar MA (Q&A [K33]; no such counter); Passengers may not Spot (D6, Group 5.1); C3.33's hardest-to-hit condition stays with that row | 4.1 |
+| C9.31 | SPOTTED FIRE | ✅ | `asl/spotters.ts`: +2 To Hit `asl.th.spotted`, Multiple ROF −1 `asl.spotters.rof`; a pinned Spotter Case D +2 once, no Multiple ROF, no Intensive Fire; one target and one mortar Location a Player Turn (EX); a leader in the mortar's Location may direct, not the Spotter or a leader in its Location (Q&A [An96]); a Spotted acquisition lost under C6.5 as if the Spotter fired it (EX) | Gunflash (E1.89: night) | 4.1 |
+| C9.4 | MINIMUM RANGE | ✅ | `common/statics.ts` `minRange`; refusals in `sk2/ordnance.ts` | — | 4.1 |
+| C9.5 | CH | ✅ | `sk2/ordnance.ts` (Original 2; doubled FP; positive TEM reversed, not an Air Burst's); vs an AFV by C3.72/C3.332 (`asl/vehicleKills.ts`) | — | 4.1 |
+
+## C10 Gun Movement
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C10.1 | TOWING | ◐ | `asl/towing.ts`: T# ≤ M#, h-d and Tow NA barred (`towBarred`), +1 MP a hex after all else (`vehicle.extraMp`), no wall/hedge/building/rubble (`vehicle.stepIllegal`), one Gun a vehicle, a Gun in tow `aboard` its vehicle (no separate target, no possessor, shares its concealment), eliminated with it (wreck or elimination); web: the Gun drawn on its vehicle; T28 test bed, `rules/test/asl/towing.test.ts`, `content/test/towingFixtures.test.ts`, `content/test/randomPlay/towing.test.ts`; setup in tow (C10.1, C11.3): `SetupAction.guns[g].tow` (`setupTowIllegal`: T#/M#, not in a building or rubble, one Gun a vehicle, no HIP, the Gun in its vehicle's hex; the Starter Kit refuses it), the Gun placed `aboard` hooked up, limbered if non-QSU, never Emplaced; setup wheel "Hook the Gun up to the vehicle"; `rules/test/asl/towingSetup.test.ts` | Deferred part: the Reverse, Bypass and Deep Stream bans and OVR: no vehicle Reverse/Bypass movement or streams; D7. | 5.2 |
+| C10.11 | HOOKING UP | ✅ | `asl/towing.ts` `tow.hook` (Stopped, half/two-thirds FRU of printed MP, crew on foot in the Location, not > half its MF spent this MPh (`mphMf`), no fire this phase, non-QSU limbered; Defensive First Fire first and success only if the crew is still unpinned and Good Order, D5.43; Gun, crew, vehicle and PRC TI; crew may load free; CA set at once); wheel "Hook up <Gun>" / "... and load its crew" with the facing ring; `rules/test/asl/towing.test.ts`, `apps/web/test/towing.test.ts` | — | 5.2 |
+| C10.111 | (untitled) | ✅ | `asl/limber.ts` `isGunCrew` (a crew, HS or squad as its inherent HS); `asl/gunCrew.ts`: five SMC are a crew (the SMC possessing the Gun and four more, each Good Order, unpinned, not TI, not fired; `smc` on `gun.(un)limber`, `tow.hook`, `tow.unhook`, `move.reenter.hookSmc`; a pushing stack holds a MMC or five SMC, `manhandle.crewIllegal`); `rules/test/asl/towing.test.ts`, `rules/test/asl/manhandleChart.test.ts` | — | 5.2, 5.3 |
+| C10.12 | UNHOOKING | ✅ | `asl/towing.ts` `tow.unhook` (the same cost, a crew/HS aboard or on foot that has not fired, D5.43 success; the crew gets out beneath with the Gun, both TI; the vehicle may spend its remaining MP; CA set at once; no push this Player Turn, `unhooked`/`gun.cannotPush`); `vehicle.abandon` with `unhook`; wheel "Unhook <Gun>"; `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.13 | AMMO PP REDUCTION | ✅ | `asl/towing.ts` `vehicle.ppCapacity` −4 (−8 for ≥ 100mm) while towing, below zero only empty; a dm 76–82mm MTR counts 4 PP (`sw.pp`); `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.2 | (UN)LIMBERING | ✅ | `asl/limber.ts` `gun.limber`/`gun.unlimber`; `limbered` tag; non-QSU Guns must be limbered to be pushed (`gun.cannotPush`), towed or porteed; web: the limbered side art (`counterFace`), wheel "Limber/Unlimber <Gun>" with the facing ring; `rules/test/asl/towing.test.ts`, `apps/web/test/towing.test.ts` | — | 5.2 |
+| C10.21 | (untitled) | ✅ | `asl/limber.ts` `limberIllegal`: by its crew in a fire phase in which it could fire (GO, unpinned, not TI, not fired, not turned, not pushed this AFPh), neither may fire again that Player Turn (`limberTurn`, `fire.illegal`); a limbered Gun fires only with LF; `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.22 | (untitled) | ✅ | `asl/limber.ts`: CA changed as it (un)limbers (`sk2.gun.ca` reason `limber`), TI on unlimbering; `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.23 | QUICK SET-UP (QSU) | ✅ | `content` `qsu` flag; `asl/limber.ts` (QSU never (un)limbered, pushed/towed/porteed as it is) | — | 5.2 |
+| C10.24 | LIMBERED FIRE (LF) | ✅ | `GunDef.lf` from the limbered side art (`tools/vasl-import` `parseLimberedSide`); `sk2/status.ts` `ordnanceOf` → `gun.limberedView` (LF ROF, B#, mount, barrel); a limbered Gun without LF cannot fire (`ordnance.weaponIllegal`/`ordnance.illegal`, `fire.illegal` for IFE); `content/src/tables.ts` To Hit row by caliber for a shorter limbered barrel; `rules/test/asl/towing.test.ts` | British unlimbered-only TK (data only: TK reads the caliber) | 5.2 |
+| C10.25 | RESTRICTED FIRE, NO MOVEMENT (RFNM) | ✅ | `GunDef.rfnm`; `asl/limber.ts`: never moves or (un)limbers, no CA change, no target outside its CA, no FFMO/Point Blank/Case L ITT, Case J doubled at ≤ 6 hexes; `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.26 | NO MOVEMENT (NM) | ✅ | `GunDef.nm`; `asl/limber.ts` `gun.cannotPush`, never (un)limbered, towed or porteed; `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.3 | PUSHING | ✅ | `sk2/manhandle.ts` (SK4 6.5: push hex by hex, Hazardous Movement, no AFPh fire/advance; seams `manhandle.roadRate`, `manhandle.crewIllegal`, `manhandle.lowAmmoIllegal`), `asl/manhandle.ts` (the road movement rate across a road hexside, B3.4, with the woods of a Woods-Road hex as the mover's choice; B23.423 building/rubble and C2.7 terrain limits; Labor, TI), limbered pushing (`gun.cannotPush`, C10.2); Bypass, Wire, Minimum Move, Dash, pillbox, Fortified Building built in their modules; `rules/test/asl/manhandleChart.test.ts` | Deep stream and Bamboo (no such terrain); Panji (Chapter G) | 5.2, 5.3 |
+| C10.3 DRM | MANHANDLING DRM | ⏸ | `asl/manhandle.ts`: +TEM of the hex (none via the road rate, B3.3; Q&A to B13.31 & C10.3), roadblock hexside +2, +Y MF, +3 Mud (E3.6) unless along a paved road, helpers (-1 crew/HS, -2 squad beyond the possessor, -1 for a possessing squad as the only MMC, -1 per further five SMC, max -4), road hexside -2 (not in Mud off a paved road), -2 for a Gun bearing a Low Ammo counter (`move.manhandle.lowAmmo` places one first; D3.71 X#/B# on a Gun without a circled B#, `asl/lowAmmo.ts`), Labor, CX +1; the EX (37L AT into a stone building, +7) tested; `rules/test/asl/manhandleChart.test.ts` | Wall/hedge hexside TEM (no board has walls or hedges yet); Deep Snow (no Deep Snow ground). Deferred: no walls, hedges or Deep Snow on the boards in use. | 5.3 |
+| C10.31 | (untitled) | ✅ | `asl/towing.ts`: a Gun pushed this MPh is hooked up only if another Manhandling DR could still be attempted: some adjacent hex is a legal push with the MF the pushers have left (`pushOn`, `sk2/manhandle.ts` `pushIllegal`); its pushing TI not counted; `rules/test/asl/towing.test.ts`, `rules/test/asl/manhandleChart.test.ts` | — | 5.2, 5.3 |
+| C10.4 | TRAILERS | ⏸ | — | No trailer counter in the set; every trailer needs D6.6 or its Vehicle Note. Deferred: no trailer counter; every trailer needs D6.6 or its Vehicle Note. | 5.2 |
+| C10.41 | (untitled) | ⏸ | — | With C10.4. Deferred: no trailer counter; every trailer needs D6.6 or its Vehicle Note. | 5.2 |
+| C10.5 | EN PORTEE | ✅ | `GunDef.portee` (the Ordnance Notes: ge 2.8cm/3.7cm on the Opel, br 2pdr/6pdr/25pdr/75mm on their trucks, 1941–8/43); `asl/towing.ts`: every allowed vehicle counts as noted, 5 PP left at most, not with a Gun in tow; T28 dated 1942; `rules/test/asl/towing.test.ts`; setup en portee: `SetupAction.guns[g].portee` (+`rear`), the Note's vehicles and period, 5 PP; setup wheel "Load the Gun en portee" with a front/rear facing entry; `rules/test/asl/towingSetup.test.ts` › C10.5 | — | 5.2 |
+| C10.51 | (untitled) | ✅ | `asl/towing.ts` `move.portee` (a crew counter on foot spends its whole MPh as Hazardous Movement, the vehicle not moved, not in Motion; success if unpinned and GO; crew and vehicle TI; a non-QSU Gun limbered); wheel "Load <Gun> en portee" (front/rear), "Unload <Gun>"; `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.52 | WRECK | ✅ | `asl/towing.ts`: the Gun eliminated with its vehicle (wreck or elimination); `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.53 | CA & GUNSHIELDS | ✅ | `asl/towing.ts`: the Gun's CA is the VCA or its rear (`porteeRear`), turns with the vehicle (`sk2.gun.ca` reason `vehicle`), never alone (`gun.canChangeCa`); its gunshield covers the vehicle's Passengers (`gun.shieldDrm`); web: VASL's Portee counter on the Gun; `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10.54 | PORTEE FIRE | ✅ | `asl/towing.ts` `porteeFireIllegal`: fire only where the Note gives it, by the crew aboard, the vehicle not in Motion and not moving, inside the CA; a boarding crew takes the Gun, unloading leaves it aboard; `rules/test/asl/towing.test.ts` | — | 5.2 |
+| C10 footnotes 26–27 | Notes 26–27 | — | Historical notes | — | 9 |
+
+## C11 Guns as Targets
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C11.1 | NEAR MISS | ✅ | `sk2/ordnance.ts` (a hit attacks the crew on the IFT, SK4 6.7); `asl/gunTargets.ts` (a Gun not selected for the Direct Hit: its crew takes the DR with its gunshield, C11.4 EX); footnote 28. `rules/test/asl/gunTargets.test.ts` › C11.4 | A crew possessing two Guns (Q&A to C11.1 & C11.4: no crew may yet) | 3.2 |
+| C11.2 | EMPLACEMENT | ✅ | `sk2/guns.ts` `emplacementDrm`; `asl/gunTargets.ts` `ordnance.gunThDrm` (each target its own To Hit number: a Gun's Target Size with its manning Infantry, the +2 of an Emplaced Gun's crew on the ITT, +2 TEM once hit on the ATT and Indirect Fire; C11.2 2nd EX; none in a pillbox), `asl/concealment.ts`, `asl/pillboxes.ts`. `rules/test/asl/gunTargets.test.ts` › C11.2, `concealmentTargetSize.test.ts` | Bridge/runway/rooftop Guns (no such Gun terrain yet) | 3.2 |
+| C11.3 | (untitled) | ✅ | `sk2/guns.ts` (`notEmplaced` setup choice in full ASL, never with HIP, A12.34; the setup wheel's Set up non-Emplaced), `asl/manhandle.ts` (moved Gun loses Emplacement), `asl/gunTargets.ts` (lost for good when its crew forfeits Wall Advantage, B9.322; a hidden Gun stays hidden). `content/test/aslGunNotEmplaced.test.ts`, `rules/test/asl/gunTargets.test.ts` › C11.3, `hiddenGuns.test.ts` › C11.3; test `towing.test.ts` › hooking up takes the Gun out of its Emplacement (C11.3) | — | 3.2, 4.2 |
+| C11.4 | DIRECT HIT | ✅ | `asl/gunTargets.ts` (Final DR before the gunshield, after Emplacement TEM on the IFT; KIA/K shared by Random Selection with the other targets at that DR, each Gun with its crew one target; unmanned Guns targetable on the ITT; CH to one target by Random Selection, C3.74; under Indirect Fire with Personnel present an unpossessed Gun makes the A9.74 dr, note 3), `asl/drNeeded.ts` (CH on a Gun: no IFT DR, Q&A to C3.71 & C11.4). `rules/test/asl/gunTargets.test.ts` | A crew possessing two Guns (Q&A to C11.1 & C11.4) | 3.2 |
+| C11.5 | GUNSHIELDS | ✅ | `sk2/guns.ts` `gunshieldDrm` via `gun.shieldDrm`; `asl/gunTargets.ts` (+1 vs all Indirect Fire whatever the CA, C11.4 and Q&A to C11.4 & C11.5; none vs an attack from the Gun's own hex, Q&A to C11.5 & D7.15; never on a Direct Hit); footnote 29. `rules/test/asl/gunTargets.test.ts` › C11.5 | — | 3.2 |
+| C11.51 | (untitled) | ✅ | `sk2/guns.ts` (no gunshield vs FT or MOL from outside the CA); `asl/gunTargets.ts` (HEAT hits by HE Equivalency on the Gun Destruction Table) | — | 3.2 |
+| C11.52 | AP | ✅ | `asl/gunTargets.ts` (AP/APCR/APDS/ATR hits on HE Equivalency; any K eliminates the Gun and crew; a MG's attack only by A9.74). `rules/test/asl/gunTargets.test.ts` › C11.52 | — | 3.2 |
+| C11.6 | GUN DESTRUCTION TABLE | ✅ | `asl/gunTargets.ts` (Ordnance/Bomb/OBA, DC and Small Arms columns; notes 2–5; an OBA FFE through `FP.applyResult` with `ordnance.indirect` needs nothing more), `sk1/fire.ts` `fire.randomSwDestruction`. `rules/test/asl/gunTargets.test.ts` › C11.6; note 1: a Gun in tow is aboard its vehicle and eliminated with it (`asl/towing.ts`); test `towing.test.ts` › an attack on the towing truck's hex never rolls the Gun Destruction Table | — | 3.2 |
+
+## C12 Recoilless Rifles
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C12.1 | GERMAN/U.S. | ✅ | Counters `ge.RCL75s`, `ge.RCL105` (Guns), `am.RCL57`, `am.RCL75` (SW, a light `GunDef` of type RCL: no CA, no Intensive Fire) via `tools/vasl-import`; To Hit rows `ge:105*`, `am:57`, HEAT 57 → 9 (C7.33) in `content/src/tables.ts`; all full-ASL only (not in `SK2_COUNTER_IDS`); test bed T26 | Korean-war RCL counters | 4.2 |
+| C12.2 | (untitled) | ✅ | `asl/rcl.ts` `asl.rcl.nonQualified` (a squad/HS with the U.S. RCL: Non-Qualified Use, A21.11–.12, note J); crew fires it normally; `asl/smcGuns.ts` (SMC paths) | — | 4.2 |
+| C12.21 | (untitled) | ✅ | `asl/rcl.ts` `rclPairFree` (two SMC of its nationality, neither with a fire marker from other fire), `rclPair` tag (both direct nothing to the CCPh end), `asl.rcl.directorIllegal` (no leader directs a RCL shot, Q&A); `asl/heroes.ts` (a hero alone +1, his −1; note M); web `smcGunWays` "no penalty" entry | — | 4.2 |
+| C12.22 | (untitled) | ✅ | To Hit Table use (C3); no CA, so no Case A; the 57mm fires in the AFPh after moving with C3 +2 (`asl.rcl.57afph`, `asl.rcl.th.movedAfph`, Case B suppressed); a SW RCL firer loses "?" at any range (`asl/concealment.ts` reason `rcl`); a German RCL is never Emplaced (vehicle row) | — | 4.2 |
+| C12.23 | (untitled) | ✅ | `asl/rcl.ts` `rclPlaceIllegal`: never from a building, rubble, entrenchment, pillbox, cave or vehicle, greyed with the reason; the U.S. 57mm "as per 13.8" from an entrenchment, and from a building, rubble, pillbox or cave under C13.8/C13.81 (`asl/latw.ts`); never from a vehicle | — | 4.2, 4.3 |
+| C12.24 | (untitled) | ✅ | `asl.rcl.acquires` / `sk2.th.acquired` suppressed: no acquisition of a moving target, a SW RCL never acquires (Q&A to C6.5); Bore Sighting: German RCL only (`boreSightRange`) | — | 4.2 |
+| C12.3 | BACKBLAST ZONE | ✅ | `asl/rcl.ts` `hexesBehind`/`rclBackblastZone`: own Location + Locations within one level in the hex behind (two along a hexspine), own Location alone firing within the hex; on every fired shot (blocked LOS too), never on "no ammo"; web outlines the zone while a RCL shot is aimed | — | 4.2 |
+| C12.31 | (untitled) | ✅ | Friendly unbroken Infantry (and any side's in a Melee Location) in the zone become TI (`ti`, A4.8, now also bars ordnance fire and directing, `asl/labor.ts`); those that fired or moved this Player Turn take a 1 FP attack on the colored dr (`sk1.fire.attack`, `FP.applyResult`); event `asl.rcl.backblast` (redacted to seen units); unarmored vehicles in the zone and their Passengers are TI, one that moved attacked on the ★ Vehicle line; the RCL's shot makes a Gunflash at night; tests `rcl.test.ts` › an unarmored vehicle in the zone, at night the RCL's shot makes its Location a Gunflash | — | 4.2 |
+| C12.4 | (untitled) | ✅ | An Original 11 To Hit DR: a Flame attempt (`tryFlame`, source `rcl`) in each zone hex with Burnable Terrain (B25.13) | Huts (G5.62) | 4.2 |
+
+## C13 Light Anti-Tank Weapons (LATW)
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| C13.1 | LATW | ✅ | `sk2/ordnance.ts` (own To Hit tables, CH = Original 2), `asl/opportunityFire.ts` | — | 4.3 |
+| C13.2 | ANTI-TANK RIFLE (ATR) | ⏸ | `content` counters `*.ATR`; `sk2/ordnance.ts` (ATR as LATW, SK4 4.4.4); `asl/toHitTable.ts` (full ASL: the C3 Vehicle numbers, black unless captured, no barrel modification; footnote 30) | Deferred: the only 20L ATR in the counter set is Japanese (`ja.ATR`); full ASL Japanese waits for Chapter G. | 4.3 |
+| C13.21 | USAGE | ✅ | SK4 4.4.4 rules in `sk2/ordnance.ts` | — | 4.3 |
+| C13.22 | RANGE | ✅ | `content` ATR range | — | 4.3 |
+| C13.23 | (untitled) | ✅ | `sk2/ordnance.ts`; ATR vs Guns per C11.52 (`asl/gunTargets.ts`, ledger C11.52) | — | 4.3 |
+| C13.24 | (untitled) | ✅ | `sk1/fire.ts` (ATR vs Personnel on the IFT) | — | 4.3 |
+| C13.25 | LEADERSHIP | ✅ | `sk2.th.leadership` | — | 4.3 |
+| C13.26 | MALFUNCTION | ✅ | `sk2/ordnance.ts` (B12 malfunction, SK4 4.4.4) | — | 4.3 |
+| C13.3 | PANZERFAUST (PF) | ✅ | `sk3/panzerfaust.ts` (SK4 4.4.2); `asl/panzerfaust.ts`: no enemy AFV needed (`pf.needsEnemyAfv`), the PFk by `panzerfaust` SSR `pfk` from 8/43 (`ge.PFk`, `pf.def`); footnote 31 | — | 4.3 |
+| C13.31 | USAGE | ✅ | `asl/panzerfaust.ts`: German squad-equivalents of the OB (A5.5, reinforcements included, FRD x1.5 1944, x2 1945; `pf.capUnits`); berserk units check (`pf.goodOrder`), an unarmed unit none; a pinned berserk/heroic unit's Original 6 is Casualty Reduction (`pf.sixCasualty`); +1 Aug-Sep 1943; named target only when Known and manning a SW/Gun (`pf.namedTarget`), else A.9 with ties (`pf.randomTies`); footnote 32 | — | 4.3 |
+| C13.311 | OPTIONAL USAGE | ⏸ | — | Optional rule: needs a turn-on optional rule at game creation and secret per-unit PF allocation at setup (no UI precedent); asked. Deferred: optional rule: off until a scenario SSR enables it. | 9 |
+| C13.32 | RANGE | ✅ | `sk3/panzerfaust.ts` `pfMaxRange` (a PFk one hex) | — | 4.3 |
+| C13.33 | RANGE EFFECTS | ✅ | `asl/opportunityFire.ts`, `sk3/panzerfaust.ts` | — | 4.3 |
+| C13.34 | TK# | ✅ | `sk3/panzerfaust.ts` (31); PFk 22 (`ge.PFk`) | — | 4.3 |
+| C13.35 | LEADERSHIP | ✅ | `sk2.th.leadership` | — | 4.3 |
+| C13.36 | MALFUNCTION | ✅ | `sk3/panzerfaust.ts` (Original 12 misses, Casualty Reduction); footnote 33 | — | 4.3 |
+| C13.4 | BAZOOKA (BAZ) | ✅ | `content` `am.BAZ43/44/45`; `sk2/ordnance.ts` (SK4 4.4.1); footnote 34 | — | 4.3 |
+| C13.41 | USAGE | ✅ | SK4 4.4.1 | — | 4.3 |
+| C13.42 | TO HIT | ✅ | LATW tables in `content/src/tables.ts` | — | 4.3 |
+| C13.43 | TO KILL | ✅ | `content/src/tables.ts` | — | 4.3 |
+| C13.44 | LEADERSHIP | ✅ | `sk2.th.leadership` | — | 4.3 |
+| C13.45 | SMC USAGE | ✅ | `asl/heroes.ts` (hero +1, A15.23), `sk2/ordnance.ts` `loneSmcLatwIllegal` | — | 4.3 |
+| C13.46 | WP | ✅ | `statics.ts` `latw.specialAmmo` (the importer reads the counter's `WP6`, `vasl-import` `specialAmmo.test.ts`), `sk2/ammo.ts` `ammo.latwSpecial` (default: HEAT only, SK4 4.4), `asl/specialAmmo.ts` (the WP Depletion Number), the BAZ 45 WP shot on the LATW To Hit Table at the ATT (`sk2/ordnance.ts`), the WP marker and NMC at ground level; web: the WP entry on the LATW shot (full ASL); `rules/test/asl/bazWp.test.ts` | — | 9 |
+| C13.47 | MALFUNCTION | ✅ | SK4 4.4.1 | — | 4.3 |
+| C13.48 | PANZERSCHRECK (PSK) | ✅ | `ge.PSK`; `sk2/ordnance.ts`; footnote 35 | — | 4.3 |
+| C13.5 | MOLOTOV PROJECTOR | ✅ | `ru.MOLP` (VASL ruMOL art, TH 10/9/8/6/4, B11, X12); `asl/molotovProjector.ts`; footnote 38 | British MOL-Projector (no counter) | 4.3 |
+| C13.51 | USAGE | ◐ | `asl/molotovProjector.ts`: Russian crew / two Russian SMC penalty-free, lone leader/squad/HS non-qualified, hero +1 (`asl/heroes.ts`), crew-served (`asl/smcGuns.ts`); no Backblast; first in PFPh/DFPh; no leadership; elevation ≤ range; no acquisition; the two SMC that fired it penalty-free direct no other fire this Player Turn (`RCL_PAIR`, `pairNoDirect`); test `molotovProjector.test.ts` › C13.51 "as per 12.21" | Deferred part: PRC (D6). | 4.3 |
+| C13.52 | CH | ✅ | LATW CH on an Original 2 (`sk2/ordnance.ts`) | — | 4.3 |
+| C13.53 | EFFECTS | ✅ | `asl/molotovProjector.ts` (ordnance attack, no Small Arms attack) | — | 4.3 |
+| C13.54 | (untitled) | ✅ | `asl/molotovProjector.ts` `molpTk`: MOL TK 6, +1 OT, +1 rear, x2 CH; DR < TK burning wreck, = eliminated; 4 FP Collateral vs a CE crew | — | 4.3 |
+| C13.55 | (untitled) | ✅ | `asl/molotovProjector.ts` `resolveVsUnarmored`: an unarmored vehicle hit takes the ★ Vehicle line at K# 9 (18 on a CH); test `molotovProjector.test.ts` › C13.55 | — | 5.1 |
+| C13.56 | (untitled) | ✅ | LATW FP column (4, CH 8) in `sk2/ammo.ts` | CH vs a Gun eliminating it and its crew (general ordnance CH rules apply) | 4.3 |
+| C13.57 | (untitled) | ✅ | `asl/molotovProjector.ts` (Flame on the colored dr 1, `placeFlame`) | — | 4.3 |
+| C13.58 | SMOKE | ✅ | `asl/molotovProjector.ts` (white Dispersed ⅝" Smoke, existing lifecycle) | — | 4.3 |
+| C13.59 | MALFUNCTION | ✅ | `sk2/ordnance.ts` `shotBreakdown` (B# malfunctions, X# removes when both printed); Flame in its own Location on an Original 12 | — | 4.3 |
+| C13.6 | PIAT | ✅ | `br.PIAT`; `sk2/ordnance.ts` (SK4 4.4.5) | — | 4.3 |
+| C13.61 | HEIGHT RESTRICTIONS | ✅ | `asl/latw.ts` `latwHeightIllegal` (by Location height, own or adjacent hex) | — | 4.3 |
+| C13.62 | SMC USAGE | ✅ | SK4 4.4.5 rules (`sk2/ordnance.ts`) | — | 4.3 |
+| C13.63 | MALFUNCTION | ✅ | `sk2/ordnance.ts` (B10, repair 1–2, removed on 6); footnote 36 | — | 4.3 |
+| C13.7 | ANTI-TANK MAGNETIC MINE (ATMM) | ✅ | `asl/atmm.ts`: `CcAttack.atmm`, check dr before the CC attack (`sk3/vehicleCc.ts` `VCC_ATMM`), +1 HS/crew, +2 SMC, +1 CX, +1 non-armored; 1-3 −3, Original 6 pins (CCV −1, still attacks); CC Reaction Fire too; CC panel chip and wheel entries; footnote 37 | — | 4.3 |
+| C13.71 | LEADERSHIP | ✅ | `asl/atmm.ts` (no leadership on the check) | — | 4.3 |
+| C13.72 | (untitled) | ✅ | Nothing beyond the vehicle's own PRC | — | 4.3 |
+| C13.73 | SMC | ✅ | `asl/atmm.ts` `atmmIllegal`: a SMC's check is the combined attack's and bars the partner's | — | 4.3 |
+| C13.74 | MALFUNCTION | ✅ | `sk3/vehicleCc.ts`: an Original CC DR 12 voids the −3 | — | 4.3 |
+| C13.8 | BACKBLAST | ✅ | `asl/latw.ts`: ground floor/ground rubble the choice, upper level/cave Desperation only, rooftop none; Opportunity Firer no +2; height limits; `asl/pillboxes.ts`; PF via `pf.illegal` (`asl/panzerfaust.ts`) | Factory, sewer, vehicle Passengers (no such terrain/D6) | 4.3 |
+| C13.81 | DESPERATION | ✅ | `sk2/ordnance.ts` (1 FP on the colored dr vs the firing Location); a pinned firer only Desperation; web outlines the Location | — | 4.3 |
+| C13.9 | SHAPED-CHARGE WEAPONS (SCW) | ✅ | `sk3/panzerfaust.ts`, BAZ/PSK/PIAT code share HEAT rules; HEAT vs Personnel (C8.31) in `sk2/specialAmmo.ts`; LATW HEAT never depletes | — (the Bazooka WP clause is the C13.46 row) | 4.3 |
+
+## Rules from Chapters D and E that Chapter C needs
+
+### D1.5 and D6: towing capacity, Passengers and Riders
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| D1.5 | TOWING (T#)/PORTAGE (#PP) | ✅ | `VehicleDef.pp`/`tow`/`movementType` read from the counter art by `tools/vasl-import` (D1.14 halftrack/D1.15 truck symbols, D1.21 ★ unarmored); six towing vehicles imported (Opel 6700, SdKfz 7, SdKfz 11, ZIS-5, 2½-ton, 15-cwt); `content/test/transportVehicles.test.ts`; T# use: `asl/towing.ts` (C10.1) | — | 5.1 |
+| D6.1 | PASSENGERS | ◐ | `asl/passengers.ts`: the `aboard` Location (`locOf`/`hexOf` follow the vehicle, `isAt` false: no rule's "units in a Location"), PP capacity (squad 10, HS/crew 5, n SMC 5×⌊n/5⌋ by A5.5, SW PP; `vehicle.ppCapacity` for C10.13), broken Passengers stay aboard free of rout requirements or rout beneath a Stopped vehicle (`pass.routBeneath`, its whole rout, D5.311), redaction with a hidden vehicle; `test/asl/passengers.test.ts`; broken Passengers of an Abandoned vehicle are placed beneath it at the start of their side's RtPh, DM, and must rout (`asl.passengers.forcedRout`, log line); `rules/test/asl/passengers.test.ts` › D6.1 forced rout | Forced rout beneath when the Inherent crew breaks or is eliminated (the crew is no unit here) | 5.1 |
+| D6.2 | RIDERS | ⏸ | — | Riders: no C10 need, no Rider rule in any test bed or card (deferred to the Chapter D step). Deferred: Riders wait for the Chapter D step; no Chapter C rule needs them. | 5.1 |
+| D6.21 | RESTRICTIONS | ⏸ | — | With D6.2. Deferred: Riders wait for the Chapter D step. | 5.1 |
+| D6.22 | ATTACKS | ⏸ | — | With D6.2. Deferred: Riders wait for the Chapter D step. | 5.1 |
+| D6.23 | TARGET STATUS | ⏸ | — | With D6.2. Deferred: Riders wait for the Chapter D step. | 5.1 |
+| D6.24 | BAILING OUT | ⏸ | — | With D6.2. Deferred: Riders wait for the Chapter D step. | 5.1 |
+| D6.3 | TRANSPORT | ✅ | `asl/passengers.ts`: Passengers ride on top of the vehicle (`aboard`) and move with it at no MP cost; web draws them on the vehicle (`BoardView`), StackPeek/StackInspector list them above it | — | 5.1 |
+| D6.31 | RECOVERY | ◐ | SW stay possessed aboard; a Passenger eliminated aboard drops its SW into the vehicle (`lastAboard`, `common/pieces.ts`); SW lying in a destroyed vehicle are eliminated (D6.9); RPh Recovery by a Passenger of a SW in its vehicle and of an aboard Passenger's SW by a unit beneath (`recover.aboardSw`), never by a Passenger of a SW outside it; `rules/test/asl/passengerRally.test.ts` › D6.31 | Recovery in the MPh by a Passenger (no MPh Recovery action aboard) | 5.1 |
+| D6.4 | LOADING | ✅ | `move.board` (1 MF in place, a DEFENDER First Fire chance with FFNAM, the vehicle a target but no moving target; survivors unpinned and Good Order get in, D5.43), the vehicle keeps ¼ MP FRU per MF left of the unit with the least (`boardMp`, no leader MF bonus, A4.12), not after it spent any MP; wheel entry "Board <vehicle>" | — | 5.1 |
+| D6.5 | UNLOADING | ◐ | `pass.unload`: stopped in its own MPh, ¼ MP FRU, refused after > ¾ MP, in the turn of bogging, by a Passenger that fired or is broken; 1 + one MF per ¼ MP already spent (`unloadSpent`, Q&A ZIS-5 example), moving on to four MF before any other unit moves (`unloadMf`; the MF spent before boarding in the same MPh count, `boardMf`; no Minimum Move, A4.134); out of a vehicle that Prep Fired or cannot act without moving (Q&A); wheel entry "Unload Passengers"; unloading into an enemy-occupied Location places a CC marker (`markCcWhereShared`, also for bailing out and the crew of an Abandoned vehicle); a pinned unloader stays in the Dismount Location (marked moved); `rules/test/asl/passengers.test.ts` › D6.5 | Deferred part: the Bypass part: no vehicle Bypass. | 5.1 |
+| D6.6 | ARMORED HALFTRACKS | ⏸ | — | No armored halftrack counter; C10 tows with trucks and unarmored tractors. Deferred: no armored halftrack counter; Passenger fire is Chapter D. | 5.1 |
+| D6.61 | BU | ⏸ | — | With D6.6. Deferred: no armored halftrack counter. | 5.1 |
+| D6.62 | CE | ⏸ | — | With D6.6. Deferred: no armored halftrack counter. | 5.1 |
+| D6.63 | FIRE/MOVEMENT | ⏸ | — | With D6.6. Deferred: no armored halftrack counter. | 5.1 |
+| D6.631 | SW REMOVAL | ⏸ | — | With D6.6. Deferred: no armored halftrack counter. | 5.1 |
+| D6.64 | FG | ⏸ | — | With Passenger fire (D6.72). Deferred: no armored halftrack counter. | 5.1 |
+| D6.65 | LEADERSHIP | ⏸ | — | With Passenger fire (D6.72). Deferred: no armored halftrack counter. | 5.1 |
+| D6.651 | RALLY/MC/TC | ✅ | A Passenger leader's loss checks only the other Passengers of his vehicle (`leaderLoss.only`, A10.2); Passengers Rally and self-rally aboard (`rally.aboard`, `sk1/rally.ts` `rallyPersonnelAt`), their DM removed at the RPh's end unless a Known enemy is adjacent; a Passenger leader's DRM reaches only his vehicle's other Passengers, never while it is moving (C.8: Motion, Moving Target or moving now) (`leadership.moraleBarred`, `rally.byLeaderIllegal`); no A10.61 Rally terrain DRM aboard (a Passenger is not in the hex's terrain; `asl.passengers.noRallyTerrain`), units on foot in the hex keep it; `rules/test/asl/passengerRally.test.ts` | — | 5.1 |
+| D6.66 | DM | ⏸ | — | With D6.6. Deferred: no armored halftrack counter. | 5.1 |
+| D6.7 | TRUCKS | ✅ | `asl/trucks.ts`: non-ordnance and mortar attacks on the ★ Vehicle line (A7.308 Kill Numbers, burning at ≤ half, red CS# -1), Unlikely Kill (A7.309), General Collateral on the crew and Passengers (D.8B) with FFNAM/FFMO withheld (D.6, A7.308 EX); `test/asl/trucks.test.ts` (the A7.308 EX numbers); the A7.308 cap: one DR affects at most the column's highest KIA# of vehicles, chosen by Random Selection (`trucks.ts` `maxKia`) | Infantry-only TEM (shellholes, entrenchments) withheld from the truck | 5.1 |
+| D6.71 | ORDNANCE | ✅ | `asl/trucks.ts`: the Unarmored line (AP/APCR/APDS by caliber, HEAT 11, HE by size, doubled on a CH; IFE/MG-15mm on the ★ Vehicle line), TK DR < TK# kills, = immobilizes, else a miss; Specific Collateral (D.8A) | — | 5.1 |
+| D6.72 | PASSENGER FIRE | ⏸ | — | Passengers do not fire yet (the firer pipeline picks firers by Location; Mounted Fire, D6.64 FG, D6.65 direction and D.3 come with it); CC by Passengers (A11.52) likewise. Deferred: Passenger fire is Chapter D; no armored halftrack counter. | 5.1 |
+| D6.8 | CARRIERS | ⏸ | No Carrier counters | Universal Carrier rules (Carrier crews/HS, PP). Deferred: no Universal Carrier counter. | 5.1 |
+| D6.81 | PP | ⏸ | — | Deferred: no Universal Carrier counter. | 5.1 |
+| D6.82 | CREWS/HS | ⏸ | — | Deferred: no Universal Carrier counter. | 5.1 |
+| D6.83 | (untitled) | ⏸ | — | Carrier HS/crew abandon and re-occupy with its armament. Deferred: no Universal Carrier counter. | 5.1 |
+| D6.84 | CE | ⏸ | — | Deferred: no Universal Carrier counter. | 5.1 |
+| D6.9 | SURVIVAL | ✅ | `asl/passengers.ts` on `VS.effectApplied`: each Passenger of a destroyed vehicle rolls against the CS# (+1 broken), survivors beneath the wreck in Hazardous Movement (`bailedOut`) with their MF spent; a burning wreck or a CC kill eliminates them (A7.308, A11.611); loose SW aboard eliminated | Riders | 5.1 |
+| D5.41 | VOLUNTARY ABANDONMENT | ◐ | `asl/towing.ts` `vehicle.abandon` (its MPh, not moved/fired/in Motion/TI; the crew counter beneath in Good Order, `abandoned`; may unhook a towed Gun as it goes); wheel "Abandon <vehicle>"; `rules/test/asl/towing.test.ts`; broken Passengers of the Abandoned vehicle forced to rout beneath (the D6.1 row) | Scrounging/removal | 5.2 |
+| D5.42 | RE-ENTRY | ✅ | `asl/towing.ts` `move.reenter` (a Good Order crew counter of the vehicle's nationality in its Location, its whole MPh, not the Player Turn its crew left (`abandonedTurn`); leaves play without a casualty (`crewedVehicle`); may hook up a Gun as it enters); wheel "Enter <vehicle> as its crew"; `rules/test/asl/towing.test.ts` | Inexperienced crews (A21.22) | 5.2 |
+| D5.43 | (un)loading success | ✅ | `asl/passengers.ts`: FFNAM against the boarding stack's MF, success only if unpinned and in Good Order once the DEFENDER has fired | — | 5.1 |
+| D.6 | PRC as targets | ✅ | `asl/trucks.ts`: FFNAM/FFMO never apply to PRC aboard nor to the unarmored vehicle; Passengers are no separate target (`isAt` false); `asl/trucks.ts` (no FFNAM/FFMO vs PRC aboard); test `trucks.test.ts` | — | 5.1 |
+| D.8 | COLLATERAL ATTACKS | ⏸ | `asl/trucks.ts`: General (D.8B, the attack's own DRM) and Specific (D.8A, only a CE DRM) on an unarmored vehicle's crew and Passengers; none when the attack destroys it | Collateral on Passengers of an armored vehicle (no armored transport yet). Deferred: no armored transport (D6.6) in the counter set; Riders wait for D6.2. | 5.1 |
+| A7.308 | vs UNARMORED VEHICLES | ✅ | `asl/trucks.ts`; the cap of one DR's effect to the column's highest KIA# of vehicles by Random Selection (`maxKia`, shared with `asl/obaFfe.ts`); `rules/test/asl/trucks.test.ts` › A7.308 cap | — | 5.1 |
+| A7.309 | UNLIKELY KILL | ✅ | `asl/trucks.ts` (the subsequent dr when the Original 2 misses on its Final DR) | — | 5.1 |
+| A12 (loading) | concealment on loading | ⏸ | A12.2 and the Q&A: if either the vehicle or the boarders are unconcealed the other loses "?"; no "?" goes aboard (the boarders' stay in the Location and settle) | "?" loss to Passengers unloading in enemy view is the movement rule's; Riders. Deferred: Riders wait for the Chapter D step. | 5.1 |
+| D9.3, D9.4 (trucks) | an unarmored vehicle as terrain | ✅ | an intact unarmored vehicle gives no +1 TEM and no Hindrance (`vehicle.isTerrain`), its wreck both | — | 5.1 |
+| D5.3 (trucks) | CE | ✅ | no CE/BU on an unarmored vehicle (`vehicle.cannotCe`); its crew always open to attack (A7.308, D.8) | — | 5.1 |
+
+### E1: night rules that IR and C8.7 need
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| E1.1 | NIGHT VISIBILITY RANGE (NVR) | ⏸ | `asl/night.ts` (`night` SSR module, `baseNvr`; `asl.night.nvr` on `los.trace`: no LOS beyond the NVR unless the target is Illuminated or a Gunflash; `withinSight`); `test/asl/night.test.ts`; content T27N | E1.11 NVR DRM by moon/weather, E1.12 changing NVR, Cloud cover: no such SSR yet. Deferred: no moon or weather NVR SSR in a scenario yet; the rest is Chapter E night play. | 8.2 |
+| E1.101 | BEYOND NVR | ✅ | `asl/night.ts` `withinSight` (the unit beyond NVR is unseen; Illuminated and Gunflash Locations are the exceptions); `test/asl/night.test.ts` | — | 8.2 |
+| E1.13 | ZERO NVR | ✅ | `asl/night.ts` `withinSight` (NVR 0: the same Location only, unless Illuminated/Gunflash) | — | 8.2 |
+| E1.14 | VEHICULAR NVR | ⏸ | — | BU/CE vehicle NVR: no night vehicle scenario yet. Deferred: no night vehicle scenario; Chapter E night play. | 9 |
+| E1.73 | TO HIT | ⏸ | — | A unit entering NVR as emerging from a Blind Hex: the engine has no Blind Hex To Hit Case yet (C6.4 row). Deferred: no Starshell SSR; Chapter E night play. | 9 |
+| E1.74 | TARGET ACQUISITION | ✅ | `asl/night.ts` suppresses `sk2.th.acquired` unless the target is Illuminated; every Acquisition counter removed when each Player Turn begins; `test/asl/night.test.ts` | — | 8.2 |
+| E1.8 | GUNFLASHES | ✅ | `asl/night.ts` `addGunflash` on every fire event (the firer's Location; First/Final Fire's kept until the AFPh ends, others until the Player Turn ends), `gunflashAt` (also Melee); web: Gunflash markers; `test/asl/night.test.ts` | E1.84-E1.86 Flame/Fire/Blaze sources (no night Fires) | 8.2 |
+| E1.81 | FIRING AT GUNFLASHES | ✅ | `asl/night.ts` `fire.seenAsGunflash`; `sk4/concealment.ts` treats every target as concealed (Area Fire halved once); To Hit: Case K +2 once in lieu of the concealed DRM (`asl.night.gunflash-k`); `test/asl/night.test.ts` | — | 8.2 |
+| E1.87 | SR/FFE | ✅ | `asl/night.ts` `ffeFlashHexes` (every HE FFE Blast Area hex is a Gunflash); `asl/obaMission.ts` `seesHeight` traces the Observer's LOS with `ignoreNvr` (C1.6 at night); `test/asl/night.test.ts` | — | 8.2 |
+| E1.89 | dm/RADIO/SPOTTING/AMMO-VEHICLE | ✅ | No Gunflash: radio Contact, Spotting and IR placement emit no fire event; the IR firer's own Gunflash comes from its To Hit DR (E1.931) | — | 8.2 |
+| E1.9 | ILLUMINATION | ✅ | `asl/night.ts` `illuminated` (an Illuminated Location is within every unit's NVR; a unit in one sees only ADJACENT units beyond it, Q&A to E1.9), `illumHexes`; web: lit hexes; `test/asl/night.test.ts` | E1.94 Fires as Illumination (no night Fires) | 8.2 |
+| E1.91 | INITIAL USE | ⏸ | `asl/night.ts` `irUseIllegal`: conditions 2 (an enemy unit seen within NVR) and 3 (any fire attack frees both sides; an enemy HE FFE frees the other side); `test/asl/night.test.ts` | Condition 1 (an enemy vehicle's motion/headlights): no night vehicles yet. Deferred: no Blind-Hex Case; Chapter E night play. | 8.2 |
+| E1.92 | STARSHELLS | ⏸ | Its method 2 placement is built for IR (E1.933) | Starshell counters and their Usage (no SSR grants them). Deferred: Chapter E night play. | 9 |
+| E1.921 | USAGE RESTRICTIONS | ⏸ | — | With Starshells. Deferred: Chapter E night play. | 9 |
+| E1.922 | PLACEMENT | ✅ | `asl/ir.ts` `irPlacementIllegal` method 2 (a Gunflash/Known enemy hex in LOS or along that LOS, white dr halved for the Extent of Error), `placeIr` (Random Direction by the coloured dr, along the hex grain); `test/asl/night.test.ts` | — | 8.2 |
+| E1.923 | EFFECTS & DURATION | ✅ | `asl/night.ts` Illumination cleared when each Player Turn begins (`asl.night.cleared`); `test/asl/night.test.ts` | — | 8.2 |
+| E1.93 | ILLUMINATING ROUNDS (IR) | ✅ | `asl/ir.ts` by OBA with `ir` and by onboard mortars whose counter lists IR (`GunDef.ir`, SW `ordnance.ir`, by date; vasl-import); `test/asl/night.test.ts`; content T27N | — | 8.2 |
+| E1.931 | USAGE | ✅ | `asl/ir.ts` `mortarIrIllegal`/`resolveMortarIr` (start of its side's PFPh or DFPh before any attack; Usage dr ≤ 4; To Hit DR only for malfunction; all ROF spent, marked as fired, acquisition lost, its Location a Gunflash); OBA: `asl.oba.contact` with `ir`, no Usage dr, `asl.oba.ir` as the SR; `test/asl/night.test.ts` | Low Ammo IR (no counter lists it) | 8.2 |
+| E1.932 | PLACEMENT | ✅ | `asl/ir.ts` methods 2 and 3 (exactly 6/12/… hexes away), a mortar within its normal range, OBA from its Observer's Location (an Offboard Observer or plane included); `test/asl/night.test.ts` | — | 8.2 |
+| E1.933 | EFFECTS & DURATION | ✅ | `asl/night.ts` `addIllum` (every non-cave, non-Interior Building Location within six hexes), cleared when each Player Turn begins; web: IR counter and glow; `test/asl/night.test.ts` | — | 8.2 |
+| E1 others | Night rules not needed by Chapter C | ⏸ | — | E1.2-E1.6 (night concealment, Cloaking, Straying, Freedom of Movement), E1.7 LV/Starshell DRM, E1.71/E1.72/E1.75-E1.77, E1.94 Fires, E1.95 Trip Flares, Dense Jungle/Bamboo exclusions: with Chapter E night play. Deferred: Chapter E night play. | 9 |
+
+**Readings (E1).** A Gunflash is recorded for the firing Location exactly. E1.91 condition 3: any fire attack by
+either side frees both sides; an enemy HE FFE frees the other side only. A mortar may try IR once per phase. An IR
+Fire Mission fires one IR in each of its SR, FFE:1 and FFE:2 phases, and is complete with the third (its black chits
+then go back into the pile, as when it is cancelled). Acquisitions and Illumination are cleared together when each
+Player Turn begins.
+
+### E7.6: aerial Observer
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| E7.6 | AERIAL OBSERVATION | ⏸ | `asl/plane.ts` (`plane: { contact, edges }` on a battery: inherent radio that never malfunctions, Contact value, Accuracy as an Offboard Observer; `asl.plane.sight`); `test/asl/obsPlane.test.ts`; content T27C | E7.5 AA fire, Aerial Combat and Heavy AA vs the plane (no aircraft yet); its arrival at night left to the scenario. Deferred: AA fire and Aerial Combat need aircraft. | 8.2 |
+| E7.61 | SIGHTING | ✅ | `asl/plane.ts` `planeEdgeHexes` (any onboard hex beside the Friendly Board Edge), its owner moving it at will once its Sighting TC has named one (`asl.plane.edge`, `planeEdgeIllegal`: whenever he holds the phase decision, a sighted target kept; not in `legal()`; wheel "Move the Observation Plane…" with the Known enemy hexes it would see ringed, `apps/web/test/night.test.tsx`), `planeLoc` (an Aerial LOS from 20 levels above it), `sightingDrm` (E7.3 DRM), `resolveSight` (ML 8; passed: Contact and Access; an extra black chit vs a HIP/concealed target; Original 12 Recall); `test/asl/obsPlane.test.ts` | — | 8.2 |
+| E7.62 | MISTAKEN ATTACK | ✅ | `asl/plane.ts` `mistakenAttack` (Final DR ≥ 12: the opponent picks the nearest friendly unit, its Access draw, then an FFE:1 there, `obaMission.ts` `mistakenFfe`); the Fire Mission is then the opponent's (`obaDirector`): its FFE:2 attacks in his next PFPh/DFPh, Corrected first, when the FFE:1 was not Accurate, up to three hexes toward the unit or the original AR (`mistakenCorrectIllegal`; leave, Cancel and Convert refused); the plane's owner may not sight or call Contact until its FFE:C comes off at the end of the next RPh; the unit redacted for a viewer it is hidden from; `test/asl/obsPlane.test.ts`, `test/asl/planeMistakenCorrect.test.ts`; wheel and pick: `apps/web/test/night.test.tsx` | Reading: a Correction never made (the start of the phase passes) leaves the FFE:2 to attack where it is; C1.54's friendly-FFE Morale drop stays with the plane's owner's units. Reading (E7.61 with E7.62's "control of the plane"): while the opponent directs the Fire Mission he chooses which of the owner's Friendly Board Edge hexes the plane observes from (`asl.plane.edge`, `planeEdgeIllegal`, kept on the `mistaken` record), so his Correction AR's LOS is checked from his hex; the initial target is judged from the owner's hex at the TC | 8.2 |
+
+**Readings (E7.6).** The Aerial LOS is traced from 20 levels above the chosen edge hex. E7.3's SMOKE DRM counts
+the SMOKE in the LOS within the target hex or adjacent to it. The plane is not subject to Arrival (Q&A to E7.6).
+
+### E12: Barrage, SMOKE Barrage and Creeping Barrage
+
+| Rule | Name | Status | Where it is today | Missing | Group |
+|---|---|---|---|---|---|
+| E12.1 | (untitled) | ✅ | `asl/obaMission.ts` mission types `barrage`/`smokeBarrage`, `missionIllegal` (a Barrage-capable Pre-Registered hex; never Rocket OBA; the chart's Barrage column, NA below 70mm and at 250+mm); `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.11 | CONFIGURATION | ✅ | `blastArea(…, 'barrage')` nine hexes along the grain, a Barrage counter at each end; web: Barrage counters, the striking line; `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.2 | SETUP | ✅ | `asl/obaPreReg.ts` (two hexes adjacent to the Pre-Registered hex and not to each other, recorded with it, secret; parallel alignments per battery); `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.3 | PLACEMENT | ✅ | Direct FFE:1 only, on a Barrage-capable hex the Observer sees; never from a SR or a Conversion; `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.31 | ALIGNMENT | ✅ | The grain kept wherever it lands (`ffe.grain`); `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.4 | CORRECTING | ✅ | `correctIllegal` (onto or beside a Barrage-capable hex only); `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.5 | RESOLUTION | ✅ | `asl/obaFfe.ts` the Barrage column (CH doubles the full FP, C3.75); not a HE Concentration for wire, mines and shellholes (Q&A to E12.5); `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.51 | SMOKE | ✅ | SMOKE (and WP with C1.71) Barrage over its nine hexes; `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.52 | FFE LOS HINDRANCE | ✅ | `asl.oba.ffeHindrance` +1, a separate Hindrance from a Concentration's (Q&A to C1.57); `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.6 | CONVERSION | ✅ | Barrage only from a direct FFE:1: never by Conversion of a SR/FFE (`convertIllegal`); `test/asl/barrage.test.ts` | — | 8.2 |
+| E12.7 | CREEPING BARRAGE | ✅ | `asl/barrage.ts` `installCreepingBarrage` (`creeping: { edge }` on a Scenario Attacker's battery; no Observer, no radio); `test/asl/creepingBarrage.test.ts`; content T27C | — | 8.2 |
+| E12.71 | SETUP | ✅ | `asl/barrage.ts` `asl.creeping.record` before all setup, secret (`creepRecordIllegal`, `defaultCreepRecord`); `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+| E12.72 | TIMING | ✅ | Special Access draw before the first RPh; on red, the halved Timing dr of pre-Game Turns; `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+| E12.73 | PFPh MECHANICS | ✅ | `asl/barrage.ts` `creepPhase` steps 1-3 in lieu of Contact; `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+| E12.731 | DFPh MECHANICS | ✅ | "FFE:1-2" Corrected then resolved; "FFE:1" resolved in place; `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+| E12.732 | ADJUSTMENT | ✅ | The record translated by the Turn 1 error (the Aiming Hex kept as an offset, so it may leave the map); `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+| E12.74 | CORRECTING | ✅ | `creepCandidates` two hexes toward the Aiming Hex; the owner picks between two on the map (`asl.creeping.correct`); `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+| E12.75 | SMOKE/HINDRANCE | ✅ | No SMOKE; +2 Hindrance (+1 with the scenario's rain/Deep Snow flag); `test/asl/creepingBarrage.test.ts` | Weather itself (the flag stands in) | 8.2 |
+| E12.76 | LIFTING | ✅ | Lift after its recorded Game Turns of use, or when no Correction is closer to the Aiming Hex; `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+| E12.77 | OBSERVER/RADIO/ACCESS | ✅ | No Contact while it creeps; `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+| E12.771 | CONVERTING | ✅ | After it Lifts, a radio allotted by SSR may take it over; `test/asl/creepingBarrage.test.ts` | — | 8.2 |
+
+**Readings (E12).** A Barrage alignment is one of nine: three Hex Grains and six Alternate Hex Grains (two neighbours
+120° apart, the E12.2 EX "I6-H7" zigzag). "Parallel" alignments are the same direction set. "Lift: GT N" is N−1 Game
+Turns of use, counted when its FFE:2 becomes FFE:C, pre-Game Turns included (E12.76 EX). When two hexes qualify for a
+Creeping Correction and its owner's time runs out, the first is taken.
+
+## The Starter Kit To Hit DRM and the C5/C6 Cases
+
+Every To Hit DRM the shared code contributes to `ordnance.thDrm` (ids `sk2.th.*`, `sk3.th.*`, `sk4.th.*`), the ASLSK
+chart case it implements, and the full ASL Case it stands for. "Same" means value and condition match the eASLRB; any
+other note is a difference the full ASL ruleset must make. In full ASL each label is shown after its Case letter (`ordnance.thCase`, `asl/toHitCases.ts`).
+
+| Id | ASLSK case | ASL Case | Value and condition differences |
+|---|---|---|---|
+| `sk2.th.caChange` | 8 | A (C5.1) | Same values (T/360° +1 per hexspine; ST +2/+1/+1; NT +3/+1/+1; doubled in woods/building). Bypass TCA (D2.321) missing |
+| `sk3.th.suppress.ca-bff` | — | A, C5.13 | Same: no Case A for the ATTACKER in his MPh |
+| `sk3.th.maintain-ca` | — | A via D3.51 | Full ASL already (turret/hull turned earlier this phase) |
+| `sk2.th.afph` | 1 | B (C5.2) | Same (+2, +3 in woods/building/rubble; not Opportunity Fire; not a vehicle that moved) |
+| `sk3.th.bounding` | 14 | C, C1, C2 (C5.3–C5.33) | SK flat values T/ST +4/+5/+6, NT +5/+6/+7 equal ASL's B + type in Open Ground; full ASL adds `asl.th.caseC.woods` (+1 from woods/building/rubble); stabilized line deferred |
+| `sk3.th.motionFire` | 16 | C4 (C5.35) | SK adds +2/+1 at 1/2 hexes vs the ITT (Case L folded into the SK ITT chart is cancelled for a Motion firer); ASL: Case C/C1/C2 plus doubled lower dr, or +1 with a gyrostabilizer |
+| `sk3.th.lowerDie`, `sk3.th.extra.lower-die` | 16 | C4 | Same (lower dr doubled); no gyrostabilizer path |
+| `sk2.th.latwAfph` | 12 | C3 (C5.34) | Same (+2) |
+| `sk2.th.backblast` | 12 (SK4 4.4.3) | C3 (C5.34), C13.8 | Same (+2 from a ground-level building/rubble, +4 with AFPh); Desperation option per C13.81 |
+| `asl.rcl.th.movedAfph` | — | C3 (C5.34), C12.22 | Full ASL only: the U.S. 57mm RCL firing in the AFPh after moving, +2 in place of Case B |
+| `sk2.th.pinned` | 2 | D (C5.4) | Same +2 and no Multiple ROF; ASL adds +2 per other Area Fire cause of the firer |
+| `sk3.th.withinHex` | 10 | E (C5.5) | Same +2, doubled in woods/building/rubble; full ASL adds the ITT within the hex and C5.51 (`asl/toHitCases.ts`) |
+| `sk2.th.intensive` | 9 | F (C5.6) | Same +2 and B# −2; the SK refuses Intensive Fire in the DFPh except vs an adjacent hex, ASL does not |
+| `asl.th.caseG` | — | G (C5.7) | Full ASL only (`asl/deliberateImmobilization.ts`) |
+| `sk2.th.captured` | 4 | H (C5.8) | Same +2 |
+| `sk2.th.nonQualified` | 3 | H (C5.8) | Same +2; both = +4 as ASL's doubled Case H |
+| `sk3.th.bu` | 13 | I (C5.9) | Same: an OT AFV never fires its MA BU |
+| `sk3.th.stun` | 15 | D5.34 (Other) | Same +1 |
+| `sk2.th.cx` | 5 | A4.51 (Other) | Same +1 |
+| `sk2.th.leadership` | 6 | A7.531 (Other) | Same |
+| `sk2.th.red.base` | chart colour | A25 Ordnance TH# column | Same rules (ATT red; captured/non-qualified red; Russian, Italian, Allied/Axis Minor red; U.S. red before 1944) |
+| `sk3.th.movingVehicle` | 24 | J, J1, J2 (C6.1–C6.12) | Same +2/+3/+4 by MP in continuous LOS; ASL uses only Case J (+2) in the DFPh (C6.16) and vs a Dashing unit (A4.63, built in `asl/dash.ts`); in Defensive First Fire the MP each shot counts are those credited by `asl/caseJ.ts` (`ordnance.caseJMp`, C6.17) |
+| `sk2.th.ffnam` | 19 | J3 (C6.13) | Same −1; NA with Case E |
+| `sk2.th.ffmo` | 19 | J4 (C6.14) | Same −1; NA with Case E |
+| `sk3.th.suppress.ffnam-vehicle`, `sk3.th.suppress.ffmo-vehicle` | — | J3/J4 | Same: Infantry only |
+| `sk2.th.ffmo.height-advantage` | 19 note | J4 via B10.31 | Same (no FFMO when the target claims Height Advantage) |
+| `sk4.th.concealed-target` | 23 | K (C6.2) | Same +2, no halving; SMOKE exception |
+| `sk2.th.hip-target` | SK4 6.4 | K (C6.2) | Same +2 vs a hidden Gun |
+| `sk3.th.pointBlank` | 25 | L (C6.3) | Same −2/−1 vs the VTT. The SK ITT chart folds L into its range 1/2 numbers (10, 9): ASL applies L as a DRM to ITT shots, NA with the ATT, in the own hex, or vs a Motion target |
+| `asl.th.caseM` | — | M (C6.4) | Full ASL only (`asl/boreSight.ts`) |
+| `sk2.th.acquired` | 20 | N (C6.5) | Same −1/−2 (NA LATW/MG); Bracketing (C6.52) and gyro retention (C6.55) missing |
+| `sk2.th.hazardous` | 21 | O (C6.6) | Same −2, not with Case J |
+| `sk2.th.targetSize` | 22 | P (C6.7) | Same (Guns) |
+| `sk3.th.vehicleSize` | 22 | P (C6.7) | Same (vehicles); `sk3.th.suppress.gun-size-on-vtt` keeps one size per shot |
+| `sk2.th.tem` | 17 | Q (C6.8) | Same (VTT/ITT/LATW only, not ATT) |
+| `sk2.th.heightAdvantage` | 17 | Q via B10.31 | Same (+1, not for mortars or an Emplaced Gun) |
+| `sk2.th.emplacement` | SK4 6.3 | Q via C11.2 | Same +2 |
+| `sk4.th.bamboo-he` | SK4 8.2.1 | Q (G2.2) | PTO terrain: outside Chapter C |
+| `sk2.th.hindrance` | 18 | R (C6.9) | Same |
+| `sk2.th.target-smoke` | 18 | R (C6.9) | Same |
+| `sk2.th.smoke` | 7 | C4.4 | −2 To Hit DRM at < 13 hexes equals ASL's +2 to the Basic TH# at ≤ 12, but the Modified TH# then differs (ITT CH, C3.7; Improbable Hits, C3.6) |
+| `sk2.th.apcr-range` | 11 | C4.3 | +1 To Hit DRM at ≥ 13 hexes equals ASL's −1 TH# only for 13–24 hexes (−2 at 25–36); TH# vs DRM as for Smoke; 28LL/40LL: `asl/toHitTable.ts` and `asl/specialAmmo.ts` |
+| `sk2.th.targetDrm` | SSR | — | A scenario special rule DRM |
+| `asl.overstack.firer.th`, `asl.encircle.toHit`, `asl.wire.firer.th`, `asl.hero.twoManTh` | — | Other (firer) | Full ASL already: Overstacked (A5.12), Encircled +1 (A7.7), Wire (B26.31), a lone hero (A15.23). Spotted Fire +2 (C9.31) and Bypass TCA +1 (D2.32) not built |
+| `asl.overstack.target.th` | — | Other (target) | vs Overstacked −1 (A5.131) built; vs Cavalry −2 (A13.5) and Motorcyclist −1 (D15.5) not built (no counters) |
+
+## Chapter A/B rows waiting on Chapter C
+
+Every ◐/⏸/✗ row of `asl-chapter-a.md` (Chapter A and its Chapter B section) whose missing part is Chapter C, Guns,
+ordnance, OBA, or the Chapter D/E rules this ledger brings forward. The quoted text is the row's own wording.
+
+| Row | Status there | Missing part (quoted) | Closed by | Group |
+|---|---|---|---|---|
+| A4.151 | ✅ | "FFE waits for OBA." (done: no slipping SMC into a Blast Area, `oba.ffeAt`) | C1.5 | 7.5 |
+| A5.132 | ◐ | "Multiple Hits (C3.8), trailers (C10.41), boats (E5.52): deferred" | C3.8 closed (`asl/multipleHits.ts`, inside the stray-hit wrapper); C10.41 (boats stay with Chapter E). Deferred: no trailer counter; every trailer needs D6.6 or its Vehicle Note. | 5.2 |
+| A7.211 | ◐ | Passengers and Riders as PRC: "Chapter D" | D6.1, D6.2, D6.22. Deferred: Riders and Passenger fire wait for the Chapter D step. | 5.1 |
+| A7.25 | ◐ | Chapter C part closed: C13.8 (✅ in this ledger); the row stays ◐ there for Cavalry and the computer opponent | C13.8 | 4.3 |
+| A7.308 | ✅ | Chapter C part closed: unarmored vehicles exist (`asl/trucks.ts`: the ★ Vehicle line, burning wreck); the one-DR cap (`maxKia`, Random Selection); `rules/test/asl/trucks.test.ts` | D6.7 trucks (towing and portee vehicles), C7.311 | 5.1 |
+| A7.309 | ✅ | Closed: Unlikely Kill on the ★ Vehicle line (`asl/trucks.ts`); `rules/test/asl/trucks.test.ts` › A7.309 | D6.7 | 5.1 |
+| A7.821 | ⏸ | "Chapter D." (Passengers/Riders) | D6. Deferred: Riders and Passenger fire wait for the Chapter D step. | 5.1 |
+| A9.6 | ✅ | Closed: non-ordnance Direct Fire at an unarmored vehicle on the ★ Vehicle line (`asl/trucks.ts`); `rules/test/asl/trucks.test.ts` | D6.7; C1.55 uses the same line for FFE | 5.1, 7.3 |
+| A9.61 | ✅ | Closed: the Blaze (`asl/wreckBlaze.ts`, `wreckBlaze.test.ts`) and the unarmored vehicle (`asl/trucks.ts`, `trucks.test.ts`) | C7.6, C7.7 closed (`asl/vehicleKills.ts`, `asl/wreckBlaze.ts`); D6.7 | 5.1 |
+| A9.8 | ◐ | "Missing: … Passengers (Q&A [K33])" | D6.1. Deferred: Passengers wait for the Chapter D step. | 5.1 |
+| A10.5 | ◐ | "Missing: Night (E1.54), Passengers" (the Passenger part) | D6.5. Deferred: Passengers wait for the Chapter D step. | 5.1 |
+| A10.51 | ◐ | The FFE part is done: a rout avoids every Blast Area hex but its own, SMOKE too (`oba.routAvoid`), and is attacked entering one (`asl/obaFfe.ts`); the row stays ◐ for Water Obstacles, Cliffs and the building kinds not on boards t–z | C1.5, C1.51. Deferred: the remaining parts are Chapter A/B terrain outside Chapter C (Water Obstacles, Cliffs, other building kinds). | 7.3 |
+| A10.62 | ◐ | The FFE part is done: a broken target of a non-Smoke FFE resolution or entry attack that could inflict a NMC is DM (`asl/obaFfe.ts`); the row stays ◐ for the RtPh-start Open Ground clause | C1.5, C1.51. Deferred: the RtPh-start Open Ground clause is Chapter A, outside Chapter C. | 7.3 |
+| A11.8 | ✅ | "Deferred: … FFE on the return" (done: the Street Fighter's entry and return through the `asl.ffe.enter` seam) | C1.51 | 7.5 |
+| A12.15 | ◐ | Chapter C part closed: a stack turned back re-enters the Blast Area Location it left and is attacked there (`obaRows.test.ts`) | C1.51 | 7.5 |
+| A12.154 | ✅ | "Deferred: HE FFE Blast Areas (no OBA)" (done: `casualtyEntitled`) | C1.5 | 7.5 |
+| A14.33 | ✅ | `asl/sniperTarget.ts`: an unarmored vehicle (dr 1 Immobilized), its Inherent crew (`vc:` token; dr 1 Stun as its break, dr 2 BU as its pin), and Passengers of an unarmored vehicle are Sniper targets; an empty Abandoned vehicle never is (`asl/sniperResolve.ts`); web: names and beats; `rules/test/asl/sniperUnarmored.test.ts` | D6.7 | 5.1 |
+| A15.23 | ◐ | "Deferred: AAMG as a Rider (Chapter D)" | D6.2, D6.21. Deferred: Riders wait for the Chapter D step. | 5.1 |
+| A19.131 | ✅ | Closed: the Gun part of D3.71 is built (`asl/lowAmmo.ts`): under the `ammo-shortage` SSR every Gun and vehicle MA has a circled B# one below its B#, Low Ammo on that DR and then B# one less; Guns with a printed circled B# (`lowAmmo` on the def) likewise. `rules/test/asl/gunRules.test.ts` › D3.71/A19.131 | the IFE/IFT half of D3.71 (Manhandling −2 under Low Ammo built: `asl/manhandle.ts`, C10.3) | 2.1 |
+| A20.51 | ◐ | "Riders/Passengers deferred (Chapter D)" | D6.1, D6.2. Deferred: Riders and Passengers wait for the Chapter D step. | 5.1 |
+| A21.13 | ✅ | Closed: five SMC act as a crew to (un)limber, push, hook up and unhook a Gun (C10.111, `asl/gunCrew.ts`); `rules/test/asl/manhandleChart.test.ts` | — | 5.3 |
+| A22.35 | ◐ | Chapter C part closed: C7.6 burns a wreck a FT kills (C7.344); B25.14 has no FT attack on an existing wreck | C7.6 closed for a FT that kills (a burning wreck below the TK#, C7.344); a FT at an existing wreck: B25.14 has no such attack (stays as is) | 3.1 |
+| A23.71 | ✅ | Closed: a DC's KIA eliminates a Gun with its crew, a K malfunctions it, on the Gun Destruction Table's DC column (`asl/gunTargets.ts`; a Set DC: no Emplacement TEM). `rules/test/asl/gunTargets.test.ts` › C11.6 | C11.4, C11.6 | 3.2 |
+| A24.61 | ✅ | Closed: Wreck Blazes (`asl/wreckBlaze.ts`, B25.14) and OBA SMOKE drift (C1.71: onboard counters as any other, offboard ones from `offSmoke`) | C7.6; C1.71 | 3.1, 7.4 |
+| A25.2 | ✅ | "Russian OBA and aircraft (Chapters C, E)" | `asl/obaTables.ts` (Russian OBA ACCESS, ≤ 1 Accuracy), `asl/oba.ts` `accuracyOf` (A25.212 Early War Doctrine SSR `earlyWarDoctrine`: never Accurate); aircraft stay with Chapter E | 7.2 |
+| A25.33 | ✅ | "Chapter C." (U.S. OBA has Plentiful Ammunition) | `asl/obaTables.ts` (the U.S. column includes the Plentiful chit; `obaAmmo` defaults U.S. OBA to Plentiful) | 7.1 |
+| A25.78 | ✅ | "Finns: no counters." (Finnish OBA) | `asl/obaTables.ts` Finnish OBA ACCESS by date | 7.1 |
+| A25.87 | ⏸ | "Axis Minors: no counters." (Romanian ATMM) | C13.7 once Axis Minor counters exist. Deferred: no Axis Minor counters (Romanian ATMM). | 4.3 |
+| B1.13 | ✅ | Shellholes | `asl/shellholes.ts` placed by C1.823 and B2.1 (≥150mm HE FFE Original KIA); terrain `shellholes`; treated as Open Ground during Defensive First Fire for a unit that paid the Open Ground entry cost (B2.4: `rules/test/asl/shellholeEntry.test.ts`); the RtPh case is deferred (no rout step chooses its entry cost) | 8.1 |
+| B9.33 | ✅ | "Hedges and shellholes wait for their rules" (the shellhole part): the shellhole TEM reduced by a firer's elevation advantage, -1 on the IFT per Infantry unit and -1 To Hit on the ITT (`asl/shellholes.ts`), none for a unit that entered as Open Ground or is not Infantry (B2.3, B2.4); `rules/test/asl/shellholeElevation.test.ts`, `rules/test/asl/shellholeEntry.test.ts` | Shellholes placed (C1.823, B2.1) | 8.1 |
+| B23.9 | ◐ | Chapter C part closed: C1.822 +1 to a Completely Fortified building's Bombardment Morale (`buildingNmc`; `bombardment.test.ts`, `fortified.test.ts`); the row stays ◐ there for its in-app check | — | 8.1 |
+| B24.8 | ◐ | Manhandling Labor is built (`asl/manhandle.ts`: -1/-2 Labor per failed Manhandling DR, kept per Location and Gun, B24.8 with C10.3); Labor for other Tasks waits on their rules | Labor for other Tasks. Deferred: Labor for Tasks outside Chapter C waits on their rules. | 5.3 |
+| B25.14 | ◐ | Chapter C part closed: the burning wreck's Blaze (`asl/wreckBlaze.ts`, `wreckBlaze.test.ts`); the row stays ◐ there for a Burning Wreck in Bypass | C7.6 closed: `asl/wreckBlaze.ts` (smoke +2/+3, +1 MF/MP, drift, Spreading Fire into its Location, removal by a terrain Blaze) | 3.1 |
+| B26.52 | ✅ | Done for a HE Concentration FFE (`asl/obaFort.ts`) and the Bombardment (`fortNmcs`, C1.822) | — | 7.5, 8.1 |
+| B27.3 | ◐ | The row now cites the +4 vs OBA (`obaFfe.test.ts`); "The +4 against OVR is deferred: no vehicle Overrun (D7)" | C1.52 (done); the OVR half stays with D7. Deferred: the OVR half needs vehicle Overrun (D7). | 7.3 |
+| B27.4 | ✅ | Not waiting: done | — | — |
+| B28.43 | ◐ | "Crew Survival, Passengers, Riders, Bail Out: Chapter D." | D5.6 Crew Survival closed (`asl/vehicleKills.ts`, after any non-burning elimination); D6.9, D6.24. Deferred: the Passenger, Rider and Bail Out parts wait for D6.2 and armored transport (D6.6). | 5.1 |
+| B28.52 | ◐ | "A Burning Wreck is a wreck (B25.14 Wreck Blaze not built); unarmored vehicles eliminated by an attack; Passengers/Riders: Chapter D." | C7.6 closed (a 4KIA burns: `asl/vehicleKills.ts`, its Blaze `asl/wreckBlaze.ts`); D6.7; D6. Deferred: the Passenger and Rider parts wait for D6.2 and armored transport (D6.6). | 5.1 |
+| B28.62 | ✅ | Done for a HE Concentration FFE (`ffeMines`, `asl/obaFort.ts`); aerial bombs stay with Chapter E | C1.5 | 7.5 |
+| B29.5 | ✅ | The OBA removal (a roadblock hexside of a Blast Area hex: the Original DR +2, a KIA removes it) is done (`asl/obaFort.ts`) | C1.5 | 7.5 |
+| B30.45 | ✅ | Cited to C9.2: the only dm Guns are 76–82mm mortars, carried as SW (`asl/dismantled.ts`, A9.8), so a dm mortar enters a pillbox as any SW does; no pillbox-specific test | — | 2.1 |
+| B30.92 | ✅ | "No OBA in the game" (done: an Original 2 of a ≥ 70mm battery, ≥ 100mm vs a "gray" pillbox) | C1.5 | 7.5 |

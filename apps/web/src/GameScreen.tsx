@@ -1,8 +1,10 @@
+import { previewTheirWeapons, privateGunCounters, visibleSetupPlacements } from './game/setupPreview';
 import { reserveWeaponAssignments } from './game/setupReserve';
+import { orderUnits } from './game/orderUnits';
 import { declaredFireMarker } from './game/fireMarkers';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Action, Decision, GameState, HexId, Piece, PieceId, QueryEnv, SideId } from '@asl/engine';
-import { fixtureActions } from '@asl/content';
+import { fixtureActions, scenarioBoardArt } from '@asl/content';
 import {
   adjacentLocs,
   overstackEntryMf,
@@ -19,6 +21,7 @@ import {
   levelOfLoc,
   smokeTargetLoc,
   locOf,
+  isPinned,
   moveLoc,
   BLAZE_ESCAPE_DECISION,
   blazeAt,
@@ -57,6 +60,7 @@ import {
   finalFireMarker,
   hideIllegal,
   hiddenUnitsParams,
+  hidesByOwnRight,
   entryAfterFireParams,
   compulsoryHidden,
   gameTurns,
@@ -143,11 +147,12 @@ import {
   smokeDispenser,
   vehicleEntryTerrain,
   vehicleIfe,
-  turretTurnFor,
-  hullTurnFor,
+  armamentTurnFor,
+  vehicleCrewFireRefusal,
   ordnanceDirectorIllegal,
   swDirectorIllegal,
   ordnanceOf,
+  rclBackblastZone,
   mgAsOrdnance,
   mgHelperIllegal,
   shotWeaponOf,
@@ -164,6 +169,7 @@ import {
   gunFirstFireMode,
   gunHeldBy,
   isFixedWeapon,
+  isKnownTo,
   isVisibleTo,
   isWeaponDef,
   rofChoices,
@@ -182,7 +188,7 @@ import {
   SNIPER_EXT,
   type SniperState,
 } from '@asl/rules';
-import { caChangeFor, directedShotOptions, gunHexOf, pillboxArcLabel, pillboxCaToward, shotAmmo, shotOptions, spineLabel, spineToward, thPreview } from './game/ordnance';
+import { caChangeFor, caseJShotLimits, directedShotOptions, fireEntryLabel, fireMenuHint, gunHexOf, pillboxArcLabel, pillboxCaToward, shotAmmo, shotOptions, splitShotOptions, smcGunWays, smcWayShots, gunShotDirectors, gunShotHints, ifePreview, spineLabel, spineToward, thPreview, type SmcGunWay } from './game/ordnance';
 import { screenViewer } from './game/visibility';
 import { czAlwaysAsks, czOrderEntries, czPromptChoices, czWindowBadge, czWindowTitle, standingChoice, useCzPrefs, type CzReader } from './game/czWindows';
 import { CZ5_DEF_ID, CZ_CA, CZ_CLAIM, CZ_DEF_ID, CZ_SIDE_KEY, CZ_WINDOW, czSecretFree, czSetupAreaRefusal, isCz, type Cz58Dummy, MOPUP_GUARD_DECISION, SEARCH_HEXES_DECISION, czWindowData, mmc as mmcOf, searchHexesData, sideNameOf, stripWatchers, type CzChoice, type CzMode } from '@asl/rules';
@@ -192,41 +198,57 @@ import { advanceTos, clickLoc } from './game/clickLoc';
 import { clickDestination, destinationEntries, destinationMarks, destinationPreview } from './game/routDesignation';
 import { withdrawClick, withdrawHover, withdrawMarks } from './game/ccWithdrawal';
 import { chargeHardenEntries, chargeTargetClick, chargeTargetHover, chargeTargetView, keepEntries, keepMark } from './game/charge';
-import { carryEntries, hardenEntries, hardenMark, heroicFireWays, mayDirect } from './game/heatOfBattle';
+import { abandonEntries, crewEntries, hookEntries, limberEntries, porteeGunsIn, pushRefusal, reenterHookEntries, type TowEntry } from './game/towing';
+import { carryEntries, hardenCauseText, hardenEntries, hardenMark, hardenQuestion, heroicFireWays, mayDirect } from './game/heatOfBattle';
 import { elrShown, integrityCell, regainAsk } from './game/integrity';
 import { choiceMarks, noQuarterBadges, prisonerEntries, surrenderClick, surrenderHover, surrenderView, type PrisonerEntry } from './game/prisoners';
 import { counterImage, markerImage } from './game/assets';
-import { streetBuildings } from '@asl/rules';
+import { gunCrewRefusal, setupTowIllegal, hasLeftMap, limberFireBar, passengersOf, pushCost as pushCostOf, streetBuildings, towedGunOf } from '@asl/rules';
 import { DirectorPicker, GunComposer } from './panels/GunComposer';
 import type { SmokeThrow } from '@asl/rules';
 import { DISRUPTED_NO_LOW_CRAWL, VOL_BREAK_DECISION, ammoShortage, isDisrupted } from '@asl/rules';
 import { maBffRefusal, maRmgRefusal, recallPrepRefusal, vehicleMgUnavailable, entrenchDrm, entrenchHexIllegal, entrenchers, entrenchmentKnownTo, entrenchmentMf, entrenchmentName, entrenchmentRoom, isEntrenched, smc, stackEntrenchment, mineStepChoices, mineTbThrough, removeMinesIllegal, sideToward as mineSideToward, lastMineAttacks } from '@asl/rules';
-import { WIRE_DROP_DECISION, HD_CHOICE_DECISION, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
-import { enemyVehicleAt, shotContext } from '@asl/rules';
-import { ACQ_CHOICE_DECISION, CONCEAL_RTPH_DECISION, backblastFrom, mmc, squadEquivalents, LEADER_PTC_DECISION, ONCE_DR_DECISION, actionIllegal, onceDrRules, ordnanceWeaponIllegal, banzaiStepRefusal, banzaiSteps, banzaiState, banzaiWindowsPending, concealRtphUnits, concealmentActive, declareIllegal as banzaiIllegal, dcChargeOptions, isJapanese, obConcealment, redactState } from '@asl/rules';
+import { WIRE_DROP_DECISION, HD_CHOICE_DECISION, MULTIPLE_HIT_DECISION, GUN_DUEL_DECISION, type GunDuelQuestion, type MultipleHitQuestion, hullDownLabel, shotHullDown, WA_RPH_DECISION, CLEARANCE_RULE, roadblockBetween, clearanceCandidates, hasWa, lastWireExit, roadblockObstacles, stackWire, taskDrm, type ClearanceKind, type WireExitResult } from '@asl/rules';
+import { canisterAims, canisterOutlook, enemyVehicleAt, heroOwnFpForfeit, isHeroLike, shotContext } from '@asl/rules';
+import { ewdMoveHint } from './game/nationality';
+import { isCommissarCounter, humanWaveState, hwPending, hwWindowIllegal, hwWindowsPending, ACQ_CHOICE_DECISION, CONCEAL_RTPH_DECISION, OBA_CANCEL_CHOICE_DECISION, OBA_CANCEL_MISSION_ACTION, OBA_PREREG_ACTION, OBA_PREREG_DECISION, preRegBatteries, preRegCount, backblastFrom, mmc, squadEquivalents, LEADER_PTC_DECISION, ONCE_DR_DECISION, actionIllegal, onceDrRules, ordnanceWeaponIllegal, ordnanceShotLimit, banzaiStepRefusal, banzaiSteps, banzaiState, banzaiWindowsPending, concealRtphUnits, concealmentActive, declareIllegal as banzaiIllegal, dcChargeOptions, isJapanese, obConcealment, redactState } from '@asl/rules';
 import { counterTerrainIllegal, defaultFortPlacement, fortArea, fortCounters, fortKindName, fortPlaceIllegal, fortPools, fortSetupIllegal, fortificationView, fortificationsParams, hipIllegal, isPillboxLoc, roadblockExtension, type FortPlacement } from '@asl/rules';
-import { CZ_OVR_DECISION, MANDATORY_TPBF, OFFBOARD_SETUP_DECISION, OVR_EVADE, OVR_PLACE, entryCz, isPlacementHex, obCz } from '@asl/rules';
+import { CZ_OVR_DECISION, FIRE_LANE_ORDER_DECISION, MANDATORY_TPBF, OFFBOARD_SETUP_DECISION, OVR_EVADE, OVR_PLACE, entryCz, isPlacementHex, obCz } from '@asl/rules';
+import { obaBatteries } from '@asl/rules';
+import { irMortarItems, obaContactItems, obaMissionItems, planeMoveItems, planeSightItems } from './fx/oba/obaWheel';
+import { NightLayer } from './fx/night/NightLayer';
+import { PLANE_MISTAKE_ACTION, PLANE_MISTAKE_DECISION, isNight, planeBatteries } from '@asl/rules';
+import { ObaLayer, type ObaLiveHooks } from './fx/oba/ObaLayer';
+import { batteryName } from './fx/oba/obaLabels';
+import { barrageClick, barrageHexesPicked, barrageOf, creepClick, creepPathHexes, preRegRecordIllegal, type BarragePicks, type CreepPickMode } from './fx/oba/obaRecord';
+import { CREEP_CORRECT_ACTION, CREEP_CORRECT_DECISION, CREEP_RECORD_ACTION, CREEP_RECORD_DECISION, creepRecordIllegal, creepingBatteries, defaultCreepRecord, type CreepRecord } from '@asl/rules';
 import { SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, currentSan, sniperPlaceIllegal } from '@asl/rules';
+import { BORE_SIGHT_DECISION, boreSightIllegal, boreSightRange, boreSightState, boreSightWeapons, hexOf } from '@asl/rules';
+import { BOMBARD_ACTION, BOMBARD_DECISION, areaHexes, bombardAreas } from '@asl/rules';
+import { bombardAreaName } from './fx/oba/obaLabels';
 import { sniperChoiceUi, sniperHudMark, sniperOrderEntries, sniperPlaceUi } from './game/sniper';
-import { previewMovingSelection, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveGoesOn, ovrStep, shortName as moveShortName, tpbfPanel } from './game/movementEntries';
+import { EXIT_ENTRY, EXIT_HINT, previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveIntoEntry, ovrStep, shellholeOgEntry, shortName as moveShortName, tpbfPanel } from './game/movementEntries';
 import { advanceNote, overstackBadges, overstackStepNote, vehicleTargets } from './game/overstacking';
 import { ccStateOf, isGroundLoc, arcSpine, bunkerTrenches, inPillboxCa, pillboxCcUnits, pillboxKnownToSide, pillboxLoc, pillboxMf, possiblePillbox } from '@asl/rules';
 import { BoardView, type BoardOverlay, type FireHex, type FortHex, type FortifiedHex, type HexBadge, type HexControl, type Placement, type RubbleHex } from './board/BoardView';
 import { ActionWheel, action, group, type WheelItem } from './board/ActionWheel';
+import { mgAfvInReach } from './game/mgAfv';
 import { StackPeek, hasPeek, stackIn } from './board/StackPeek';
 import { NATION, PHASE_NAME, defLabel, describeEvents, hexNamer, humanize, phaseSections, pieceLabel } from './game/describe';
-import { drmHeadline, targetDrmRange, targetOwnDrms } from './game/targetDrm';
+import { kindleRefusal } from './game/kindle';
+import { drmHeadline, signedDrm, targetDrmRange, targetOwnDrms } from './game/targetDrm';
 import { LogSections } from './game/LogEntries';
 import { pillboxRoutMarks } from './game/pillboxRout';
 import { RofChoice, type RofChoiceItem } from './panels/RofChoice';
 import { dcPlacement as dcPlacementOf, dcTargets as dcTargetsOf } from './game/dcTargets';
 import { driftLinesByHex } from './game/smoke';
-import { grenadeEntries, grenadeThrow, grenadeTargets, grenadeThrowers, grenadeNeed, grenadeExponent, grenadeHandleSpots, moreThrowers, throwLine, type GrenadeKind } from './game/grenades';
+import { grenadeEntries, grenadeEntryLeaves, grenadeThrow, grenadeTargets, grenadeThrowers, grenadeNeed, grenadeExponent, grenadeHandleSpots, moreThrowers, throwLine, type GrenadeKind } from './game/grenades';
 import { bffWheelKind } from './game/bffWheel';
 import { gunHipRefusal, setupHidden, setupHip } from './game/gunHip';
 import { dmChoices, type DmChoice } from './game/dmChoice';
 import { forcedWreck, wreckChoices } from './game/wreckChoice';
-import { SMOKE_DISPENSER_MPH_ONLY, turnAndFireHint, turnEntries, turnWithoutFiringLabel } from './game/vehicleEntries';
+import { ruleCite } from './game/ruleCites';
+import { SMOKE_DISPENSER_MPH_ONLY, turnAndFireHint, turnEntries, turnWithoutFiringLabel, vehicleTurnRule } from './game/vehicleEntries';
 import { offboardShown as offboardHexesShown, offboardStepKey } from './game/offboard';
 import { caveFireTarget } from './game/caveFire';
 import { ftAfvHint, ftAfvTargets, ftUnseenTargets, isLoneFt, wheelDecl } from './game/ftTarget';
@@ -241,22 +263,24 @@ import { passRefusal } from './game/passRefusal';
 import { recoverRefusal } from './game/recoverRefusal';
 import { routWaitHint } from './game/routWait';
 import { groupRallyRefusals, rallyRefusals, selfRallyRefusals } from './game/rallyRefusal';
+import { twinLabel } from './game/twins';
 import { appearMix, appearWords } from './game/appear';
 import { moverHex, turnSpineToward } from './game/vehicleTurn';
 import { staleFire, weaponHolder } from './game/staleFire';
 import { keepsTicks } from './game/stackClick';
 import { resumedSubgroup } from './game/moveResume';
-import { addToGroupBlocked, aimsAt, OFFBOARD_NO_FIRE, beyondRange, blindFireOffered, fireLeaders, firstFireLeftOut, fireSelectable, leaderSwBarred, rofRepeat, swCarriers, withinRange } from './game/fireSelection';
+import { addToGroupBlocked, aimsAt, DESTROY_HINT_ASL, OFFBOARD_NO_FIRE, ownFpForfeitBarred, ownFpLeftOut, beyondRange, blindFireOffered, fireLeaders, firstFireLeftOut, fireSelectable, leaderSwBarred, rofRepeat, swCarriers, withinRange } from './game/fireSelection';
 import { endPhaseWarning, type EndPhaseWarning } from './game/endPhaseGuard';
 import { oppEntries } from './game/opportunityFire';
-import { sprayEntries, sprayRefusal } from './game/sprayingFire';
+import { spottedShotOptions, spotterEntries, spotterHandles, type SpotterEntry } from './game/spotters';
+import { sprayEntries, sprayGroupItems, sprayRefusal } from './game/sprayingFire';
 import { FieldOfFireDialog } from './game/FieldOfFireDialog';
-import { withUnambiguousFieldOfFire, fieldOfFireChoices, arcNote, mgFieldsOfFire, mgWheelEntries, laneDrawings, laneGrainHints, lanePills, lanePreviews, laneSnapChoices, nextLaneId, placementFor, placementHandles, placementsAt, previewDrawing, weaponEntries } from './game/mgRules';
+import { withUnambiguousFieldOfFire, fieldOfFireChoices, arcNote, mgFieldsOfFire, mgWheelEntries, laneDrawings, laneGrainHints, lanePills, lanePreviews, laneSnapChoices, nextLaneId, orderDrawings, orderHandles, placementFor, placementHandles, placementsAt, previewDrawing, sprayLaneEntries, weaponEntries } from './game/mgRules';
 import { Modal } from './ui/Modal';
 import { useStackCardHold } from './settings/stackCardHold';
 import { deployEntries, type DeployEntry, type DeployOption } from './game/deployEntries';
 import { comeOutEntries } from './game/hipEntries';
-import { concealEntryHint, cz58SetupEntries, type CzDraft } from './game/cz58Entries';
+import { concealEntryHint, concealEntryLabel, cz58SetupEntries, type CzDraft } from './game/cz58Entries';
 import { moveBadgeText, movesAsEntries } from './game/cz58Move';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import type { MapPoint, Session } from './game/session';
@@ -272,6 +296,7 @@ import { useGameLengthPicker } from './panels/GameLengthPicker';
 import { StackInspector } from './panels/StackInspector';
 import { ConnectionBox } from './panels/ConnectionBox';
 import { CloseCombat } from './panels/CloseCombat';
+import { gurkhaHthEntry } from './game/gurkha';
 import { BriefingDialog, EDGE_NAME, VictoryPanel, edgeWords, setupRule } from './panels/Briefing';
 import { CasualtyLedger, sideTally } from './panels/CasualtyLedger';
 import { Hud } from './hud/Hud';
@@ -281,6 +306,8 @@ import { chooseTrayDock, sniperAvoidHexes, sniperAvoidWords, type TrayDock } fro
 import { CalloutBanner, GameOver, YourCall, type AarCue } from './fx/Overlays';
 import { gameOverText } from './game/gameOver';
 import { banzaiCandidates, toggleBanzaiHex } from './game/banzaiDraft';
+import { hwAutoStep, hwClickAt, hwDeclareEntry, hwDraftView, hwEligible, hwGrainDrawings, hwMarks, hwOpenEntry, hwPanel, hwPanelUnits, hwStepper, hwTargetAt, hwUnitEntries, hwWindowEntry, offersHumanWave, toggleHwHex, type HwDraft, type HwGrainDrawing as HwGrainLine } from './game/humanWave';
+import { commissarDutyLines, commissarOwes, commissarRallyEntries, commissarSetupEntries, isCommissarRallyAll } from './game/commissar';
 import type { MatchAwards } from '@asl/platform';
 import { DICE_LOG_LIMIT, useGameFx } from './fx/useGameFx';
 import { usePresentation } from './game/presentation';
@@ -293,6 +320,10 @@ import { hexsideScreenAngle, northScreenAngle, weatherFxKind, windScreenAngle } 
 import { CompassRose } from './hud/CompassRose';
 import { HudTools } from './deployment';
 import { useNow } from './ui/time';
+import { t, tx, type MessageKey } from './i18n';
+
+/** Development only: the Offboard Artillery mock-up harness (fx/oba), loaded on demand and left out of production builds. */
+const ObaMock = import.meta.env.DEV ? lazy(() => import('./fx/oba/ObaMock')) : null;
 
 /** The Covered Arc ring of a setup's 5/8" Dummy stack (ASLRB A12.11) is keyed by its hex: `cz58:<hex>`. */
 const CZ58_RING = 'cz58:';
@@ -419,11 +450,18 @@ const TEAL_FAINT = 0x2c8679;
 /** Full ASL: an equidistant berserk charge target the owner may pick (ASLRB A15.43), lit faintly. */
 const CHARGE_FAINT = 0x9a4a3a;
 /** A router with no building or woods in reach this RtPh has no ROUT END hexes to make for (SK1 3.6). */
-const NO_SHELTER = 'No building or woods hex is within reach this Rout Phase, so there is no ROUT END to make for: it may rout to any hex away from the enemy (click an amber hex), and Open Ground in the view of an enemy able to fire means Interdiction.';
+const NO_SHELTER = 'screen.rout.noShelter' as const satisfies MessageKey;
+/** The counter kind named in a combined CC Reaction Fire's hint (SK4 3.3.4, 3.8). */
+const REACTION_KIND = { squad: 'screen.reaction.kindSquad', hs: 'screen.reaction.kindHs', crew: 'screen.reaction.kindCrew' } as const satisfies Record<string, MessageKey>;
 /** How long (ms) a hex's Close Combat results stay up at the Slow pace (7 s otherwise; Close dismisses them sooner). */
 const CC_LINGER_SLOW = 11000;
 
 const FIRE_MODE: Record<string, FireMode> = { PFPh: 'prep', DFPh: 'final', AFPh: 'advancing' };
+/**
+ * A firing hex's choice of the point its LOS is traced to at a stack in Bypass (ASLRB A4.34): `hexes` the firing hexes, asked
+ * in turn (`i`); `shot`, an ordnance shot, whose one point goes with it (C.5).
+ */
+type PointPick = { decl: FireDeclaration; hexes: HexId[]; i: number; chosen: Record<HexId, [HexId, HexId]>; points: [HexId, HexId][]; shot?: OrdnanceShot };
 /** Ping colours: one per player by seat order, chosen to stand out on any terrain (none is a map colour); the last is a spectator's. */
 const PING_COLORS = [0xff2fd6, 0x19e8ff, 0xfff23a];
 
@@ -431,21 +469,21 @@ const PING_COLORS = [0xff2fd6, 0x19e8ff, 0xfff23a];
 /** What a side forfeits by confirming its setup with counters unplaced (the `fortifications` special rule): one line per pool. */
 function fortLeftovers(left: ReturnType<typeof fortPools>): string[] {
   const out: string[] = [];
-  if (left.foxholes > 0) out.push(`${left.foxholes} squad${left.foxholes === 1 ? '' : 's'} of foxhole capacity`);
-  if (left.trenches > 0) out.push(`${left.trenches} trench counter${left.trenches === 1 ? '' : 's'}`);
-  if (left.ditch > 0) out.push(`${left.ditch} A-T Ditch counter${left.ditch === 1 ? '' : 's'}`);
-  if (left.wire > 0) out.push(`${left.wire} Wire counter${left.wire === 1 ? '' : 's'}`);
-  if (left.roadblocks > 0) out.push(`${left.roadblocks} roadblock${left.roadblocks === 1 ? '' : 's'}`);
-  if (left.pillboxes.length > 0) out.push(`${left.pillboxes.length} pillbox${left.pillboxes.length === 1 ? '' : 'es'}`);
-  if (left.factors > 0) out.push(`${left.factors} A-P minefield factor${left.factors === 1 ? '' : 's'}${left.factors < 6 ? (left.at && left.factors >= 3 ? ' (enough for A-T mines only)' : ' (too few for a minefield)') : ''}`);
-  if (left.known > 0) out.push(`${left.known} Known minefield factor${left.known === 1 ? '' : 's'}${left.known < 6 ? ' (too few for a minefield)' : ''}`);
-  if (left.dummies > 0) out.push(`${left.dummies} Dummy Minefield counter${left.dummies === 1 ? '' : 's'}`);
+  if (left.foxholes > 0) out.push(t('screen.fortLeft.foxholes', { count: left.foxholes }));
+  if (left.trenches > 0) out.push(t('screen.fortLeft.trenches', { count: left.trenches }));
+  if (left.ditch > 0) out.push(t('screen.fortLeft.ditches', { count: left.ditch }));
+  if (left.wire > 0) out.push(t('screen.fortLeft.wire', { count: left.wire }));
+  if (left.roadblocks > 0) out.push(t('screen.fortLeft.roadblocks', { count: left.roadblocks }));
+  if (left.pillboxes.length > 0) out.push(t('screen.fortLeft.pillboxes', { count: left.pillboxes.length }));
+  if (left.factors > 0) out.push(t(left.factors >= 6 ? 'screen.fortLeft.apFactors' : left.at && left.factors >= 3 ? 'screen.fortLeft.apFactorsAtOnly' : 'screen.fortLeft.apFactorsTooFew', { count: left.factors }));
+  if (left.known > 0) out.push(t(left.known < 6 ? 'screen.fortLeft.knownFactorsTooFew' : 'screen.fortLeft.knownFactors', { count: left.known }));
+  if (left.dummies > 0) out.push(t('screen.fortLeft.dummies', { count: left.dummies }));
   return out;
 }
 
 export function GameScreen(props: Props) {
   return (
-    <ErrorBoundary what="the game screen">
+    <ErrorBoundary what={t('screen.errorBoundary.what')}>
       <GameScreenView {...props} />
     </ErrorBoundary>
   );
@@ -472,17 +510,17 @@ function VehicleEntryMp({ hexLabel, destinations, left, check, enter }: {
       e.preventDefault();
       if (step && !refusal && !enter(step)) setMp('');
     }}>
-      <span>Enter hex</span>
-      <span className="mp-ctl" title="Declare the total MP for entering the hex without stopping (SK4 3.3.2)">
-        <select aria-label="Destination hex" value={minimum === undefined ? '' : to} onChange={(e) => {
+      <span>{t('screen.entryMp.enterHex')}</span>
+      <span className="mp-ctl" title={t('screen.entryMp.help')}>
+        <select aria-label={t('screen.entryMp.destination')} value={minimum === undefined ? '' : to} onChange={(e) => {
           setTo(e.target.value);
           setMp('');
         }}>
-          <option value="">Choose hex</option>
-          {[...destinations].map(([hex, cost]) => <option key={hex} value={hex}>{hexLabel(hex)} (min. {cost} MP)</option>)}
+          <option value="">{t('screen.entryMp.chooseHex')}</option>
+          {[...destinations].map(([hex, cost]) => <option key={hex} value={hex}>{t('screen.entryMp.option', { hex: hexLabel(hex), cost })}</option>)}
         </select>
-        <input aria-label="Total entry MP" type="number" min={minimum === undefined ? undefined : minimum + 0.5} max={left} step={0.5} placeholder="MP" disabled={minimum === undefined} value={mp} onChange={(e) => setMp(e.target.value)} />
-        <button type="submit" disabled={!step || !!refusal} title={refusal ?? undefined}>Enter</button>
+        <input aria-label={t('screen.entryMp.total')} type="number" min={minimum === undefined ? undefined : minimum + 0.5} max={left} step={0.5} placeholder={t('screen.entryMp.mp')} disabled={minimum === undefined} value={mp} onChange={(e) => setMp(e.target.value)} />
+        <button type="submit" disabled={!step || !!refusal} title={refusal ?? undefined}>{t('screen.entryMp.enter')}</button>
       </span>
     </form>
   );
@@ -500,18 +538,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // Hexes as players name them: with their board letter on a map of several boards (two boards may both have an M4).
   const hexLabel = hexNamer(env);
   const realEnv: QueryEnv = useMemo(() => engine.env(session.state), [engine, session.state]);
-  const placements: Placement[] = useMemo(
-    () =>
-      scenario.boards.map((b) => ({
+  const placements: Placement[] = useMemo(() => {
+    const art = scenarioBoardArt(scenario);
+    return scenario.boards.map((b, i) => ({
         board: b.board,
         x: Number(b.position.split(',')[0]),
         y: Number(b.position.split(',')[1]),
         ...(b.columns ? { columns: b.columns } : {}),
         ...(b.rows ? { rows: b.rows } : {}),
         ...(b.rotation ? { rotation: b.rotation } : {}),
-      })),
-    [scenario],
-  );
+        art: art[i]!,
+      }));
+  }, [scenario]);
   // Turn the board so the scenario's north is up (the board side the card's north arrow names),
   // plus however many quarter turns the player has added with the map rotate buttons.
   const northUp = { N: 0, E: 270, S: 180, W: 90 }[scenario.compass?.N ?? 'N'];
@@ -591,6 +629,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // Action wheel (right-click a hex) and the stack peek (linger over a hex).
   /** The action wheel at a hex; `items` replaces the hex's usual entries with a choice to make there (road or woods). */
   const [wheel, setWheel] = useState<{ hex: HexId; at: { x: number; y: number }; items?: WheelItem[]; title?: string } | null>(null);
+  // Full ASL Offboard Artillery: the hex of an AR or a Correction being chosen on the map (ASLRB C1.3, C1.4).
+  const obaLive = useRef<ObaLiveHooks | null>(null);
   /** Where the last wheel opened: the Bypass point picker opens there after a Fire chosen on it. */
   const lastWheelAt = useRef<{ x: number; y: number }>({ x: 420, y: 360 });
   if (wheel) lastWheelAt.current = wheel.at;
@@ -615,8 +655,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [laneSel, setLaneSel] = useState<{ to: HexId; side: 'alt-left' | 'alt-right' } | null>(null);
   /** Full ASL: the hex chosen for the Sniper counter in its placement decision (ASLRB A14.2), before the handle places it. */
   const [sniperSel, setSniperSel] = useState<{ id: string; hex: HexId } | null>(null);
+  // Full ASL Bore Sighting (ASLRB C6.42): the weapon picked on the map, whose Location the next green click records.
+  const [boreWeapon, setBoreWeapon] = useState<PieceId | null>(null);
+  // The Bombardment area chosen on the map before it is fired (ASLRB C1.81).
+  const [bombardSel, setBombardSel] = useState<string | null>(null);
   const [snapShown, setSnapShown] = useState<{ hex: HexId; from: HexId; units: PieceId[] } | null>(null);
-  const [pointPick, setPointPick] = useState<{ decl: FireDeclaration; hexes: HexId[]; i: number; chosen: Record<HexId, [HexId, HexId]>; points: [HexId, HexId][] } | null>(null);
+  /**
+   * Full ASL: the point each firing hex of a Defensive First Fire at a stack in Bypass traces its LOS to (ASLRB A4.34); with
+   * `shot`, an ordnance shot's one point (C.5), from its Gun's hex or its Spotter's.
+   */
+  const [pointPick, setPointPick] = useState<PointPick | null>(null);
   const [peek, setPeek] = useState<{ hex: HexId; at: { x: number; y: number } } | null>(null);
   /** The wheel can be about a whole hex or one chit in the stack card. */
   const [chitWheel, setChitWheel] = useState<{ piece: PieceId; at: { x: number; y: number } } | null>(null);
@@ -662,6 +710,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     ss?.onHover?.(hex);
     const h = hover.current;
     h.at = at;
+    // While the OBA layer asks for a hex or plays a Fire Mission, no stack card opens over it.
+    if (obaLive.current?.hover(hex)) {
+      if (h.show) clearTimeout(h.show);
+      h.show = null;
+      h.hex = hex;
+      setHoverHex(hex);
+      if (!h.pinned) setPeek(null);
+      return;
+    }
     // Carrying a counter in setup: the hex is where it may land, not one to inspect. No card opens, and one
     // already up goes (a native drag from the tray gets no pointer events, so it would otherwise outlive the drag).
     if (dragging) {
@@ -772,7 +829,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** A Flame clearance being composed (full ASL B24.72): the Location and the units joining the one DR. */
   const [douse, setDouse] = useState<{ loc: string; picks: string[]; flame?: number } | null>(null);
   // Full ASL Deployment (ASLRB A1.31): the weapons the second half-squad takes, asked before the NTC when the squad has two or more.
-  const [deploySplit, setDeploySplit] = useState<{ unit: string; leader: string; second: string[] } | null>(null);
+  const [deploySplit, setDeploySplit] = useState<{ unit: string; leader?: string; second: string[]; dcKeep?: string; spotterKeep?: string } | null>(null);
   // Full ASL: the Clearance Task being composed (ASLRB B24.73, B24.76): the counter, its Location and the units ticked.
   const [clearing, setClearing] = useState<{ kind: ClearanceKind; counter: string; loc: string; picks: string[]; hexsides?: [number, number] } | null>(null);
   // An Entrenching Attempt being composed (ASLRB B27.11): the Location, the MMC ticked, the directing leader.
@@ -807,7 +864,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // Vehicular MGs lined up for Bounding First Fire (SK3): the next enemy hex clicked is their target.
   const [bffMgs, setBffMgs] = useState<PieceId[]>([]);
   /** A Gun lined up to fire: which, how (target type) and whether as Intensive Fire; the next enemy hex clicked is shot at. */
-  const [gunShot, setGunShot] = useState<{ gun: PieceId; holder: PieceId | null; targetType: TargetType; intensive: boolean; ammo?: AmmoKind; backblast?: boolean; director?: PieceId; targetUnit?: PieceId } | null>(null);
+  // `helpers`: the SMC who may fire a SMC's crew-served Gun with him (ASLRB A21.13); the one of them lit (selected) on the map is
+  // the second firer, named on the shot as `helper`.
+  // `asHero`: a hero's mortar ≤ 82mm fired by him as a hero, not as a light mortar (ASLRB A15.23).
+  const [gunShot, setGunShot] = useState<{ gun: PieceId; holder: PieceId | null; targetType: TargetType; intensive: boolean; ammo?: AmmoKind; backblast?: boolean; director?: PieceId; targetUnit?: PieceId; helpers?: PieceId[]; asHero?: true; deliberateImmobilization?: true; canister?: OrdnanceShot; spotter?: PieceId; mpSplit?: true } | null>(null);
+  /** Full ASL: a mortar whose Spotter is being picked on the map (ASLRB C9.3): a handle on each candidate. */
+  const [spotterPick, setSpotterPick] = useState<SpotterEntry | null>(null);
   /** A Panzerfaust try lined up (SK4 4.4.2): the unit and what it aims at, waiting for the target hex. */
   const [pfShot, setPfShot] = useState<{ unit: PieceId; targetType: 'VTT' | 'ITT'; backblast?: boolean; director?: PieceId } | null>(null);
   const [weatherFx, setWeatherFx] = useWeatherFx();
@@ -838,6 +900,31 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const owner = !resolving && decision && (session.mySide === undefined || decision.owner === session.mySide) ? decision.owner : undefined;
   // Full ASL Sniper placement (ASLRB A14.2): the lit hexes and the reach of the one pointed at, for the placer.
   const sniperUi = useMemo(() => sniperPlaceUi(env, decision, owner ?? null, sniperSel && sniperSel.id === decision?.id ? sniperSel.hex : null, hoverHex, hexLabel), [env, decision, owner, sniperSel, hoverHex, hexLabel]);
+  /**
+   * Full ASL Bore Sighting during setup (ASLRB C6.41, C6.42): the Scenario Defender's weapons that may Bore Sight, the one
+   * picked, the Locations it may Bore Sight (every hex the rules allow, LOS traced), and the Locations already recorded.
+   */
+  const boreUi = useMemo(() => {
+    if (decision?.kind !== BORE_SIGHT_DECISION || decision.owner !== owner || !owner) return null;
+    const weapons = boreSightWeapons(env, owner);
+    const sel = boreWeapon && weapons.includes(boreWeapon) ? boreWeapon : null;
+    const map = statics.map;
+    const from = sel ? hexOf(state, state.pieces[sel]!) : null;
+    const range = sel ? (boreSightRange(env, sel) ?? 0) : 0;
+    const lit = sel && from ? [...map.hexes()].filter((h) => map.distance(from, h.id) <= range && !boreSightIllegal(env, owner, sel, h.id)).map((h) => h.id) : [];
+    const records = boreSightState(env).records.filter((r) => r.side === owner);
+    return { weapons, sel, lit, records, weaponHexes: [...new Set(weapons.map((w) => hexOf(state, state.pieces[w]!)).filter((h): h is HexId => !!h))] };
+  }, [env, state, decision, owner, boreWeapon]);
+  /**
+   * Bombardment (ASLRB C1.81): the firer designates one whole board or two adjacent halfboards before play. Each area's
+   * hexes, and the one chosen on the map.
+   */
+  const bombardUi = useMemo(() => {
+    if (decision?.kind !== BOMBARD_DECISION || decision.owner !== owner || !owner) return null;
+    const areas = bombardAreas(env).map((a) => ({ id: a.id, hexes: new Set(areaHexes(env, a)) }));
+    const sel = areas.find((a) => a.id === bombardSel) ?? null;
+    return { areas, sel };
+  }, [env, decision, owner, bombardSel]);
   // Full ASL Sniper target choices (ASLRB A14.2, A14.21): the tied hexes lit, or handles at the target hex.
   const sniperChoice = useMemo(() => sniperChoiceUi(env, decision, owner ?? null, hexLabel), [env, decision, owner, hexLabel]);
   // These decisions require panel controls. Reveal them once when this seat can answer,
@@ -923,10 +1010,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const pb = pillboxKnownToSide(env, hex, owner ?? null);
     if (!pb) return null;
     const across = state.sides.some((side) => pillboxCcUnits(env, hex, side).length > 0);
-    if (across) return 'Pillbox units vs units outside: CC across the pillbox, no Melee: the units outside may leave, those inside may only advance out (ASLRB B30.6).';
+    if (across) return t('screen.cc.pillboxAcross');
     const inside = Object.values(state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex && p.loc.sub === 'pb');
     const screen = inside.length ? Object.values(state.pieces).find((p) => p.loc.kind === 'hex' && p.loc.hex === hex && !p.loc.sub && !p.loc.level && p.side === inside[0]!.side && !isWeaponDef(defOf(env, p))) : undefined;
-    return screen ? `The units in the pillbox take no part: screened by ${pieceLabel(env, screen)} outside (ASLRB B30.6).` : null;
+    return screen ? t('screen.cc.pillboxScreened', { unit: pieceLabel(env, screen) }) : null;
   };
   /** The unit of the moving stack carrying a DC, if any. */
   const dcPlacementPlacer = (): PieceId | undefined => {
@@ -944,6 +1031,107 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const isFireDecision = (decision?.kind === 'phase' && phase in FIRE_MODE) || decision?.kind === 'firstFire';
   const phases = useMemo(() => env.query('turn.phases', {}, [] as string[]), [env]);
   const fx = useGameFx(realEnv, session.log, decision, fxLevel, session.mySide !== undefined ? session.mySide : (decision?.owner ?? null), present, session.seek);
+  /** The scenario has full ASL OBA batteries (ASLRB C1). */
+  const hasOba = obaBatteries(realEnv).length > 0 || isNight(realEnv);
+  /** Night rules (ASLRB E1) or an Observation Plane (E7.6): the night layer draws them. */
+  const hasNight = isNight(realEnv) || planeBatteries(realEnv).length > 0;
+  // Full ASL Pre-Registered Fire (ASLRB C1.73): the hexes being recorded, secretly, before setup; chosen on the map.
+  const [preRegPick, setPreRegPick] = useState<Record<string, HexId[]>>({});
+  const preRegMine = !resolving && decision?.kind === OBA_PREREG_DECISION && owner === decision.owner;
+  const preRegDefs = preRegMine ? preRegBatteries(env, decision!.owner) : [];
+  const preRegDone = preRegDefs.length > 0 && preRegDefs.every((d) => (preRegPick[d.id] ?? []).length === preRegCount(d));
+  const preRegHexesShown = preRegMine ? Object.values(preRegPick).flat() : [];
+  // E12.2: the Barrage hexes picked around a recorded hex, and the hex whose Barrage hexes a map click picks now.
+  const [barragePick, setBarragePick] = useState<BarragePicks>({});
+  const [barrageFor, setBarrageFor] = useState<{ battery: string; hex: HexId } | null>(null);
+  const [preRegWhy, setPreRegWhy] = useState<string | null>(null);
+  useEffect(() => {
+    setPreRegPick({});
+    setBarragePick({});
+    setBarrageFor(null);
+    setPreRegWhy(null);
+  }, [decision?.id]);
+  const preRegIllegalNow = preRegMine && preRegDone ? preRegRecordIllegal(env, decision!.owner, preRegPick, barragePick) : null;
+  const barrageShown = preRegMine ? barrageHexesPicked(env, barragePick) : [];
+  /** A hex clicked while recording: taken off if chosen, else given to the first battery still short of its number. */
+  const preRegClick = (hex: HexId) => {
+    if (!preRegMine) return false;
+    if (barrageFor) {
+      // E12.2: a hex adjacent to the Pre-Registered hex, made one of its two Barrage hexes (or taken off).
+      const r = barrageClick(env, barragePick, barrageFor.battery, barrageFor.hex, hex);
+      setBarragePick(r.picks);
+      setPreRegWhy(r.why);
+      return true;
+    }
+    setPreRegWhy(null);
+    setPreRegPick((cur) => {
+      const owning = Object.keys(cur).find((id) => cur[id]!.includes(hex));
+      if (owning) {
+        setBarragePick((b) => (b[owning]?.[hex] ? { ...b, [owning]: Object.fromEntries(Object.entries(b[owning]!).filter(([h]) => h !== hex)) } : b));
+        return { ...cur, [owning]: cur[owning]!.filter((h) => h !== hex) };
+      }
+      const def = preRegDefs.find((d) => (cur[d.id] ?? []).length < preRegCount(d));
+      return def ? { ...cur, [def.id]: [...(cur[def.id] ?? []), hex] } : cur;
+    });
+    return true;
+  };
+  // Full ASL Creeping Barrage (ASLRB E12.71): its record, made secretly before all setup, its hexes chosen on the map.
+  const creepMine = !resolving && decision?.kind === CREEP_RECORD_DECISION && owner === decision.owner;
+  const creepDefs = creepMine ? creepingBatteries(env, decision!.owner) : [];
+  const [creepDraft, setCreepDraft] = useState<Record<string, CreepRecord>>({});
+  const [creepMode, setCreepMode] = useState<{ battery: string; mode: CreepPickMode } | null>(null);
+  const [creepGrainPick, setCreepGrainPick] = useState<number[]>([]);
+  const [creepWhy, setCreepWhy] = useState<string | null>(null);
+  useEffect(() => {
+    const draft: Record<string, CreepRecord> = {};
+    if (decision?.kind === CREEP_RECORD_DECISION)
+      for (const def of creepingBatteries(env, decision.owner)) {
+        const rec = defaultCreepRecord(env, def);
+        if (rec) draft[def.id] = rec;
+      }
+    setCreepDraft(draft);
+    setCreepMode(null);
+    setCreepGrainPick([]);
+    setCreepWhy(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [decision?.id]);
+  const creepIllegalNow = creepMine ? (creepDefs.map((d) => creepRecordIllegal(env, d, creepDraft[d.id])).find(Boolean) ?? null) : null;
+  const creepShown = creepMine ? creepDefs.flatMap((d) => (creepDraft[d.id] ? [{ ...creepDraft[d.id]!, path: creepPathHexes(env, creepDraft[d.id]!) }] : [])) : [];
+  // E12.74: the hexes a Creeping Barrage may Correct to when two qualify, chosen by its owner on the map.
+  const creepCorrectMine = !resolving && decision?.kind === CREEP_CORRECT_DECISION && owner === decision.owner;
+  const creepCandidatesShown = creepCorrectMine ? legal.filter((a) => a.type === CREEP_CORRECT_ACTION).map((a) => String(a['hex'])) : [];
+  // E7.62: a Mistaken Attack falls on one of the closest units in the plane's LOS: the opponent picks it on the map (or here).
+  const mistakeMine = !resolving && decision?.kind === PLANE_MISTAKE_DECISION && owner === decision.owner;
+  const mistakeUnits = mistakeMine ? ((decision!.data?.['options'] as PieceId[] | undefined) ?? []).filter((u) => !!env.state.pieces[u]) : [];
+  const mistakeHexOf = (u: PieceId) => {
+    const p = env.state.pieces[u];
+    return p?.loc.kind === 'hex' ? p.loc.hex : null;
+  };
+  const mistakeHexes = [...new Set(mistakeUnits.map(mistakeHexOf).filter((h): h is HexId => !!h))];
+  const runMistake = (unit: PieceId) => run({ type: PLANE_MISTAKE_ACTION, battery: String(decision!.data?.['battery']), unit });
+  /** A hex clicked for the Mistaken Attack: its one unit taken, else the units there listed in the panel. */
+  const mistakeMapClick = (hex: HexId) => {
+    if (!mistakeMine) return false;
+    const here = mistakeUnits.filter((u) => mistakeHexOf(u) === hex);
+    if (here.length === 1) runMistake(here[0]!);
+    return true;
+  };
+  /** A hex clicked for the Creeping Barrage record or its Correction. */
+  const creepMapClick = (hex: HexId) => {
+    if (creepCorrectMine) {
+      if (creepCandidatesShown.includes(hex)) run({ type: CREEP_CORRECT_ACTION, battery: String(decision!.data?.['battery']), hex });
+      return true;
+    }
+    if (!creepMine || !creepMode) return false;
+    const def = creepDefs.find((d) => d.id === creepMode.battery);
+    const rec = creepDraft[creepMode.battery];
+    if (!def || !rec) return true;
+    const r = creepClick(env, def, rec, creepMode.mode, creepGrainPick, hex);
+    setCreepDraft((cur) => ({ ...cur, [def.id]: r.rec }));
+    setCreepGrainPick(r.grainPick);
+    setCreepWhy(r.why);
+    return true;
+  };
   const showingWheel = !!fx.wheel;
   useEffect(() => onResolvingChange?.(resolving || showingWheel || ccLingering), [resolving, showingWheel, ccLingering, onResolvingChange]);
   const shownOwner = state.result ? null : (decision?.owner ?? null);
@@ -953,14 +1141,28 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   useEffect(() => onShown?.({ resolving, owner: shownOwner, seq: realSeq }), [resolving, shownOwner, realSeq, onShown]);
   /** An engine message made readable (unit names and hexes instead of ids). */
   const plain = (m: string | null | undefined): string | null => (m ? humanize(env, m) : null);
+  /** A wheel's hints as a player reads them: an engine reason passed on as it came names no raw hex or piece id. */
+  const plainWheel = (items: WheelItem[]): WheelItem[] => items.map((it) => ({ ...it, ...(it.hint ? { hint: humanize(env, it.hint) } : {}), ...(it.kind === 'group' ? { children: plainWheel(it.children) } : {}) }) as WheelItem);
   /**
    * A unit in a Rally Phase list, told apart from others of its type: by its hex (`where`) and its DM counter, which adds
    * +4 to its rally DR (SK1 3.1), so the player can pick the one he means.
    */
+  /**
+   * A unit's wheel name, told apart from a same-named unit of its side in its hex by the SW it holds or its place in the
+   * stack (two 4-2-6s, one with the LMG). `short` drops the nationality, as most wheel entries do.
+   */
+  const twinName = (p: Piece, short = true): string => {
+    const strip = (s: string) => (short ? s.replace(/^\S+ /, '') : s);
+    const hex = p.loc.kind === 'hex' ? p.loc.hex : null;
+    const peers = hex ? Object.values(state.pieces).filter((q) => q.loc.kind === 'hex' && q.loc.hex === hex && !isWeaponDef(defOf(env, q))) : [p];
+    return twinLabel(p, peers, (q) => strip(pieceLabel(env, q)), (q) => swHeldBy(state, q.id).map((w) => pieceLabel(env, w).replace(/^\S+ /, '')));
+  };
   const rallyName = (id: PieceId, where: boolean): string => {
     const p = state.pieces[id];
     const at = where && p ? hexOfId(state, id) : null;
-    return `${pieceLabel(env, p)}${at ? ` in ${hexNamer(env)(at)}` : ''}${p && hasDm(p) ? ' (DM)' : ''}`;
+    const unit = p ? twinName(p, false) : pieceLabel(env, p);
+    const dm = !!p && hasDm(p);
+    return at ? t(dm ? 'screen.rallyName.inDm' : 'screen.rallyName.in', { unit, hex: hexNamer(env)(at) }) : dm ? t('screen.rallyName.dm', { unit }) : unit;
   };
   // Pings (Ctrl+click): rings close in on the hex in the pinger's colour. Online, the seated player's;
   // hotseat, the side whose decision it is, so a recording shows who was pointing.
@@ -1042,8 +1244,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   };
   const routReason = (r: RoutReason) =>
     r.kind === 'adjacent'
-      ? `adjacent to ${pieceLabel(env, state.pieces[r.enemy])} in ${hexLabel(r.hex)}`
-      : `in Open Ground in the LOS and range of ${pieceLabel(env, state.pieces[r.enemy])} in ${hexLabel(r.hex)}`;
+      ? t('screen.rout.reasonAdjacent', { enemy: pieceLabel(env, state.pieces[r.enemy]), hex: hexLabel(r.hex) })
+      : t('screen.rout.reasonOpenGround', { enemy: pieceLabel(env, state.pieces[r.enemy]), hex: hexLabel(r.hex) });
   const endBlocked = decision?.kind === 'phase' ? plain(env.query('phase.endBlocked', {}, null)) : null;
 
   // ------------------------------------------------------------------ setup (scenario + offboard)
@@ -1069,7 +1271,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       .sort(([a], [b]) => a - b)
       .map(([fi, ps]) => {
         const f = forces[fi]!;
-        return { key: String(fi), label: f.group ?? f.id ?? `Group ${fi + 1}`, rule: setupRule(f, scenario), pieces: ps };
+        return { key: String(fi), label: f.group ?? f.id ?? t('screen.setup.group', { n: fi + 1 }), rule: setupRule(f, scenario), pieces: ps };
       });
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1087,6 +1289,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // hidden (HIP), and the Gun (or vehicle) whose six hexspine handles are shown on the map to face it.
   const [pendingCa, setPendingCa] = useState<Record<PieceId, number>>({});
   const [openGuns, setOpenGuns] = useState<Set<PieceId>>(new Set());
+  // Full ASL: Guns the player sets up non-Emplaced though they qualify (ASLRB C11.3).
+  const [unEmplaced, setUnEmplaced] = useState<Set<PieceId>>(new Set());
+  // Full ASL: Guns the player sets up hooked up to, or en portee on, a vehicle set up in their hex (ASLRB C10.1, C10.5).
+  const [pendingCarry, setPendingCarry] = useState<Record<PieceId, { tow?: PieceId; portee?: PieceId; rear?: true }>>({});
   const [caFor, setCaFor] = useState<PieceId | null>(null);
   /** The ring open on `caFor` points a turreted vehicle's turret, not its hull (setup, SK4 3.2.4: TCA and VCA may differ). */
   const [caTurret, setCaTurret] = useState(false);
@@ -1100,6 +1306,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [banzaiDraft, setBanzaiDraft] = useState<{ leader: PieceId; units: PieceId[]; target: HexId | null } | null>(null);
   /** The charging unit the player will step next (clicking one of its green hexes moves it). */
   const [banzaiUnit, setBanzaiUnit] = useState<PieceId | null>(null);
+  /** Full ASL: a Human Wave drawn up on the map (ASLRB A25.23, A25.231): its leader, the units ticked, the target, the grain. */
+  const [hwDraft, setHwDraft] = useState<HwDraft | null>(null);
+  /** The HW Unit whose options are lit this Impulse (ASLRB A25.232). */
+  const [hwUnit, setHwUnit] = useState<PieceId | null>(null);
   /**
    * A facing ring in play (SK4 3.2.4), opened from the wheel's "turn toward…" entries: a vehicle's
    * hull or turret while it moves, or a Gun's Covered Arc change in its fire phase. Each hexspine's
@@ -1144,6 +1354,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [pickedFort, setPickedFort] = useState<FortSpec | null>(null);
   const [fortRingFor, setFortRingFor] = useState<number | null>(null);
   const [pendingBeneath, setPendingBeneath] = useState<Set<PieceId>>(new Set());
+  /** Full ASL: the 8-0 and 8-1 leaders this draft makes Commissars (ASLRB A25.22), exchanged as the setup is confirmed. */
+  const [pendingCommissars, setPendingCommissars] = useState<PieceId[]>([]);
   /** Known minefield belts laid in this draft (ASLRB B28.46), and the belt tool: its first hex, then (off a Hex Grain) the zigzag to choose. */
   const [pendingBelts, setPendingBelts] = useState<MineBelt[]>([]);
   const [beltTool, setBeltTool] = useState<{ from?: HexId; to?: HexId } | null>(null);
@@ -1165,6 +1377,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     setPickedFort(null);
     setFortRingFor(null);
     setPendingBeneath(new Set());
+    setPendingCommissars([]);
     setFortConfirm(null);
     setSetDcDraft([]);
     setSetDcHand(null);
@@ -1216,15 +1429,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
    * engine's `vehicle.repair`, not the SW `rally.repair`, which skips fixed weapons. Greyed, with the
    * reason, when the attempt is not allowed now (already tried, Shocked, not the RPh).
    */
-  const vehicleRepairItems = (v: Piece): WheelItem[] => {
+  const vehicleRepairItems = (v: Piece, chit = false): WheelItem[] => {
     const targets: { weapon: 'ma' | PieceId; label: string }[] = [];
     if (v.tags['wreck']) return [];
-    if (v.tags['malf']) targets.push({ weapon: 'ma', label: `${pieceLabel(env, v)} MA` });
-    for (const w of swHeldBy(state, v.id)) if (w.tags['malf']) targets.push({ weapon: w.id, label: `${pieceLabel(env, v)} ${pieceLabel(env, w)}` });
-    return targets.map((t) => {
-      const a = { type: 'vehicle.repair', vehicle: v.id, weapon: t.weapon };
+    if (v.tags['malf']) targets.push({ weapon: 'ma', label: chit ? t('screen.vehicle.repairChitMa') : t('screen.vehicle.repairMa', { vehicle: pieceLabel(env, v) }) });
+    for (const w of swHeldBy(state, v.id)) if (w.tags['malf']) targets.push({ weapon: w.id, label: chit ? t('screen.vehicle.repairChit', { weapon: pieceLabel(env, w) }) : `${pieceLabel(env, v)} ${pieceLabel(env, w)}` });
+    return targets.map((tg) => {
+      const a = { type: 'vehicle.repair', vehicle: v.id, weapon: tg.weapon };
       const err = plain(session.check(a));
-      return action(t.label, () => run(a, true), { icon: '🔧', disabled: !!err, hint: err ?? 'A dr of 1 repairs it; a 6 disables it for good (SK4 3.1)' });
+      return action(tg.label, () => run(a, true), { icon: '🔧', disabled: !!err, hint: err ?? t('screen.vehicle.repairHint') });
     });
   };
   /**
@@ -1274,7 +1487,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setSelectedHex(hex);
           setSelected((s) => new Set([...[...s].filter((id) => !isVehiclePiece(id)), v.id]));
         },
-        { icon: gunIdent(env, v) || '•', active: cur?.id === v.id, stay: true, hint: `Give orders to this ${vehicleDef(env, v)!.name} (it comes to the top of the pile)` },
+        { icon: gunIdent(env, v) || '•', active: cur?.id === v.id, stay: true, hint: t('screen.vehicle.chooseHint', { vehicle: vehicleDef(env, v)!.name }) },
       );
     // Top of the pile first. A big pile is split by vehicle type so no ring gets crowded.
     const top = [...vehicles].reverse();
@@ -1287,13 +1500,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const here = of.find((v) => v.id === cur?.id);
             return group(`${vehicleDef(env, of[0]!)!.name} ×${of.length}${here ? ` (${gunIdent(env, here)})` : ''}`, of.map(entry), { icon: String(of.length) });
           });
-    return group(cur ? `Vehicle: ${name(cur)}` : 'Which vehicle…', entries, { icon: '☰', hint: 'Vehicles act one at a time: pick the one to give orders to' });
+    return group(cur ? t('screen.vehicle.chooserCurrent', { vehicle: name(cur) }) : t('screen.vehicle.chooser'), entries, { icon: '☰', hint: t('screen.vehicle.chooserHint') });
   };
   /**
    * A vehicle's wheel entry: named when the hex holds other units of the side (an offboard pile, two
    * vehicles left in a hex at the end of the MPh, or Infantry with it), so "Go Crew Exposed" never
    * reads as an order to the squads selected beside it.
    */
+  /** A Gun-movement entry (full ASL, ASLRB C10): runs its action, or first asks for the Gun's Covered Arc on the facing ring. */
+  const towItem = (e: TowEntry, hex: HexId, icon: string): WheelItem =>
+    action(e.label, e.disabled ? () => {} : e.ring ? () => setRing({ hex, piece: e.ring!.gun, what: t('screen.ca.gun'), current: e.ring!.current, note: e.hint, action: e.ring!.action }) : () => run(e.action as never, true), { icon, disabled: !!e.disabled, hint: e.hint });
+  const towCheck = (a: Omit<Action, 'side' | 'decisionId'>) => plain(session.check(a as never));
   const vehicleEntry = (v: Piece, pile: boolean, label: string) =>
     pile || sharesHex(v) ? `${pieceLabel(env, v).replace(/^\S+ /, '')}: ${label}` : label.charAt(0).toUpperCase() + label.slice(1);
   /** Whether other units of the vehicle's side stand in its hex, on the map or in an offboard pile. */
@@ -1305,7 +1522,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** A vehicle's CE/BU switch, in its owner's MPh or APh (ASLRB D5.33). */
   const ceEntry = (v: Piece, pile: boolean): WheelItem => {
     const ceErr = plain(session.check({ type: 'vmove.ce', vehicle: v.id, ce: !v.tags['ce'] }));
-    return action(vehicleEntry(v, pile, v.tags['ce'] ? 'Button Up' : 'Go Crew Exposed'), () => run({ type: 'vmove.ce', vehicle: v.id, ce: !v.tags['ce'] }, true), { icon: v.tags['ce'] ? 'BU' : 'CE', disabled: !!ceErr, hint: ceErr ?? 'Once per phase (SK4 7.7)' });
+    return action(vehicleEntry(v, pile, v.tags['ce'] ? t('screen.vehicle.buttonUp') : t('screen.vehicle.goCe')), () => run({ type: 'vmove.ce', vehicle: v.id, ce: !v.tags['ce'] }, true), { icon: v.tags['ce'] ? t('screen.vehicle.buIcon') : t('screen.vehicle.ceIcon'), disabled: !!ceErr, hint: ceErr ?? t('screen.vehicle.ceHint') });
   };
   const gunTodo = swTodo.filter((s) => gunDef(env, s));
   const vehicleTodo = todo.filter((p) => vehicleDef(env, p));
@@ -1335,7 +1552,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!placing) return;
     const holder = swHolderAt(swId, hex);
     if (!holder) {
-      setError('A weapon must be set up with a unit of its group: place one in that hex first');
+      setError(t('screen.setup.weaponNeedsUnit'));
       return;
     }
     assignSw(swId, holder);
@@ -1377,6 +1594,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     setCaTurret(false);
     setError(null);
   };
+  /** Why the vehicle has no CE status to set up with (an unarmored one, ASLRB D5.3), or null. */
+  const setupNoCe = (id: PieceId): string | null => env.query('vehicle.cannotCe', { vehicle: id }, null);
   const toggleCe = (id: PieceId) => {
     const next = new Set(pendingCe);
     if (next.has(id)) next.delete(id);
@@ -1396,9 +1615,27 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     setOpenGuns(next);
   };
   /** Whether a placed Gun may set up hidden where it stands: null if so, a reason to grey the entry, undefined for none. */
-  const hipWhy = (gunId: PieceId) => gunHipRefusal(env, gunId, swHexes[gunId], swAssign, statics.scenario.ruleset === 'full-asl');
+  const hipWhy = (gunId: PieceId) => {
+    const why = gunHipRefusal(env, gunId, swHexes[gunId], swAssign, statics.scenario.ruleset === 'full-asl');
+    // Only an Emplaced Gun sets up hidden (ASLRB A12.34).
+    if (why === null && carryOf(gunId)) return t('screen.setup.hipCarried');
+    return why === null && unEmplaced.has(gunId) ? t('screen.setup.hipNotEmplaced') : why;
+  };
+  /** The vehicle a Gun is to set up hooked up to or en portee on, while both still stand in one hex. */
+  const carryOf = (gunId: PieceId) => {
+    const c = pendingCarry[gunId];
+    const vid = c?.tow ?? c?.portee;
+    const by = swAssign[gunId];
+    return c && vid && by && pending[vid] && pending[by] && hexOfLoc(pending[vid]!) === hexOfLoc(pending[by]!) ? c : undefined;
+  };
+  const toggleEmplaced = (gunId: PieceId) => {
+    const next = new Set(unEmplaced);
+    if (next.has(gunId)) next.delete(gunId);
+    else next.add(gunId);
+    setUnEmplaced(next);
+  };
   const hipAllowed = (gunId: PieceId) => hipWhy(gunId) === null;
-  const pendingHip = new Set([...setupHip(env, gunTodo.map((g) => g.id), swHexes, openGuns)].filter(hipAllowed));
+  const pendingHip = new Set([...setupHip(env, gunTodo.map((g) => g.id), swHexes, openGuns, swAssign)].filter(hipAllowed));
   // The other player's setup as they lay it out (online): shown as it changes, translucent until confirmed.
   const theirPlacing = waitingOn && (decision?.kind === 'setup' || decision?.kind === 'offboardSetup') ? decision : null;
   const theirTodo = useMemo(() => (theirPlacing ? piecesToPlace(env, theirPlacing) : []), [theirPlacing, env]);
@@ -1419,27 +1656,35 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const ids = new Set(theirTray.map((p) => p.id));
     return Object.fromEntries(Object.entries(d.placements).filter(([id]) => ids.has(id)));
   }, [session.theirDraft, theirPlacing, theirTray]);
+  // If a Gun and crew could set up HIP together anywhere in their setup area, keep both positions
+  // private until confirmation, even while they are apart. Deliberately ignore openGuns, current
+  // assignments and placement hexes here because the player can still change all three.
+  // The final HIP choice uses the actual holder and location (SK4 6.3–6.4).
+  const privateGuns = useMemo(() => session.publishDraft && session.mySide !== undefined && statics.scenario.ruleset !== 'full-asl'
+    ? privateGunCounters(env, todo, swTodo.filter((w) => gunDef(env, w)))
+    : new Set<PieceId>(), [session.publishDraft, session.mySide, statics, env, todo, swTodo]);
   // Our own setup goes out to the opponent as we place it, and is cleared when the decision is answered.
   useEffect(() => {
     if (!session.publishDraft || session.mySide === undefined) return;
-    // Whatever may set up hidden or concealed where it stands stays out of the draft the opponent watches, chosen or
-    // not: a unit placed first and hidden a moment later would already have been seen there, and a counter's id names
-    // it. So: HIP-capable Guns (SK4 6.4) with their crews, units a special rule hides or lets hide (S23 SSR 1, the
-    // Japanese 10%), and units in Concealment Terrain (SK4 8.3).
-    const hipGuns = new Set([...pendingHip, ...gunTodo.filter((g) => hipAllowed(g.id)).map((g) => g.id)]);
+    // Full ASL sets up out of sight of the opponent (ASLRB A12.12).
+    if (!placing || statics.scenario.ruleset === 'full-asl') {
+      session.publishDraft(null);
+      return;
+    }
+    // Keep all possible hidden or concealed placements out of the opponent's board and tray, even
+    // before the player chooses to hide them. A counter's ID identifies it, and hiding it later
+    // cannot undo what the opponent has already seen. Besides Guns and crews, this covers units
+    // a special rule hides or lets hide (S23 SSR 1, the Japanese 10%) and units eligible for
+    // concealment where they stand (Concealment Terrain, SK4 8.3).
     const secret = new Set([
-      ...[...hipGuns].map((g) => swAssign[g]).filter((u): u is PieceId => !!u),
+      ...privateGuns,
       ...pendingConcealed,
       ...hiddenByRule,
       ...Object.keys(pending).filter((id) => hideable(id) || concealable(id)),
     ]);
-    const shownPending = Object.fromEntries(Object.entries(pending).filter(([id]) => !secret.has(id)));
-    // Placed weapons go too (for the opponent's view of our tray), unless hidden or carried by a unit kept back.
-    const shownSw = Object.fromEntries(Object.entries(swHexes).filter(([sw]) => !hipGuns.has(sw) && !secret.has(swAssign[sw]!)));
-    // Full ASL: "the first side sets up out of vision of his opponent" (ASLRB A12.12): no draft is shown at all.
-    session.publishDraft(placing && statics.scenario.ruleset !== 'full-asl' ? { decisionId: placing.id, placements: { ...shownPending, ...shownSw } } : null);
+    session.publishDraft({ decisionId: placing.id, placements: visibleSetupPlacements(trayPending, swAssign, secret) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placing?.id, pending, openGuns, hiddenFlipped, pendingConcealed, swAssign, swHexes]);
+  }, [placing?.id, privateGuns, pending, hiddenFlipped, pendingConcealed, swAssign, swHexes]);
   /** Who this screen shows the game to (`screenViewer`): 'all' shows everything, hidden units included. */
   const seenBy = screenViewer(session, decision?.owner, !!state.result);
   const seeAll = seenBy === 'all';
@@ -1498,6 +1743,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           loc: swAssign[s.id] ? { kind: 'held', by: swAssign[s.id]! } : { kind: 'offboard', edge: 'setup' },
           ...(pendingCa[s.id] !== undefined ? { tags: { ...s.tags, ca: pendingCa[s.id]! } } : {}),
         };
+    else previewTheirWeapons(pieces, theirSwTodo, theirDraft, theirTrayPending);
     // Fortification counters put down in this draft stand on the board as placed ones would, and the units chosen to
     // set up beneath their hex's counter take that position (full ASL B27.1, B26.4).
     let ext = base.ext;
@@ -1519,7 +1765,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
     }
     return { ...base, pieces, ext };
-  }, [placing, pending, swAssign, swTodo, vehicleTodo, pendingCe, pendingConcealed, theirDraft, state, statics, pendingCa, pendingTca, env, viewer, seeAll, fortDraft, pendingBeneath, pendingBelts, pendingDummies, pendingDummies58, pendingBig, pendingBigCa]);
+  }, [placing, pending, swAssign, swTodo, vehicleTodo, pendingCe, pendingConcealed, theirDraft, theirSwTodo, theirTrayPending, state, statics, pendingCa, pendingTca, env, viewer, seeAll, fortDraft, pendingBeneath, pendingBelts, pendingDummies, pendingDummies58, pendingBig, pendingBigCa]);
   /** The visible state as a query environment, for everything that lists or inspects what is on the board. */
   const shownEnv: QueryEnv = useMemo(() => engine.env(shown), [engine, shown]);
   /** The stack card is drawn: it is up, nothing hides it (T held, counters hidden, a wheel or facing ring) and the hex has something to list. */
@@ -1568,7 +1814,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         ? (() => {
             const o = roadblockObstacles(shownEnv).find((x) => x.id === c.id);
             const where = o ? `${hexLabel(o.a)}–${hexLabel(o.b)}` : hexLabel(c.hex);
-            return { tip: `Roadblock ${where}${c.hidden && !c.revealed ? ' (hidden)' : ''}: a stone wall across the hexside. Half-Level LOS obstacle; +2 TEM in either hex (Wall Advantage); Infantry +1 MF to cross; no vehicle crosses; removed by Clearance, a DC Placed through it, or an HE KIA (ASLRB B29.2–B29.5)` };
+            return { tip: t(c.hidden && !c.revealed ? 'screen.fort.roadblockTipHidden' : 'screen.fort.roadblockTip', { where }) };
           })()
         : {}),
     }));
@@ -1677,7 +1923,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!placing) return;
     const path = beltHexes(env, { from, to, grain });
     if (!path) {
-      setError(`${hexLabel(from)} and ${hexLabel(to)} are not along one ${grain === 'hex' ? 'Hex Grain' : 'Alternate Hex Grain'} (ASLRB B28.46)`);
+      setError(t(grain === 'hex' ? 'screen.fort.beltNotHexGrain' : 'screen.fort.beltNotAltGrain', { from: hexLabel(from), to: hexLabel(to) }));
       return;
     }
     const id = `belt${pendingBelts.length + 1}`;
@@ -1720,7 +1966,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const next = defaultPlacement(env, placing.owner, todo, pending, assign);
     if (!next) {
       const why = placementIllegal(env, placing.owner, todo, pending, true, assign);
-      setError(why ? `Cannot auto-place the rest: ${plain(why)}` : 'Cannot fit the remaining units around the ones already placed');
+      setError(why ? t('screen.setup.autoPlaceRefused', { why: plain(why)! }) : t('screen.setup.autoPlaceNoFit'));
       return;
     }
     setPending(next);
@@ -1789,20 +2035,28 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   };
 
   const run = (a: Omit<Action, 'side' | 'decisionId'>, keepSelection = false) => {
-    if (resolving) return 'Wait for the dice: the last action is still being resolved';
+    if (resolving) return t('screen.act.waitForDice');
     const decl = (a.type === 'fire' || a.type === 'defFire') ? withUnambiguousFieldOfFire(env, a['decl'] as FireDeclaration) : undefined;
     if (decl) a = { ...a, decl };
     if (decl && owner && fieldOfFireChoices(env, decl).length) {
       const why = plain(session.check(a));
       if (why) { setError(why); return why; }
       setMgArcAsk({ state, owner, action: a, keepSelection });
-      return 'Choose the Field of Fire before rolling';
+      return t('screen.act.chooseFieldOfFire');
     }
     setSnapShown(null);
     const err = session.act(withGoingOn(a));
     if (!err && decl?.snap && ms) setSnapShown({ hex: decl.snap[0], from: decl.snap[1], units: firstFireTargets(env, ms) });
     setError(plain(err));
     if (!err && !keepSelection) reset();
+    return err;
+  };
+  /** Take back a move that has spent nothing: the units that were to move stay selected, ready for another choice
+   * (Assault Movement, Double Time) instead of being picked out of their stack again. */
+  const cancelMove = () => {
+    const units = ms?.units ?? [];
+    const err = run({ type: 'move.cancel' });
+    if (!err) setSelected(new Set(units.filter((u) => state.pieces[u])));
     return err;
   };
   /** The latest `run`, for callbacks held by memoised overlays. */
@@ -1817,7 +2071,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   };
   /** The Wire Exit drs for a prompt: each unit's dr, the MF it paid and where it ended (ASLRB B26.4). */
   const wireDrText = (drs: WireExitResult[]) =>
-    drs.map((r) => `${pieceLabel(env, state.pieces[r.unit]).replace(/^\S+ /, '')} rolled ${r.dr}: ${r.outcome === 'beneath' ? `beneath the Wire (${r.mf} MF)` : `hung up on top (${r.mf} MF)`}`).join('; ');
+    drs.map((r) => t(r.outcome === 'beneath' ? 'screen.wire.drBeneath' : 'screen.wire.drOnTop', { unit: pieceLabel(env, state.pieces[r.unit]).replace(/^\S+ /, ''), dr: r.dr, mf: r.mf })).join('; ');
   /** The legal next rout step of a unit into `to` (normal, or Low Crawl as chosen for a first step), if any. */
   const routStepTo = (unit: PieceId, to: HexId, crawl = lowCrawl && !routing, woods = false) => {
     const opts = legal.filter((a) => a.type === 'rout.step' && a['unit'] === unit && !!a['lowCrawl'] === crawl && !!a['woods'] === woods);
@@ -1854,7 +2108,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
    */
   const routStep = (unit: PieceId, to: HexId, leaders: PieceId[] = [], woods = false, confirmed = false) => {
     const opt = routStepTo(unit, to, lowCrawl && !routing, woods);
-    if (!opt) return `${pieceLabel(env, state.pieces[unit]!)} cannot rout into ${hexLabel(to)}`;
+    if (!opt) return t('screen.rout.cannotRoutInto', { unit: pieceLabel(env, state.pieces[unit]!), hex: hexLabel(to) });
     const escorts = routing ? [] : routEscorts(env, unit).filter((l) => leaders.includes(l));
     // A step that leaves the rout no way on and no hex to stop in, beside an unbroken Known Enemy Unit, eliminates the
     // unit for failure to rout (SK1 3.6): legal, but asked first, since each click walks the routing unit one more hex.
@@ -1919,12 +2173,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     return { spent, rest: ms.units.filter((u) => !spent.includes(u)) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ms, legal]);
-  const endLabel = phase === 'RPh' || phase === 'RtPh' ? 'Done' : 'End phase';
+  const endLabel = phase === 'RPh' || phase === 'RtPh' ? t('screen.phase.done') : t('screen.phase.end');
   /**
    * A moving stack that has spent all its MF, and can do nothing else that costs none, ends its move by
    * itself. It arms when an action is added (a step, a smoke try, or the enemy's Defensive First Fire
    * against it) and is disarmed by an undo, so undoing back to a spent stack leaves it where it stands.
-   * Dropping a SW is free but does not hold the move open: the APh allows it too.
+   * Dropping a SW is free but does not hold the move open: the APh allows it too. A move that has spent nothing never ends
+   * by itself (`moveEndsItself`).
    */
   const autoEnd = useRef({ count: session.actionCount, armed: false });
   useEffect(() => {
@@ -1932,7 +2187,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (session.actionCount !== a.count) a.armed = session.actionCount > a.count;
     a.count = session.actionCount;
     if (!a.armed || !owner) return;
-    if (decision?.kind !== 'phase' || phase !== 'MPh' || !ms?.hex || ms.vehicle || ms.units.some((u) => mfLeft(u) > 0) || moveGoesOn(legal) || !legal.some((x) => x.type === 'move.end')) {
+    if (decision?.kind !== 'phase' || phase !== 'MPh' || !ms?.hex || ms.vehicle || !moveEndsItself(ms, legal)) {
       // Still resolving or another side deciding: wait. Otherwise this stack can act on, so stay out of it.
       if (decision?.kind === 'phase') a.armed = false;
       return;
@@ -1942,6 +2197,25 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       a.armed = false;
       runRef.current({ type: 'move.end' });
     }, 350);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, owner, session.actionCount]);
+  /**
+   * Full ASL Human Wave (ASLRB A25.232): a HW Unit with exactly one option this Impulse is moved for its owner, a beat after
+   * the last action, with the log saying it was its only option. Armed only by a new action (the declaration, a step), so an
+   * undo stays where it is.
+   */
+  const hwAuto = useRef({ count: session.actionCount, armed: false });
+  useEffect(() => {
+    const a = hwAuto.current;
+    if (session.actionCount !== a.count) a.armed = session.actionCount > a.count;
+    a.count = session.actionCount;
+    if (!a.armed || !owner || !fullAslRules || decision?.kind !== 'phase' || phase !== 'MPh') return;
+    const st = humanWaveState(env);
+    if (!st || st.side !== owner || st.dff || st.stepping) return;
+    const step = hwAutoStep(env);
+    if (!step) return;
+    const t = window.setTimeout(() => runRef.current(step, true), 450);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, owner, session.actionCount]);
@@ -1981,8 +2255,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const canPass = !!owner && (decision?.kind === 'firstFire' || decision?.kind === 'rofResidual');
   const passFirstFire = () => run({ type: 'defPass' });
   passRef.current = canPass ? passFirstFire : null;
-  const passLabel = decision?.kind === 'rofResidual' ? 'Keep ROF' : 'Pass';
-  const passHint = decision?.kind === 'rofResidual' ? 'Keep the Rate of Fire and let the enemy move on (P)' : 'Hold fire and let them move on (P)';
+  const passLabel = decision?.kind === 'rofResidual' ? t('screen.pass.keepRof') : t('screen.pass.pass');
+  const passHint = decision?.kind === 'rofResidual' ? t('screen.pass.keepRofHint') : t('screen.pass.passHint');
   /**
    * A mid-phase decision waiting on this player (the enemy's move interrupted for Defensive First Fire, a
    * ROF choice, a Motion facing): a standing cue on the board until it is answered. Players missed the
@@ -1995,17 +2269,22 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (decision.kind === 'phase' && phase === 'RPh' && owner !== state.attacker) {
       const broken = Object.values(state.pieces).some((p) => p.side === owner && p.loc.kind === 'hex' && p.tags['broken'] === true);
       const malf = Object.values(state.pieces).some((p) => p.side === owner && p.loc.kind !== 'eliminated' && p.tags['malf'] === true);
-      const todo = [broken ? 'rally your broken units' : '', malf ? 'repair your weapons' : ''].filter(Boolean).join(' and ');
-      return { title: 'Rally Phase · your rallies', text: todo ? `Their Rally Phase passes to you: ${todo}, then Done` : 'Their Rally Phase passes to you: nothing to rally, so just Done' };
+      return { title: t('screen.yourCall.rallyTitle'), text: t(broken && malf ? 'screen.yourCall.rallyBoth' : broken ? 'screen.yourCall.rallyBroken' : malf ? 'screen.yourCall.rallyMalf' : 'screen.yourCall.rallyNothing') };
     }
     switch (decision.kind) {
       case 'firstFire': {
         // A Banzai Impulse's end (SK4 8.1.8.6): one hex's window at a time, any of them first.
         const others = banzaiWindowsPending(env);
+        // Full ASL: a Human Wave Impulse's end (ASLRB D14.32): one Location's window at a time, any of them first.
+        if (humanWaveState(env)?.dff) {
+          // A window behind a mandatory TPBF elsewhere is not offered yet (A8.312).
+          const rest = hwWindowsPending(env).filter((l) => !hwWindowIllegal(env, l));
+          return { title: t('screen.yourCall.hwTitle', { at }), text: rest.length ? t('screen.yourCall.hwOthers', { hexes: rest.map(hexLabel).join(', ') }) : t('screen.yourCall.hw') };
+        }
         if (banzaiState(env)?.dff)
-          return { title: `Banzai Impulse over · ${at}`, text: others.length ? `Fire at the Banzai units here, or at ${others.map(hexLabel).join(', ')} first (right-click it); pass to move on` : 'Fire at the Banzai units here, or pass' };
+          return { title: t('screen.yourCall.banzaiTitle', { at }), text: others.length ? t('screen.yourCall.banzaiOthers', { hexes: others.map(hexLabel).join(', ') }) : t('screen.yourCall.banzai') };
         return decision.data?.['ending']
-          ? { title: `Move over in ${at}`, text: `Their move ends there${ms && assaultMoving(ms) ? ' (Assault Movement: no FFNAM)' : ''}: your last chance to fire at them, or pass` }
+          ? { title: t('screen.yourCall.moveOverTitle', { at }), text: t(ms && assaultMoving(ms) ? 'screen.yourCall.moveOverAssault' : 'screen.yourCall.moveOver') }
           : (() => {
               // Full ASL: a MF spent within the hex to go beneath or climb out of its entrenchment (ASLRB B27.4, A8.12).
               const se = ms && statics.scenario.ruleset === 'full-asl' ? stackEntrenchment(env, ms) : null;
@@ -2013,18 +2292,24 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               const trail = ms?.trail ?? [];
               const inPlace = !!ms?.hex && trail.length > 0 && trail[trail.length - 1]!.hex === ms.hex && (ms.hexesEntered === 0 || trail.filter((t) => t.hex === ms.hex).length >= 2);
               const drs = statics.scenario.ruleset === 'full-asl' ? lastWireExit(env) : null;
-              if (drs) return { title: `Defensive First Fire · ${at}`, text: `Wire Exit dr: ${wireDrText(drs)}. Fire at them now, or pass (ASLRB B26.4)` };
+              if (drs) return { title: t('screen.yourCall.dffTitle', { at }), text: t('screen.yourCall.dffWire', { drs: wireDrText(drs) }) };
               if (se && inPlace) {
                 const name = entrenchmentName(se.counter);
-                return { title: `Defensive First Fire · ${at}`, text: se.beneath ? `Enemy units are going beneath the ${name} (+2 TEM, no FFMO once there): fire at them now, or pass` : `Enemy units are climbing out of the ${name} (no TEM on top, FFMO in Open Ground): fire at them now, or pass` };
+                return { title: t('screen.yourCall.dffTitle', { at }), text: se.beneath ? t('screen.yourCall.dffGoingBeneath', { name }) : t('screen.yourCall.dffClimbingOut', { name }) };
               }
-              return { title: `Defensive First Fire · ${at}`, text: `Enemy units are moving${ms && assaultMoving(ms) ? ' by Assault Movement (no FFNAM)' : ''}${se?.beneath ? ` beneath the ${entrenchmentName(se.counter)} (+2 TEM)` : ''}: fire at them now, or pass to let them move on` };
+              const assault = !!ms && assaultMoving(ms);
+              return {
+                title: t('screen.yourCall.dffTitle', { at }),
+                text: se?.beneath
+                  ? t(assault ? 'screen.yourCall.dffMovingAssaultBeneath' : 'screen.yourCall.dffMovingBeneath', { name: entrenchmentName(se.counter) })
+                  : t(assault ? 'screen.yourCall.dffMovingAssault' : 'screen.yourCall.dffMoving'),
+              };
             })()
       }
       case 'rofResidual':
-        return { title: 'Keep ROF, or leave Residual FP?', text: `Keep the Rate of Fire, or give it up for the Residual FP in ${at}` };
+        return { title: t('screen.yourCall.rofTitle'), text: t('screen.yourCall.rof', { at }) };
       case 'motionFacing':
-        return { title: 'In Motion: face which way?', text: 'Turn the hull and turret, then Done turning' };
+        return { title: t('screen.yourCall.motionTitle'), text: t('screen.yourCall.motion') };
       default:
         return null;
     }
@@ -2032,9 +2317,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // Online, the tab title says when the game waits on this player, so a tab switched away from shows it.
   useEffect(() => {
     if (typeof session.mySide !== 'string') return;
-    document.title = owner && !resolving ? (yourCall ? '● Your call — Open ASL' : '● Your move — Open ASL') : 'Open ASL';
+    document.title = owner && !resolving ? (yourCall ? t('screen.tabTitle.yourCall') : t('screen.tabTitle.yourMove')) : t('screen.tabTitle.idle');
     return () => {
-      document.title = 'Open ASL';
+      document.title = t('screen.tabTitle.idle');
     };
   }, [owner, resolving, yourCall, session.mySide]);
   /**
@@ -2069,11 +2354,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const at = moverHex(ms);
     if (decision.kind === 'phase' && phase === 'MPh' && ms?.vehicle && at) {
       const v = state.pieces[ms.units[0]!]!;
-      return { v, hex: at, moving: true, turn: (vca) => ({ type: 'vmove.turn', vca }), turret: (tca) => ({ type: 'vmove.turret', tca }), hullHint: '1 MP, 2 and a Bog Check in woods or a building', turretHint: 'free, as far round as you like, once per MP spent' };
+      return { v, hex: at, moving: true, turn: (vca) => ({ type: 'vmove.turn', vca }), turret: (tca) => ({ type: 'vmove.turret', tca }), hullHint: t('screen.facing.hullMoving'), turretHint: t('screen.facing.turretMoving') };
     }
     if (decision.kind === 'motionFacing') {
       const v = state.pieces[decision.data?.['vehicle'] as string];
-      if (v?.loc.kind === 'hex') return { v, hex: v.loc.hex, moving: false, turn: (vca) => ({ type: 'defMotion.turn', vehicle: v.id, vca }), turret: (tca) => ({ type: 'defMotion.turret', vehicle: v.id, tca }), hullHint: 'free, in Motion; one Bog Check first in woods or a building', turretHint: 'free, in Motion' };
+      if (v?.loc.kind === 'hex') return { v, hex: v.loc.hex, moving: false, turn: (vca) => ({ type: 'defMotion.turn', vehicle: v.id, vca }), turret: (tca) => ({ type: 'defMotion.turret', vehicle: v.id, tca }), hullHint: t('screen.facing.hullMotion'), turretHint: t('screen.facing.turretMotion') };
     }
     return null;
   }, [owner, decision, phase, ms, state.pieces]);
@@ -2086,7 +2371,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       .map((a) => {
         const v = state.pieces[a['vehicle'] as string]!;
         const mp = env.query('vehicle.motionMp', { vehicle: v.id }, 0);
-        return { vehicle: v.id, label: pieceLabel(env, v).replace(/^\S+ /, ''), mp, hint: `dr ≤ ${mp}: the MP/MF the mover has spent in this vehicle's LOS this MPh` };
+        return { vehicle: v.id, label: pieceLabel(env, v).replace(/^\S+ /, ''), mp, hint: t('screen.motion.attemptHint', { mp }) };
       });
   }, [owner, decision, legal, state.pieces, env]);
   vehicleKeysRef.current = turnable
@@ -2115,8 +2400,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const pb = loc && isPillboxLoc(loc) ? fortificationsHereOf(hexOfLoc(loc)).find((c) => c.kind === 'pillbox') : undefined;
     return pb?.ca !== undefined ? arcSpine(pb.ca) : undefined;
   };
-  const caLeft = gunTodo.filter((g) => swAssign[g.id] && pendingCa[g.id] === undefined && pillboxCaOf(g.id) === undefined).length;
-  const gunsField = Object.fromEntries(gunTodo.filter((g) => swAssign[g.id] && (pendingCa[g.id] !== undefined || pillboxCaOf(g.id) !== undefined)).map((g) => [g.id, { ca: pillboxCaOf(g.id) ?? pendingCa[g.id]!, ...(pendingHip.has(g.id) ? { hip: true } : {}) }]));
+  // A Gun in tow or en portee needs no Covered Arc of its own: hooked up it faces with its vehicle, en portee its CA is the
+  // vehicle's VCA or rear (ASLRB C10.53).
+  const caLeft = gunTodo.filter((g) => swAssign[g.id] && !carryOf(g.id) && pendingCa[g.id] === undefined && pillboxCaOf(g.id) === undefined).length;
+  const gunsField = Object.fromEntries(
+    gunTodo
+      .filter((g) => swAssign[g.id] && (carryOf(g.id) || pendingCa[g.id] !== undefined || pillboxCaOf(g.id) !== undefined))
+      .map((g) => [g.id, { ca: pillboxCaOf(g.id) ?? pendingCa[g.id] ?? 0, ...(pendingHip.has(g.id) ? { hip: true } : {}), ...(unEmplaced.has(g.id) ? { notEmplaced: true } : {}), ...(carryOf(g.id) ?? {}) }]),
+  );
   // A vehicle may dig in only where it sets up on the map and a special rule lets its side do so.
   const digInRule = placing ? digInParams(env, placing.owner) : undefined;
   // Squads a special rule lets the side split into half-squads at setup (LMA7 SSR 3, `setup-deploy`).
@@ -2130,12 +2421,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     return quota ? { quota, squads } : null;
   }, [placing, todo, env, statics]);
   const canDigIn = (id: PieceId) => !!digInRule && !digInRule.defs && placing?.kind === 'setup' && !!pending[id];
-  const vehiclesField = Object.fromEntries(vehicleTodo.filter((v) => pending[v.id]).map((v) => [v.id, { vca: pendingCa[v.id] ?? defaultVca(env, pending[v.id]!), ...(pendingTca[v.id] !== undefined && vehicleDef(env, v)?.turret !== 'NT' ? { tca: pendingTca[v.id] } : {}), ...(pendingCe.has(v.id) ? { ce: true } : {}), ...(pendingDugIn.has(v.id) && canDigIn(v.id) ? { dugIn: true } : {}) }]));
+  const vehiclesField = Object.fromEntries(vehicleTodo.filter((v) => pending[v.id]).map((v) => [v.id, { vca: pendingCa[v.id] ?? defaultVca(env, pending[v.id]!), ...(pendingTca[v.id] !== undefined && vehicleDef(env, v)?.turret !== 'NT' ? { tca: pendingTca[v.id] } : {}), ...(pendingCe.has(v.id) && !setupNoCe(v.id) ? { ce: true } : {}), ...(pendingDugIn.has(v.id) && canDigIn(v.id) ? { dugIn: true } : {}) }]));
   // Hidden units (SSR): only those still placed where hiding is allowed go into the setup.
   const hiddenRule = hiddenUnitsParams(env);
   // A card that sets whole forces up hidden (LMA4 SSR 2) leaves no choice: the engine hides them as the setup is placed.
   const hiddenByRule = hiddenRule?.forces?.length && placing?.owner === hiddenRule.side ? compulsoryHidden(env, todo.map((p) => p.id), pending) : [];
-  const hideable = (id: PieceId) => !!hiddenRule && !hiddenRule.forces?.length && placing?.owner === hiddenRule.side && !!pending[id] && !hideIllegal(env, id, hexOfLoc(pending[id]!), swAssign);
+  // Full ASL: a unit with its own right to hide (a Field Phone and its Observer, ASLRB C1.23), special rule or not.
+  const ownHide = (id: PieceId) => (placing && pending[id] ? hidesByOwnRight(env, id, hexOfLoc(pending[id]!), swAssign) : null);
+  const hideable = (id: PieceId) =>
+    !!pending[id] && (ownHide(id) ? ownHide(id)!.why === null : !!hiddenRule && !hiddenRule.forces?.length && placing?.owner === hiddenRule.side && !hideIllegal(env, id, hexOfLoc(pending[id]!), swAssign));
   // A crew whose Gun may use HIP hides by the Gun (SK4 6.4), shown or hidden with it, outside the rule's choice.
   const hipGunCrews = new Set(gunTodo.filter((g) => hipAllowed(g.id) && !hiddenByRule.some((id) => swAssign[g.id] === id)).map((g) => swAssign[g.id]).filter(Boolean));
   const hiddenByDefault = hiddenRule?.quota === undefined;
@@ -2166,6 +2460,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const beneathField = [...pendingBeneath].filter((id) => pending[id] && !isPillboxLoc(pending[id]!) && fortificationsHereOf(hexOfLoc(pending[id]!)).some((c) => c.kind !== 'mines' && c.kind !== 'roadblock' && c.kind !== 'pillbox')).sort();
   const fortLeftOver = fortRule && !fortLocked ? fortLeftovers(fortPools(env, placing!.owner, pendingForts)) : [];
   const fortBlocked = fortRule && !fortLocked ? plain(fortPlaceIllegal(env, placing!.owner, pendingForts, pendingBelts)) : null;
+  // Full ASL: the leaders made Commissars, those still placed (ASLRB A25.22).
+  const commissarsField = placing?.kind === 'setup' ? pendingCommissars.filter((id) => !!pending[id]).sort() : [];
   const setupAction = placing
     ? {
         type: placing.kind === 'setup' ? 'setup.place' : 'setup.offboard',
@@ -2180,6 +2476,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         ...(bigField.length ? { big: bigField } : {}),
         ...(Object.keys(bigCaField).length ? { bigCa: bigCaField } : {}),
         ...(beneathField.length ? { beneath: beneathField } : {}),
+        ...(commissarsField.length ? { commissars: commissarsField } : {}),
       }
     : null;
   /** One Confirm: the counters go first (`fort.place`), the units follow once they are accepted. */
@@ -2203,14 +2500,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   }, [fortLocked]);
   const confirmSetup = placing
     ? {
-        label: 'Confirm setup',
+        label: t('screen.setup.confirm'),
         icon: '✔',
         blocked:
           setupError ??
           fortBlocked ??
-          (setDcRule && !setDcLocked && setDcDraft.length ? 'Set the DC first ("Set the DC" in the orders panel), or take them back' : null) ??
-          (reserve ? null : setupLeft > 0 ? `${setupLeft} unit(s) still to place` : swLeft > 0 ? `${swLeft} weapon(s) still to place` : caLeft > 0 ? `${caLeft} Gun(s) still need a Covered Arc: click a segment of the ring around each (face…)` : null),
-        ...(reserve && setupLeft > 0 ? { hint: `${setupLeft} unit(s) and ${reserveWeapons.weapons} SW stay in reserve and enter on Turn ${reserve.turn}` } : {}),
+          (setDcRule && !setDcLocked && setDcDraft.length ? t('screen.setup.setDcFirst') : null) ??
+          (reserve ? null : setupLeft > 0 ? t('screen.setup.unitsLeft', { n: setupLeft }) : swLeft > 0 ? t('screen.setup.weaponsLeft', { n: swLeft }) : caLeft > 0 ? t('screen.setup.gunsNeedCa', { n: caLeft }) : null),
+        ...(reserve && setupLeft > 0 ? { hint: t('screen.setup.reserveHint', { units: setupLeft, sw: reserveWeapons.weapons, turn: reserve.turn }) } : {}),
         onClick: () => (fortLeftOver.length ? setFortConfirm(fortLeftOver) : sendSetup()),
       }
     : null;
@@ -2229,9 +2526,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const buildingHexes = (id: string): HexId[] => [...statics.map.hexes()].filter((h) => h.buildingId === id).map((h) => h.id);
   const buildingLabel = (id: string) => {
     const hs = buildingHexes(id);
-    return hs.length > 1 ? `${hexLabel(hs[0]!)} (${hs.length} hexes)` : hexLabel(hs[0] ?? id);
+    return hs.length > 1 ? t('screen.fortify.building', { hex: hexLabel(hs[0]!), n: hs.length }) : hexLabel(hs[0] ?? id);
   };
-  const fortLocLabel = (loc: string) => `${hexLabel(hexOfLoc(loc))} ${levelOfLoc(loc) ? `level ${levelOfLoc(loc)}` : 'ground'}`;
+  const fortLocLabel = (loc: string) => (levelOfLoc(loc) ? t('screen.fortify.locLevel', { hex: hexLabel(hexOfLoc(loc)), level: levelOfLoc(loc) }) : t('screen.fortify.locGround', { hex: hexLabel(hexOfLoc(loc)) }));
   const fortPicksArg = (picks: string[]) => (fortByLoc ? { locations: picks } : { buildings: picks });
   const toggleFortify = (hex: HexId) => {
     if (!fortifying) return;
@@ -2240,7 +2537,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       // Each click on a building hex cycles: nothing → the ground → the ground and level 1 → nothing (B23.912: the ground first).
       const levels = fortifiable.filter((l) => hexOfLoc(l) === hex).sort((a, c) => levelOfLoc(a) - levelOfLoc(c));
       if (!b || levels.length === 0) {
-        setError(b ? 'That building is outside your setup area' : 'Click a building hex');
+        setError(b ? t('screen.fortify.outsideSetup') : t('screen.fortify.clickBuilding'));
         return;
       }
       const have = levels.filter((l) => fortPicks.includes(l)).length;
@@ -2253,7 +2550,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       return;
     }
     if (!b || !fortifiable.includes(b)) {
-      setError(b ? 'That building is outside your setup area' : 'Click a building hex');
+      setError(b ? t('screen.fortify.outsideSetup') : t('screen.fortify.clickBuilding'));
       return;
     }
     const next = fortPicks.includes(b) ? fortPicks.filter((x) => x !== b) : [...fortPicks, b];
@@ -2264,7 +2561,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const confirmFortify = fortifying
     ? {
         // The designation comes before any unit is placed (a pre-designation, ASLRB B23.911): the button says what follows.
-        label: `${fortPicks.length ? `Fortify ${fortPicks.length} ${fortByLoc ? 'Location' : 'building'}${fortPicks.length === 1 ? '' : 's'}` : 'Fortify none'}, then set up units`,
+        label: fortPicks.length ? t(fortByLoc ? 'screen.fortify.confirmLocations' : 'screen.fortify.confirmBuildings', { count: fortPicks.length }) : t('screen.fortify.confirmNone'),
         icon: '✔',
         blocked: plain(fortifyIllegal(env, fortifying.owner, fortPicksArg(fortPicks))),
         onClick: () => run({ type: 'fortify.designate', ...fortPicksArg(fortPicks) }),
@@ -2412,15 +2709,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
 
   // ------------------------------------------------------------------ fire composer
   /**
-   * The turn a vehicle's weapons make before they fire at `target`: the turret for its CMG/RMG/IFE (case 8, SK4 3.2.4),
-   * else the hull for its BMG (NT case 8, SK4 7.8); none with Infantry in the group.
+   * The turns a vehicle's weapons make before they fire at `target`: the hull for its BMG (NT case 8), carrying the
+   * turret round, and the turret on from there for its CMG/RMG/IFE (case 8, SK4 3.2.4); fired together they pay the worst
+   * DRM (SK4 7.8). None with Infantry in the group, nor when some weapon cannot be brought to bear (the check says why).
    */
   const armTurn = (sw: PieceId[], target: HexId, units: PieceId[]): { tca?: number; vca?: number } => {
     if (units.length > 0) return {};
-    const tca = turretTurnFor(env, { sw, target });
-    if (tca !== undefined) return { tca };
-    const vca = hullTurnFor(env, { sw, target });
-    return vca !== undefined ? { vca } : {};
+    return armamentTurnFor(env, { sw, target }) ?? {};
   };
   /** A declaration without its turn, to be worked out again for what is left of it. */
   const unturned = (d: FireDeclaration): FireDeclaration => {
@@ -2439,6 +2734,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       if (defOf(env, p).kind === 'vehicle') {
         if (vehicleIfe(env, p)) sws.push(id);
       } else if (defOf(env, p).kind === 'sw') sws.push(id);
+      // A hero who has used a SW this phase fires no inherent FP in it (ASLRB A15.23): he stays out (`ownFpLeftOut`).
+      else if (ownFpLeftOut(env, [...selected]).includes(id)) continue;
       else if (defOf(env, p).kind !== 'leader' && defOf(env, p).kind !== 'gun') units.push(id);
       // Full ASL: a hero fires his inherent FP (ASLRB A15.2), and a heroic leader does when he fires rather than directs
       // (A15.21, A15.24).
@@ -2458,7 +2755,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!owner || decl.sw.length === 0) return [];
     const holders = decl.units.filter((u) => {
       const k = defOf(env, state.pieces[u]!).kind;
-      return (k === 'hs' || k === 'crew') && decl.sw.some((w) => { const l = state.pieces[w]?.loc; return l?.kind === 'held' && l.by === u; });
+      // A hero likewise forfeits his own FP in a phase he uses a SW (ASLRB A15.23).
+      return (k === 'hs' || k === 'crew' || isHeroLike(env, state.pieces[u]!)) && decl.sw.some((w) => { const l = state.pieces[w]?.loc; return l?.kind === 'held' && l.by === u; });
     });
     if (!holders.length) return [];
     const moving = ms ? { moving: firstFireTargetsAt(env, ms, decl.target) } : {};
@@ -2583,7 +2881,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
    * validation adds the Subsequent First Fire and MF-spent limits to `fire.illegal`).
    */
   const fireRefusal = (decl: FireDeclaration, moving?: PieceId[]): string | null => {
-    if (!owner) return 'no owner';
+    if (!owner) return t('screen.fire.noOwner');
     if (decision?.kind === 'firstFire') return plain(session.check({ type: 'defFire', decl }));
     return plain(env.query('fire.illegal', { decl, mode: fireModeFor(decl), side: owner, ...(moving ? { moving } : {}) }, null));
   };
@@ -2613,7 +2911,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!owner || !decision) return;
     // A MOL thrown alone (a HS, crew or SMC) is its own attack (ASLRB A22.611).
     if (decl.units.length + decl.sw.length === 0 && decl.mol === undefined) {
-      setError('No units in the fire group');
+      setError(t('screen.fire.noUnits'));
       return;
     }
     const illegal = fireRefusal(decl, ms ? firstFireTargetsAt(env, ms, decl.target) : undefined);
@@ -2675,27 +2973,26 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const snap = snapAt(loc);
     if (!snap) {
       // The engine says why (a further MF, the stairs, from off the map, trench to trench, ...).
-      const why = snapWhyNot(env, loc) ?? 'No Snap Shot here (ASLRB A8.15)';
-      return [action('Snap Shot', () => {}, { icon: '⌁', disabled: true, hint: why })];
+      const why = snapWhyNot(env, loc) ?? t('screen.snap.none');
+      return [action(t('screen.snap.label'), () => {}, { icon: '⌁', disabled: true, hint: why })];
     }
     const { decl, out } = snapDeclFor(loc, snap);
-    const why = selected.size === 0 ? 'Select your firers first' : plain(env.query('fire.illegal', { decl, mode: fireModeFor(decl), side: owner, moving: firstFireTargets(env, ms) }, null));
+    const why = selected.size === 0 ? t('screen.fire.selectFirersFirst') : plain(env.query('fire.illegal', { decl, mode: fireModeFor(decl), side: owner, moving: firstFireTargets(env, ms) }, null));
     const name = `${short(snap[0])}-${short(snap[1])}`;
-    const left = out.length ? ` ${out.map((id) => pieceLabel(env, state.pieces[id])).join(', ')} cannot make a Snap Shot and stays out.` : '';
     return [
-      action(`Snap Shot at ${name} (½ FP, no TEM, FFNAM or FFMO)`, () => snapFireAt(loc), {
+      action(t('screen.snap.at', { hexside: name }), () => snapFireAt(loc), {
         icon: '⌁',
         disabled: !!why,
-        hint: why ?? `Traced to the whole ${name} hexside the stack crossed (both corners): Area Fire, no TEM of the hex entered, no FFNAM or FFMO, no Residual FP (ASLRB A8.15).${left}`,
+        hint: why ?? (out.length ? t('screen.snap.hintLeftOut', { hexside: name, units: out.map((id) => pieceLabel(env, state.pieces[id])).join(', ') }) : t('screen.snap.hint', { hexside: name })),
       }),
-      action('Preview Snap Shot', () => { setTarget(loc); setSnapAim(true); }, { icon: '◎', active: snapAim && target === loc, disabled: selected.size === 0, hint: 'Show the Snap Shot\'s FP, column and DRM in the panel first' }),
+      action(t('screen.snap.preview'), () => { setTarget(loc); setSnapAim(true); }, { icon: '◎', active: snapAim && target === loc, disabled: selected.size === 0, hint: t('screen.snap.previewHint') }),
     ];
   }
 
   /** Full ASL Spraying Fire (ASLRB A9.5): the declared group fires at `at` and `spray` with one DR; refused, says why. */
-  const sprayFireAt = (at: string, spray: string) => {
+  const sprayFireAt = (at: string, spray: string, extra?: Partial<FireDeclaration>) => {
     if (!owner || !decision) return;
-    const decl: FireDeclaration = { ...buildDecl(at), spray };
+    const decl: FireDeclaration = { ...buildDecl(at), spray, ...extra };
     const why = fireRefusal(decl, ms ? firstFireTargetsAt(env, ms, decl.target) : undefined);
     if (why) {
       setTarget(at);
@@ -2712,18 +3009,27 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
    */
   function sprayItems(targets: string[]): WheelItem[] {
     if (!fullAsl || !owner || selected.size === 0) return [];
-    return targets.flatMap((t) => {
-      const base = buildDecl(t);
-      const moving = ms ? firstFireTargetsAt(env, ms, t) : undefined;
+    return targets.flatMap((tl) => {
+      const base = buildDecl(tl);
+      const moving = ms ? firstFireTargetsAt(env, ms, tl) : undefined;
       const entries = sprayEntries(env, base, (l) => hexLabel(l), enemyNames, (d) => fireRefusal(d, moving));
-      const where = targets.length > 1 ? ` at ${locName(t)}` : '';
+      const label = targets.length > 1 ? t('screen.fire.entryAt', { label: t('screen.spray.label'), loc: locName(tl) }) : t('screen.spray.label');
       const refusal = sprayRefusal(entries);
-      if (refusal) return [action(`Spraying Fire (A9.5)${where}`, () => {}, { icon: '⁂', disabled: true, hint: refusal })];
+      if (refusal) return [action(label, () => {}, { icon: '⁂', disabled: true, hint: refusal })];
+      // Full ASL Defensive First Fire: a spraying MG may lay a Fire Lane (ASLRB A9.22; Q&A to A9.5), one entry per MG.
+      const short = (id: PieceId) => pieceLabel(env, state.pieces[id]).replace(/^\S+ /, '');
+      const lanes = decision?.kind === 'firstFire' ? entries.filter((e) => !e.disabled).flatMap((e) => sprayLaneEntries(env, { ...base, spray: e.spray }, owner, short, (l) => hexLabel(l), (d) => fireRefusal(d, moving))) : [];
       return [
-        group(`Spraying Fire (A9.5)${where}`, [
-          ...entries.map((e) => action(e.label, () => sprayFireAt(t, e.spray), { icon: '⁂', disabled: e.disabled, hint: e.hint })),
-          ...entries.filter((e) => !e.disabled).map((e) => action(`Preview: ${e.label}`, () => { setTarget(t); setSprayWith(e.spray); setSnapAim(false); }, { icon: '◎', active: target === t && sprayWith === e.spray, hint: 'Show each Location\'s FP, column and DRM in the panel first' })),
-        ], { icon: '⁂', hint: 'Attack this Location and one beside it with one DR (ASLRB A9.5)' }),
+        group(
+          label,
+          sprayGroupItems(entries, lanes, {
+            fire: (e) => sprayFireAt(tl, e.spray),
+            lane: (e) => sprayFireAt(tl, e.decl.spray!, { ...(e.decl.fireLane ? { fireLane: e.decl.fireLane } : {}), ...(e.decl.mgHelpers ? { mgHelpers: e.decl.mgHelpers } : {}) }),
+            preview: (e) => { setTarget(tl); setSprayWith(e.spray); setSnapAim(false); },
+            previewing: (e) => target === tl && sprayWith === e.spray,
+          }),
+          { icon: '⁂', hint: t('screen.spray.hint') },
+        ),
       ];
     });
   }
@@ -2735,12 +3041,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   function mgItems(targets: string[]): WheelItem[] {
     if (!fullAsl || !owner || selected.size === 0) return [];
     const short = (id: PieceId) => pieceLabel(env, state.pieces[id]).replace(/^\S+ /, '');
-    return targets.flatMap((t) => {
-      const base = buildDecl(t);
-      const moving = ms ? firstFireTargetsAt(env, ms, t) : undefined;
-      const where = targets.length > 1 ? ` at ${locName(t)}` : '';
+    return targets.flatMap((tl) => {
+      const base = buildDecl(tl);
+      const moving = ms ? firstFireTargetsAt(env, ms, tl) : undefined;
       return mgWheelEntries(env, base, fireModeFor(base), owner, decision?.kind === 'firstFire', short, (d) => fireRefusal(d, moving)).map((e) =>
-        action(`${e.label}${where}`, () => fireAt(t, undefined, { ...(e.decl.fireLane ? { fireLane: e.decl.fireLane } : {}), ...(e.decl.mgHelpers ? { mgHelpers: e.decl.mgHelpers } : {}) }), { icon: e.kind === 'lane' ? '⇶' : '✦', disabled: e.disabled, hint: e.hint }),
+        action(targets.length > 1 ? t('screen.fire.entryAt', { label: e.label, loc: locName(tl) }) : e.label, () => fireAt(tl, undefined, { ...(e.decl.fireLane ? { fireLane: e.decl.fireLane } : {}), ...(e.decl.mgHelpers ? { mgHelpers: e.decl.mgHelpers } : {}) }), { icon: e.kind === 'lane' ? '⇶' : '✦', disabled: e.disabled, hint: e.hint }),
       );
     });
   }
@@ -2766,7 +3071,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** The shot the lined-up Gun would take at `at` (turning first when the target is outside its arc). */
   const buildShot = (at: HexId, targetUnit?: PieceId): OrdnanceShot | null => {
     if (!gunShot) return null;
-    const ca = caChangeFor(env, gunShot.gun, at);
+    // Canister (full ASL, ASLRB C8.4): the vertex picked on the map.
+    if (gunShot.targetType === 'CAN') return gunShot.canister ?? null;
+    const smcHelper = gunSmcHelper();
+    const ca = caChangeFor(env, gunShot.gun, at, smcHelper);
     // Full ASL: the vehicle named among several enemy vehicles in the Location (ASLRB A5.2), when it is there.
     const named = targetUnit ?? (gunShot.targetUnit && locOf(state, state.pieces[gunShot.targetUnit] ?? ({} as Piece)) === at ? gunShot.targetUnit : undefined);
     return {
@@ -2780,7 +3088,19 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       ...(gunShot.backblast !== undefined ? { backblast: gunShot.backblast } : {}),
       ...(gunShot.director ? { director: gunShot.director } : {}),
       ...(mgShotHelper(gunShot.gun, gunShot.director) ?? {}),
+      ...(smcHelper !== undefined ? { helper: smcHelper } : {}),
+      ...(gunShot.asHero ? { asHero: true as const } : {}),
+      ...(gunShot.deliberateImmobilization ? { deliberateImmobilization: true as const } : {}),
+      ...(gunShot.spotter ? { spotter: gunShot.spotter } : {}),
+      ...(gunShot.mpSplit ? { mpSplit: true as const } : {}),
     };
+  };
+  /** The second SMC firing a SMC's crew-served Gun with him (ASLRB A21.13): the one candidate, or the one lit on the map. */
+  const gunSmcHelper = (): PieceId | undefined => {
+    const hs = gunShot?.helpers ?? [];
+    if (hs.length === 1) return hs[0];
+    const lit = hs.filter((h) => selected.has(h));
+    return lit.length === 1 ? lit[0] : undefined;
   };
   /**
    * A SMC's MG fired To Kill is fired by two SMC (SK1/SK4 4.1; ASLRB A9.12, A9.61): the first other SMC of his Location who may
@@ -2799,9 +3119,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!gunShot || !owner) return [];
     const hex = gunHexOf(env, gunShot.gun);
     if (!hex) return [];
-    return personnelAt(env, hex, owner)
-      .filter((p) => defOf(env, p).kind === 'leader')
-      .map((l) => ({ id: l.id, label: pieceLabel(env, l).replace(/^\S+ /, ''), why: plain(ordnanceDirectorIllegal(env, gunShot.gun, l.id, owner, gunShot.targetType)) }));
+    return gunShotDirectors(env, hex, gunShot, FIRE_MODE[phase] ?? 'prep', owner).map((l) => ({ ...l, why: plain(l.why) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gunShot, owner, env]);
   /** The ammunition a lined-up Gun shot announces (its default when none is), for the panel. */
@@ -2814,14 +3132,53 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     return { ammo: AMMO_NAME[kind], ...(dep !== undefined ? { depletion: dep } : {}) };
   };
   /** Line up a Gun: it is marked as firing and waits for a target. */
-  const declareGun = (gunId: PieceId, targetType: TargetType, intensive = false, ammo?: AmmoKind, backblast?: boolean, director?: PieceId) => {
+  const declareGun = (gunId: PieceId, targetType: TargetType, intensive = false, ammo?: AmmoKind, backblast?: boolean, director?: PieceId, helpers?: PieceId[], asHero?: boolean, deliberateImmobilization?: boolean, spotter?: PieceId, mpSplit?: boolean) => {
     setSelectedHex(gunHexOf(env, gunId));
-    setSelected(new Set([gunId]));
+    // One second SMC is lit at once; of several, the player lights the one he picks on the map (ASLRB A21.13).
+    setSelected(new Set([gunId, ...(helpers?.length === 1 ? helpers : [])]));
     setDirectors([]);
-    setGunShot({ gun: gunId, holder: weaponHolder(state, gunId), targetType, intensive, ...(ammo ? { ammo } : {}), ...(backblast !== undefined ? { backblast } : {}), ...(director ? { director } : {}) });
+    setGunShot({ gun: gunId, holder: weaponHolder(state, gunId), targetType, intensive, ...(ammo ? { ammo } : {}), ...(backblast !== undefined ? { backblast } : {}), ...(director ? { director } : {}), ...(helpers?.length ? { helpers } : {}), ...(asHero ? { asHero: true as const } : {}), ...(deliberateImmobilization ? { deliberateImmobilization: true as const } : {}), ...(spotter ? { spotter } : {}), ...(mpSplit ? { mpSplit: true as const } : {}) });
     setTarget(null);
     setDeclared(true);
     setError(null);
+  };
+  /**
+   * The shots of one way a SMC fires his crew-served Gun (ASLRB A21.13, A15.23, C9.2): with the second SMC (no leader
+   * directs it), as a hero (none either), or as a light mortar (a leader may direct it); `intensive` for Intensive Fire.
+   */
+  const smcWayChoices = (gunId: PieceId, w: SmcGunWay, mode: FireMode, intensive: boolean): WheelItem[] => {
+    const ways = smcWayShots(env, gunId, w, mode, intensive);
+    return ways.map((t) => action(t.label, () => declareGun(gunId, t.type, intensive, t.ammo, t.backblast, t.director, w.kind === 'pair' ? w.helpers : undefined, w.kind === 'hero', t.deliberateImmobilization), { hint: t.hint, ...(t.available ? {} : { disabled: true }) }));
+  };
+  /**
+   * Pushing the manhandled Gun into a neighbouring `hex`: as it faces, or turned to face a new way, which the push does at
+   * the same time if it succeeds (SK4 6.5 "If successfully manhandled, a Gun may simultaneously change its CA"; its
+   * example allows it on a DR equal to the M# too). Greyed with the engine's reason where the Gun may not go.
+   */
+  const manhandleEntries = (hex: HexId): WheelItem[] => {
+    const gunId = ms?.manhandle?.gun;
+    const gunPiece = gunId ? state.pieces[gunId] : undefined;
+    if (!ms?.hex || !gunPiece || ms.hex === hex || !statics.map.neighbors(ms.hex).includes(hex)) return [];
+    const push = { type: 'move.manhandle', to: hex };
+    const why = plain(session.check(push));
+    const current = coveredArc(gunPiece);
+    const name = hexLabel(hex);
+    return [
+      action(t('screen.manhandle.push', { hex: name }), () => run(push, true), { icon: '➜', ...(why ? { disabled: true } : {}), hint: why ?? t('screen.manhandle.pushHint') }),
+      action(
+        t('screen.manhandle.pushTurn', { hex: name }),
+        () =>
+          setRing({
+            hex,
+            piece: gunPiece.id,
+            what: t('screen.ca.gun'),
+            current,
+            note: t('screen.manhandle.turnNote', { hex: name }),
+            action: (spine) => (spine === current ? push : { ...push, ca: spine }),
+          }),
+        { icon: '◠', ...(why ? { disabled: true } : {}), hint: why ?? t('screen.manhandle.pushTurnHint') },
+      ),
+    ];
   };
   /** The moving vehicle's MGs picked for Bounding First Fire fire at `at` (SK4 3.3.2.2). */
   const fireBffMgsAt = (at: HexId) => {
@@ -2839,16 +3196,31 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       setBffMgs([]);
     }
   };
-  const fireGunAt = (at: HexId, targetUnit?: PieceId) => {
+  const fireGunAt = (at: HexId, targetUnit?: PieceId, explicit?: OrdnanceShot) => {
     if (!owner || !decision || !gunShot) return;
-    const shot = buildShot(at, targetUnit);
+    const shot = explicit ?? buildShot(at, targetUnit);
     if (!shot) return;
     const bounding = gunMode() === 'bounding';
-    const illegal = plain(env.query('ordnance.illegal', { shot, mode: gunMode(), side: owner, ...(ms && !bounding ? { moving: firstFireTargets(env, ms) } : {}) }, null));
+    // Defensive First Fire asks the engine itself, which adds the shots the moving stack's MF there allow (SK1 3.3.1).
+    const illegal =
+      decision.kind === 'firstFire' && !bounding
+        ? plain(session.check({ type: 'defFire.ordnance', shot }))
+        : plain(env.query('ordnance.illegal', { shot, mode: gunMode(), side: owner, ...(ms && !bounding ? { moving: firstFireTargets(env, ms) } : {}) }, null));
     if (illegal) {
       setTarget(at);
       setError(illegal);
       return;
+    }
+    // Full ASL: a Defensive First Fire shot at a stack in Bypass. The shot is declared; now its LOS point is picked, the hex
+    // centre or a corner of a hexside the targets went along, from the Gun's hex or its Spotter's (ASLRB C.5, A4.34).
+    // Canister keeps its own vertex (C8.4); no vehicle is in Bypass. No LOS is told before (A6.11).
+    if (decision.kind === 'firstFire' && !bounding && !shot.at && shot.targetType !== 'CAN' && shot.targetType !== 'VTT') {
+      const points = env.query('fire.targetPoints', { target: shot.target }, []);
+      const from = shot.spotter !== undefined ? hexOfId(state, shot.spotter) : gunHexOf(env, shot.weapon);
+      if (points.length && from) {
+        setTimeout(() => askPoint({ decl: { units: [], sw: [shot.weapon], target: shot.target }, hexes: [from], i: 0, chosen: {}, points, shot }), 0);
+        return;
+      }
     }
     if (bounding) {
       // Bounding First Fire (SK4 3.3.2.2): the moving vehicle's shot; the move goes on afterwards.
@@ -2872,6 +3244,26 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     return p;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gunShot, owner, target, env, state, ms, decision, phase]);
+  /** A Canister shot's preview (full ASL, ASLRB C8.4): its FP and each Location it attacks, with that Location's DRM. */
+  const gunCanisterPreview = useMemo(() => {
+    if (gunShot?.targetType !== 'CAN' || !gunShot.canister || !owner) return null;
+    const mode = gunMode();
+    const o = canisterOutlook(env, gunShot.canister, mode, owner, decision?.kind === 'firstFire' && mode !== 'bounding' && ms ? firstFireTargets(env, ms) : undefined);
+    return { ...o, illegal: plain(o.illegal), locs: o.locs.map((l) => ({ ...l, loc: levelOfLoc(l.loc) ? `${hexLabel(hexOfLoc(l.loc))} ${t('screen.loc.level', { level: levelOfLoc(l.loc) })}` : hexLabel(hexOfLoc(l.loc)) })) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gunShot, owner, env, state, ms, decision, phase]);
+  /** An IFE shot's preview: on the IFT like a MG (ASLRB C2.29), so FP, column and DRM, as the fire preview shows them. */
+  const gunIfePreview = useMemo(() => {
+    if (!gunShot || gunShot.targetType !== 'IFE' || !owner || !target) return null;
+    const shot = buildShot(target);
+    if (!shot) return null;
+    try {
+      return ifePreview(env, shot, gunMode(), owner, !ms ? undefined : firstFireTargets(env, ms));
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gunShot, owner, target, env, state, ms, decision, phase]);
   /** Everyone standing in a hex (units and vehicles; held weapons excluded). */
   const unitsHereOf = (hex: HexId): Piece[] => Object.values(state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex && !isWeaponDef(defOf(env, p)));
   /** A vehicle's MGs that have not fired and are not malfunctioned or disabled: `vehicleMgsReady` those whose crew may fire them now. */
@@ -2883,11 +3275,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const enemyAfvInSight =
     !!owner &&
     Object.values(state.pieces).some((p) => p.side !== owner && p.loc.kind === 'hex' && vehicleDef(env, p) && !p.tags['wreck'] && env.query('piece.visibleTo', { piece: p.id, viewer: owner }, true));
+  const afvInMgReach = (hex: HexId, w: Piece): boolean => !!owner && enemyAfvInSight && mgAfvInReach(env, owner, hex, w);
   /** The label of a weapon's Fire entry in this fire phase, when it may still fire there without Intensive Fire; else null. */
   const fireEntryFor = (w: Piece): string | null => {
     const mode = FIRE_MODE[phase];
-    if (!owner || !mode || w.tags['fire'] || ordnanceWeaponIllegal(env, w.id, mode, owner)) return null;
-    return `Fire ${pieceLabel(env, w).replace(/^\S+ /, '')}`;
+    if (!owner || !mode || w.tags['fire']) return null;
+    // A SMC's Gun: its own entry ("Fire (9-1 + 8-1, Non-Qualified)", "Fire (as a light mortar ...)", ASLRB A21.13, C9.2).
+    return fireEntryLabel(env, w.id, mode, owner, ordnanceWeaponIllegal(env, w.id, mode, owner));
   };
   /** Guns of the acting side in a hex, manned and able to fire now (the wheel offers each its target types); MGs too while an AFV is in sight. */
   const gunsFireable = (hex: HexId): Piece[] =>
@@ -2895,7 +3289,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       ? [
           ...personnelInHex(env, hex, owner)
             .flatMap((u) => swHeldBy(state, u.id))
-            .filter((w) => (ordnanceOf(env, w) || (mgAsOrdnance(env, w) && enemyAfvInSight)) && !w.tags['malf']),
+            .filter((w) => (ordnanceOf(env, w) || (mgAsOrdnance(env, w) && afvInMgReach(hex, w))) && !w.tags['malf']),
+          // Full ASL: a Gun en portee, fired by its Passenger crew from the vehicle (ASLRB C10.54).
+          ...(fullAslRules ? porteeGunsIn(env, hex, owner).filter((w) => !w.tags['malf']) : []),
           // A vehicle's Main Armament fires like a Gun (SK3).
           ...Object.values(state.pieces).filter((p) => p.side === owner && p.loc.kind === 'hex' && p.loc.hex === hex && vehicleDef(env, p) && !p.tags['wreck'] && !p.tags['malf'] && !p.tags['maDisabled'] && ordnanceOf(env, p)),
           // A vehicle whose MA is a MG fires it To Kill at an AFV in sight (SK4 4.1 "or vehicular MA MG"; ASLRB D3.54).
@@ -2903,7 +3299,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             ? Object.values(state.pieces)
                 .filter((p) => p.side === owner && p.loc.kind === 'hex' && p.loc.hex === hex && vehicleDef(env, p) && !p.tags['wreck'])
                 .flatMap((v) => swHeldBy(state, v.id))
-                .filter((w) => !!mgAsOrdnance(env, w) && !w.tags['malf'] && !w.tags['mgDisabled'])
+                .filter((w) => !!mgAsOrdnance(env, w) && afvInMgReach(hex, w) && !w.tags['malf'] && !w.tags['mgDisabled'])
             : []),
         ]
       : [];
@@ -2912,7 +3308,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!fireDecl || !owner) return null;
     const fmode = fireModeFor(fireDecl);
     const illegal = fireRefusal(fireDecl, ms ? firstFireTargets(env, ms) : undefined);
-    if (fireDecl.units.length + fireDecl.sw.length === 0) return { illegal: 'Select firing units or SW', fp: 0, column: null, drm: 0, parts: [] as string[] };
+    if (fireDecl.units.length + fireDecl.sw.length === 0) return { illegal: t('screen.firePreview.selectFirers'), fp: 0, column: null, drm: 0, parts: [] as string[] };
     try {
       // The LOS (and so any hindrance along it, or where it crosses a Woods-Road's woods) is only checked once the shot
       // is declared (ASLRB A6.11, SK4 3.2.1), so the preview shows the DRM without it.
@@ -2940,26 +3336,24 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         drmRange: targetDrmRange(env, attack, drm.value),
         parts: [
           // Full ASL Snap Shot (ASLRB A8.15): say what it is aimed at and why its numbers differ.
-          ...(fireDecl.snap ? [`Snap Shot at ${fireDecl.snap.map((h) => h.replace(/^[a-z]+/, '')).join('-')}: ½ FP (Area Fire), no TEM, FFNAM or FFMO; traced to both corners of the hexside`] : []),
+          ...(fireDecl.snap ? [t('screen.firePreview.snap', { hexside: fireDecl.snap.map((h) => h.replace(/^[a-z]+/, '')).join('-') })] : []),
           ...drm.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!),
           // A target's own DRM (-1 vs a FT possessor) is on its result alone: named per unit (SK1 4.2, ASLRB A22.4).
           ...targetOwnDrms(env, attack, drm.value),
-          'LOS and hindrances are checked when you fire',
-          // A FT's Long Range fire is "looping" fire: a Hindrance between firer and target voids it, the FT still used (ASLRB A22.32).
-          ...(attack.parts.some((p) => p.kind === 'sw' && p.dist > p.range && (defOf(env, state.pieces[p.piece]!) as { type?: string }).type === 'FT')
-            ? ['A FT at Long Range makes no attack if the LOS proves obstructed by a Hindrance, and has still fired (ASLRB A22.32)']
-            : []),
+          t('screen.firePreview.losLater'),
         ],
         leftOut: [
-          ...holdersFiringSw(chosenDecl(fireDecl.target)).map((u) => `${pieceLabel(env, state.pieces[u])} fires its weapon, not its own FP (SK1 4.0)`),
-          ...swLeftOut(withSwFirers(chosenDecl(fireDecl.target))).map((l) => `Left out: ${l.why}`),
+          ...ownFpLeftOut(env, [...selected]).map((u) => t('screen.firePreview.leftOutUnit', { unit: pieceLabel(env, state.pieces[u]!).replace(/^\S+ /, ''), why: heroOwnFpForfeit(env, u)! })),
+          // A hero likewise fires the SW, not his own FP (ASLRB A15.23).
+          ...holdersFiringSw(chosenDecl(fireDecl.target)).map((u) => t(isHeroLike(env, state.pieces[u]!) ? 'screen.firePreview.heroFiresWeapon' : 'screen.firePreview.firesWeapon', { unit: pieceLabel(env, state.pieces[u]) })),
+          ...swLeftOut(withSwFirers(chosenDecl(fireDecl.target))).map((l) => t('screen.firePreview.leftOut', { why: l.why })),
           ...(() => {
             const m = markedLeftOut(withSwFirers(chosenDecl(fireDecl.target)));
-            return m.ids.length ? [`Left out: ${m.ids.map((u) => pieceLabel(env, state.pieces[u]!).replace(/^\S+ /, '')).join(', ')} (already marked First Fire: ${m.why})`] : [];
+            return m.ids.length ? [t('screen.firePreview.leftOutMarked', { units: m.ids.map((u) => pieceLabel(env, state.pieces[u]!).replace(/^\S+ /, '')).join(', '), why: m.why! })] : [];
           })(),
           ...(() => {
             const far = beyondRange(env, withSwFirers(chosenDecl(fireDecl.target))).filter((u) => !fireDecl.units.includes(u));
-            return far.length ? [`Left out: ${far.map((u) => pieceLabel(env, state.pieces[u]!).replace(/^\S+ /, '')).join(', ')} (out of range)`] : [];
+            return far.length ? [t('screen.firePreview.leftOutRange', { units: far.map((u) => pieceLabel(env, state.pieces[u]!).replace(/^\S+ /, '')).join(', ') })] : [];
           })(),
         ],
       };
@@ -3006,11 +3400,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     }
     return { unit: units[0]!, ends: ends.size ? ends : null, endLocs: endLocs.size ? endLocs : null, viaMines, choosing: false };
   }, [phase, owner, routing, selected, legal, env, routChoosing]);
-  /** The ROUT END hexes the rout under way may still reach, as "I5, " (or "I5 or J3, ") ahead of "marked ROUT END". */
+  /** The ROUT END hexes the rout under way may still reach, as "I5" (or "I5 or J3"), or null when none is known. */
   const routEndNames = (() => {
     const at = routing ? hexOfId(state, routing.unit) : '';
     const names = [...(routShown?.ends ?? [])].filter((h) => h !== at).sort().map(hexLabel);
-    return names.length ? `${names.join(' or ')}, ` : '';
+    return names.length ? names.join(t('screen.dcHover.or')) : null;
   })();
   /**
    * Full ASL: each pillbox the router may make for, marked on its own counter (a building for rout, ASLRB B30.5): a
@@ -3025,7 +3419,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** A click on a hex the rout may not enter: a pillbox there barred too gives its own rule (B30.5, B30.42). */
   const pbBarNote = (hex: HexId) => {
     const m = pbRoutMarks?.get(hex);
-    return m?.barred ? `. ${m.text}` : '';
+    return m?.barred ? m.text : '';
+  };
+  /** Why `unit` may not rout into `hex`: the rules' reason, and the pillbox's when it bars the rout (B30.5). */
+  const routRefusedText = (unit: PieceId, hex: HexId, why: string) => {
+    const note = pbBarNote(hex);
+    const params = { unit: pieceLabel(env, state.pieces[unit]!), hex: hexLabel(hex), why };
+    return note ? t('screen.rout.refusedPillbox', { ...params, note }) : t('screen.rout.refused', params);
   };
   const fortHexesShown = useMemo(
     () => (pbRoutMarks?.size ? fortHexes.map((f) => (f.kind === 'pillbox' && pbRoutMarks.has(f.hex) ? { ...f, rout: { chip: pbRoutMarks.get(f.hex)!.chip, barred: pbRoutMarks.get(f.hex)!.barred } } : f)) : fortHexes),
@@ -3050,7 +3450,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (routPreviewShown) return { text: routPreviewShown.text, barred: false };
     if (!routShown || !hoverHex) return null;
     const at = hexOfId(state, routShown.unit);
-    const end = routShown.ends?.has(hoverHex) ? (routShown.viaMines.has(hoverHex) ? 'the rout may end here, but only through a known minefield: it need not go this way (ASLRB B28.413)' : 'the rout may end here') : null;
+    const viaMines = routShown.ends?.has(hoverHex) ? routShown.viaMines.has(hoverHex) : null;
+    const end = viaMines === null ? null : t(viaMines ? 'screen.routHover.endViaMines' : 'screen.routHover.endHere');
     // Full ASL: a pillbox in the hex, a building for rout (B30.5): its MF, or why the rout may not end in it.
     const mark = pbRoutMarks?.get(hoverHex);
     if (mark) return { text: mark.text, barred: mark.barred };
@@ -3065,7 +3466,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const err = session.check(step);
     // Full ASL: a rout step into an overstacked Location pays its MF (ASLRB A5.11; A10.51 "even if overstacked").
     const over = !err && statics.scenario.ruleset === 'full-asl' ? overstackEntryMf(env, hoverHex, [routShown.unit], state.pieces[routShown.unit]!.side) : 0;
-    if (over > 0) return { text: `${end ? `${end}; ` : ''}+${over} MF overstacked (ASLRB A5.11; a shelter even if overstacked, A10.51)`, barred: false };
+    if (over > 0) return { text: t(viaMines === null ? 'screen.routHover.overstacked' : viaMines ? 'screen.routHover.overstackedEndViaMines' : 'screen.routHover.overstackedEndHere', { mf: over }), barred: false };
     if (!err || !session.check({ ...step, woods: true })) return end ? { text: end, barred: false } : null;
     const text = plain(err) ?? err;
     const ends = [...(routShown.ends ?? [])].map(hexLabel).sort();
@@ -3085,8 +3486,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       // Several Locations there (a Cave and its hill): the click asks which.
       const locs = adjacentLocs(env, moveLoc(ms)!).filter((l) => hexOfLoc(l) === hoverHex);
       // (locName is declared further down the component: this memo runs before it.)
-      const where = (l: string) => (isCaveLoc(l) ? `the Cave in ${hexLabel(hexOfLoc(l))}` : locs.some(isCaveLoc) ? 'the hill' : levelOfLoc(l) ? `level ${levelOfLoc(l)}` : 'the ground');
-      if (locs.length > 1 && dcPlacement(hoverHex) && !dcPlacement(hoverHex)!.vehicle) return { text: `Place the DC: click to choose ${locs.map(where).join(' or ')}`, barred: false };
+      const where = (l: string) => (isCaveLoc(l) ? t('screen.loc.cave', { hex: hexLabel(hexOfLoc(l)) }) : locs.some(isCaveLoc) ? t('screen.dcHover.hill') : levelOfLoc(l) ? t('screen.loc.level', { level: levelOfLoc(l) }) : t('screen.loc.ground'));
+      if (locs.length > 1 && dcPlacement(hoverHex) && !dcPlacement(hoverHex)!.vehicle) return { text: t('screen.dcHover.choose', { locs: locs.map(where).join(t('screen.dcHover.or')) }), barred: false };
       const place = dcPlacement(hoverHex);
       if (!place) return null;
       const err = session.check(place);
@@ -3094,8 +3495,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const placer = (state.pieces[place['dc'] as PieceId]!.loc as { by: PieceId }).by;
       const cost = env.query('move.cost', { unit: placer, from: ms.hex, to: hoverHex, viaRoad: false }, 0);
       const afv = place.vehicle ? state.pieces[place.vehicle] : undefined;
-      return { text: `Place the DC here: ${cost} MF${afv ? `, against the ${pieceLabel(env, afv).replace(/^\S+ /, '')} (a PAATC first)` : ''}`, barred: false };
+      return { text: afv ? t('screen.dcHover.placeVsAfv', { mf: cost, afv: pieceLabel(env, afv).replace(/^\S+ /, '') }) : t('screen.dcHover.place', { mf: cost }), barred: false };
     }
+    // Pushing a Gun (ASLRB C10.3, SK4 6.5): the push's own refusal (a building for a large Gun, B23.423; terrain, C2.7; MF).
+    const pushErr = pushRefusal(ms, hoverHex, (a) => session.check(a));
+    if (pushErr !== undefined) return pushErr === null ? null : { text: plain(pushErr) ?? pushErr, barred: true };
     const err = session.check(withGoingOn({ type: 'move.step', to: hoverHex }));
     // Full ASL: a step into an overstacked Location names its extra MF and what overstacking brings (ASLRB A5.11, A5.12, A5.131).
     const over = !err && statics.scenario.ruleset === 'full-asl' ? overstackStepNote(env, ms, hoverHex) : null;
@@ -3106,7 +3510,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (friend) {
       const cost = env.query('move.stepCost', { ms, to: hoverHex }, 1);
       const left = (ms.allowance[ms.units[0]!] ?? 0) - (ms.spent[ms.units[0]!] ?? 0) - cost;
-      return { text: `${hexLabel(hoverHex)}: ${cost} MP, ${left} left. The ${pieceLabel(env, friend).replace(/^\S+ /, '')} is there: move on before the MPh ends, or one of them is flipped to its wreck side (SK4 3.3.2)`, barred: false };
+      return { text: t('screen.moveHover.friendlyVehicle', { hex: hexLabel(hoverHex), mp: cost, left, vehicle: pieceLabel(env, friend).replace(/^\S+ /, '') }), barred: false };
     }
     if (!err || !session.check(withGoingOn({ type: 'move.step', to: hoverHex, woods: true }))) return null;
     return { text: plain(err) ?? err, barred: true };
@@ -3161,6 +3565,35 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** The hex across hexside `k` of `hex`. */
   const acrossSideOf = (hex: HexId, k: number) => sideHex(statics.map, hex, k) ?? '?';
 
+  // Canister (full ASL, ASLRB C8.4): every vertex the lined-up Gun may fire at is a numbered corner on the map; a tap picks it
+  // for the composer, which previews and fires it. The wheel of a hex lists the vertices it is part of, greyed with the reason.
+  const canisterNow = useMemo(() => {
+    if (gunShot?.targetType !== 'CAN' || !owner || !declared) return [];
+    const mode = gunMode();
+    const moving = decision?.kind === 'firstFire' && mode !== 'bounding' && ms ? firstFireTargets(env, ms) : undefined;
+    return canisterAims(env, gunShot.gun, mode, owner, moving, gunShot.intensive ? { intensive: true } : {}).map((a) => ({ ...a, label: cornerLabel(statics.map, hexOfLoc(a.shot.target), a.shot.canister?.corner ?? 0), why: plain(a.why) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gunShot?.gun, gunShot?.targetType, gunShot?.intensive, owner, declared, env, ms, decision, phase]);
+  const canisterControls: HexControl[] = useMemo(
+    () =>
+      canisterNow
+        .filter((a) => !a.why)
+        .map((a, j) => ({
+          id: `can-${j}`,
+          hex: hexOfLoc(a.shot.target),
+          corner: a.shot.canister?.corner ?? 0,
+          glyph: String(j + 1),
+          tone: 'turret' as const,
+          active: gunShot?.canister?.target === a.shot.target && gunShot.canister.canister?.corner === a.shot.canister?.corner,
+          hint: t(a.shot.ca !== undefined ? 'screen.canister.vertexTurn' : 'screen.canister.vertex', { vertex: a.label }),
+          onClick: () => {
+            setGunShot((g) => (g ? { ...g, canister: a.shot } : g));
+            setTarget(hexOfLoc(a.shot.target));
+          },
+        })),
+    [canisterNow, gunShot],
+  );
+
   // Bypass corners (full ASL; UI options A3 and B2): every corner the stack may bypass to is a numbered handle on the map,
   // with its MF and, under the pointer, the way it goes and what it costs. A tap picks it; the confirm bar commits.
   const bypassControls: HexControl[] = useMemo(() => {
@@ -3171,8 +3604,44 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       pointPick.points.forEach((pt, j) => {
         const k = cornerBetween(statics.map, hex, pt[0], pt[1]);
         if (k === null) return;
-        out.push({ id: `pt-${j}`, hex, corner: k, glyph: String(j + 1), tone: 'turret', hint: `Trace ${short(pointPick.hexes[pointPick.i]!)}'s LOS to the ${cornerLabel(statics.map, hex, k)} corner`, onClick: () => choosePoint(pt) });
+        const why = pointRefusal(pointPick, pt);
+        out.push({ id: `pt-${j}`, hex, corner: k, glyph: String(j + 1), tone: 'turret', ...(why ? { disabled: true } : {}), hint: why ?? t('screen.bypass.traceTo', { hex: short(pointPick.hexes[pointPick.i]!), corner: cornerLabel(statics.map, hex, k) }), onClick: () => choosePoint(pt) });
       });
+      return out;
+    }
+    // A Dash in Bypass of the road hex's woods or building (ASLRB A4.63; Q&A to A4.63): once its end hex is chosen, each
+    // way round is a numbered corner of the road hex, with its path from the stack and the Dash's two-hex cost.
+    if (mode === 'dash' && dashTo && ms?.hex && owner && decision?.kind === 'phase' && decision.owner === owner && phase === 'MPh') {
+      const end = dashEndHexes(dashTargets(env)).find((e) => e.to === dashTo);
+      let n = 0;
+      for (const r of end?.routes ?? []) {
+        if (!r.bypass) continue;
+        const p = bypassPlan(env, ms, r.road as HexId, r.bypass as HexId[]);
+        if (typeof p === 'string') continue;
+        const corners = [p.pos.at];
+        for (const k of [...p.pos.sides].reverse()) {
+          const cur = corners[0]!;
+          corners.unshift(k === (cur + 5) % 6 ? k : (k + 1) % 6);
+        }
+        const path = [hexPixel(statics.map.hex(ms.hex)!.cube), ...corners.map((k) => cornerAt(r.road as HexId, k)), hexPixel(statics.map.hex(dashTo)!.cube)];
+        const text = t('screen.dash.bypassText', { road: short(r.road as HexId), along: r.bypass.map((nb) => `${short(r.road as HexId)}-${short(nb as HexId)}`).join(', '), to: short(dashTo), mf: r.cost });
+        const glyph = String(++n);
+        out.push({
+          id: `dash-byp-${r.road}-${p.pos.at}`,
+          hex: r.road as HexId,
+          corner: p.pos.at,
+          glyph,
+          tone: 'turret',
+          tag: t('screen.dash.bypassTag', { n: glyph, mf: r.cost }),
+          path,
+          hint: t('screen.dash.bypassHint', { text }),
+          onClick: () => {
+            run({ type: 'move.dash', road: r.road, to: r.to, bypass: r.bypass }, true);
+            setMode('normal');
+            if (r.warning) setError(r.warning);
+          },
+        });
+      }
       return out;
     }
     if (!ms?.hex || !owner || decision?.kind !== 'phase' || decision.owner !== owner || phase !== 'MPh' || mode !== 'normal') return out;
@@ -3202,8 +3671,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const path = [startPt, ...corners.map((k) => cornerAt(b.to, k))];
       const further = ms.bypass?.hex === b.to;
       // A hexside along the map edge is named by the offboard hex beyond it: say so, as that hex is not on the map.
-      const along = b.via.map((nb) => `${short(b.to)}-${short(nb)}${statics.map.hex(nb) ? '' : ' (the map edge)'}`).join(', ');
-      const text = `${further ? 'On round' : 'Bypass'} ${short(b.to)} along ${along} to the ${cornerLabel(statics.map, b.to, b.at)} corner · ${b.cost} MF (${left - b.cost} left)`;
+      const along = b.via.map((nb) => (statics.map.hex(nb) ? `${short(b.to)}-${short(nb)}` : t('screen.bypass.mapEdge', { hexside: `${short(b.to)}-${short(nb)}` }))).join(', ');
+      const text = t(further ? 'screen.bypass.onRound' : 'screen.bypass.bypass', { hex: short(b.to), along, corner: cornerLabel(statics.map, b.to, b.at), mf: b.cost, left: left - b.cost });
       const id = `byp-${b.to}-${b.at}`;
       out.push({
         id,
@@ -3211,16 +3680,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         corner: b.at,
         glyph: String(n),
         tone: 'turret',
-        tag: `${further ? '+' : ''}${b.cost} MF`,
+        tag: t(further ? 'screen.bypass.tagMore' : 'screen.bypass.tag', { mf: b.cost }),
         path,
         active: bypassPick?.id === id,
-        hint: `${text}. No obstacle TEM there; FFMO where the enemy sees an Open Ground corner. The stack may not end its move in Bypass (ASLRB A4.32)`,
+        hint: t('screen.bypass.hint', { text }),
         onClick: () => setBypassPick({ id, action: b.a, text }),
       });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ms, legal, env, owner, decision, phase, mode, bypassPick, pointPick]);
+  }, [ms, legal, env, owner, decision, phase, mode, bypassPick, pointPick, dashTo]);
   // A picked corner is forgotten once anything moves; Escape forgets it too.
   useEffect(() => setBypassPick(null), [ms]);
   useEffect(() => {
@@ -3235,21 +3704,22 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   }, [bypassPick, pointPick]);
 
   /** Ask firing hex `i` of a Defensive First Fire at a stack in Bypass for the point its LOS is traced to (A4.34). */
-  function askPoint(p: { decl: FireDeclaration; hexes: HexId[]; i: number; chosen: Record<HexId, [HexId, HexId]>; points: [HexId, HexId][] }) {
+  function askPoint(p: PointPick) {
     setPointPick(p);
     const hex = hexOfLoc(p.decl.target);
     const from = p.hexes[p.i]!;
     setWheel({
       hex: p.decl.target,
       at: lastWheelAt.current,
-      title: `${short(from)} traces to`,
+      title: t('screen.bypass.tracesTo', { hex: short(from) }),
       items: [
-        action('Hex centre', () => choosePoint(null, p), { icon: '◎', hint: 'The centre dot: blocked unless the LOS crosses a hexside the stack bypassed to reach it (ASLRB A4.34)' }),
+        action(t('screen.bypass.centre'), () => choosePoint(null, p), { icon: '◎', hint: t('screen.bypass.centreHint') }),
         ...p.points.map((pt, j) => {
           const k = cornerBetween(statics.map, hex, pt[0], pt[1]);
+          const why = pointRefusal(p, pt);
           return action(`${j + 1} · ${k === null ? '' : cornerLabel(statics.map, hex, k)}`, () => choosePoint(pt, p), {
             icon: String(j + 1),
-            hint: `The corner where ${[hex, ...pt].map(short).join(', ')} meet: a corner of a hexside the stack went along (ASLRB A4.34). One LOS check, made when all firing hexes have chosen (A6.11)`,
+            ...(why ? { disabled: true, hint: why } : { hint: t('screen.bypass.cornerHint', { hexes: [hex, ...pt].map(short).join(', ') }) }),
           });
         }),
       ],
@@ -3266,7 +3736,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       return;
     }
     setPointPick(null);
+    // An ordnance shot (ASLRB C.5): its one point goes with the shot.
+    if (cur.shot) {
+      run({ type: 'defFire.ordnance', shot: { ...cur.shot, ...(pt ? { at: pt } : {}) } });
+      return;
+    }
     run({ type: 'defFire', decl: { ...cur.decl, ...(Object.keys(chosen).length ? { at: chosen } : {}) } });
+  }
+  /** Why the shot of `p` may not be traced to corner `pt` (ordnance only: ASLRB C.5, A4.34), or null. */
+  function pointRefusal(p: PointPick, pt: [HexId, HexId]): string | null {
+    return p.shot ? plain(session.check({ type: 'defFire.ordnance', shot: { ...p.shot, at: pt } })) : null;
   }
 
   // A "Mop Up with…" draft belongs to its PFPh.
@@ -3274,6 +3753,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // A thrower choice belongs to the fire decision it was made in: gone when that changes; Escape forgets it too.
   useEffect(() => setMolPick(null), [phase, state.turn, state.attacker, decision?.id, selected]);
   useEffect(() => setDcPick(null), [phase, state.turn, state.attacker, decision?.id]);
+  useEffect(() => setSpotterPick(null), [phase, state.turn, state.attacker, decision?.id]);
   useEffect(() => {
     if (!molPick && !dcPick) return;
     const key = (e: KeyboardEvent) => {
@@ -3301,8 +3781,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       if (hex) highlights.set(hex, AMBER);
       // Under the hex: the words of the attack's result rise from the counters above it.
       // At the deadline the badge reads as the bar does, for every seat and a spectator ("Time's up").
-      const left = czTimeUp || czLeft === 0 ? " · Time's up" : czLeft !== null ? ` · ${czLeft}s` : '';
-      const badges: HexBadge[] = hex ? [{ hex, text: `${czWindowBadge(czWin, czReader(czWin))}${left}`, below: true }] : [];
+      const badge = czWindowBadge(czWin, czReader(czWin));
+      const badges: HexBadge[] = hex ? [{ hex, text: czTimeUp || czLeft === 0 ? t('screen.cz.badgeTimeUp', { badge }) : czLeft !== null ? t('screen.cz.badgeLeft', { badge, s: czLeft }) : badge, below: true }] : [];
       const controls: HexControl[] = czAsk
         ? czPromptChoices(env, czWin, czHeld).map((c, k, all) => ({
             id: `cz-${c.id}`,
@@ -3314,11 +3794,30 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             tone: 'hull' as const,
             active: !!czHeld && JSON.stringify(czHeld) === JSON.stringify(c.choice),
             ...(czTimeUp ? { disabled: true } : {}),
-            hint: czTimeUp ? `Time's up: the window's fixed time has run out, and its standing order is played${czHeld ? ' (or your answer, if it reached the server in time)' : ''}` : `${czWindowTitle(czWin)}. ${c.hint}${czOnline && !czSecretFree(czWin) ? ' · held until the window closes' : ''}`,
+            hint: czTimeUp ? t(czHeld ? 'screen.cz.timeUpHeld' : 'screen.cz.timeUp') : t(czOnline && !czSecretFree(czWin) ? 'screen.cz.choiceHintHeld' : 'screen.cz.choiceHint', { title: czWindowTitle(czWin), hint: c.hint }),
             onClick: () => (c.hold && !czOnline ? setCzLocalHeld({ id: czWin.id, choice: c.choice }) : czAnswer(c.choice)),
           }))
         : [];
       return { selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, badges, controls };
+    }
+    // Bombardment (ASLRB C1.81): the area chosen red, the others' hexes untouched; a handle at the board's centre fires it.
+    if (bombardUi && !resolving) {
+      for (const h of bombardUi.sel?.hexes ?? []) highlights.set(h, RED);
+      return { selectedHex: null, highlights, selectedPieces: new Set<PieceId>(), los: null, controls: [], badges: [] };
+    }
+    // Full ASL Bore Sighting (ASLRB C6.42): the weapons that may Bore Sight amber, the picked one's Locations green, the
+    // Locations recorded red with the weapon's name; a handle on the picked weapon's record clears it.
+    if (boreUi && !resolving) {
+      for (const h of boreUi.weaponHexes) highlights.set(h, AMBER);
+      for (const h of boreUi.lit) highlights.set(h, GREEN);
+      for (const r of boreUi.records) highlights.set(r.loc, RED);
+      const badges: HexBadge[] = boreUi.records.map((r) => ({ hex: r.loc, text: t('screen.boreSight.badge', { weapon: pieceLabel(env, state.pieces[r.weapon]) }) }));
+      const mine = boreUi.records.find((r) => r.weapon === boreUi.sel);
+      const controls: HexControl[] = mine
+        ? [{ id: 'bore-clear', hex: mine.loc, angle: 0, dist: 0.8, glyph: '✕', tag: t('screen.boreSight.clearTag'), tone: 'turret', active: true, hint: t('screen.boreSight.clearHint'), onClick: () => run({ type: 'boreSight.clear', weapon: mine.weapon }) }]
+        : [];
+      const at = boreUi.sel ? hexOf(state, state.pieces[boreUi.sel]!) : null;
+      return { selectedHex: at ?? selectedHex, highlights, selectedPieces: new Set<PieceId>(boreUi.sel ? [boreUi.sel] : []), los: null, controls, badges };
     }
     // Full ASL Sniper placement (ASLRB A14.2): the placer's legal hexes green; the one pointed at or chosen amber, the enemy-
     // occupied hexes within six hexes of it red and the edge of its reach outlined; the handle on the chosen hex places it.
@@ -3328,9 +3827,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       if (sniperUi.focus) highlights.set(sniperUi.focus, AMBER);
       const confirm = sniperUi.confirm;
       const controls: HexControl[] = confirm
-        ? [{ id: 'sniper-place', hex: confirm.hex, angle: 0, dist: 0.8, glyph: '✓', tag: sniperUi.action === 'sniper.reposition' ? 'MOVE SNIPER' : 'PLACE SNIPER', tone: 'turret', active: true, hint: confirm.hint, onClick: () => { setSniperSel(null); run({ type: sniperUi.action, hex: confirm.hex }); } }]
+        ? [{ id: 'sniper-place', hex: confirm.hex, angle: 0, dist: 0.8, glyph: '✓', tag: sniperUi.action === 'sniper.reposition' ? t('screen.sniper.moveTag') : t('screen.sniper.placeTag'), tone: 'turret', active: true, hint: confirm.hint, onClick: () => { setSniperSel(null); run({ type: sniperUi.action, hex: confirm.hex }); } }]
         : [];
-      const badges: HexBadge[] = sniperUi.focus ? [{ hex: sniperUi.focus, text: `Sniper · ${sniperUi.reach.length} enemy-occupied hex${sniperUi.reach.length === 1 ? '' : 'es'} within six` }] : [];
+      const badges: HexBadge[] = sniperUi.focus ? [{ hex: sniperUi.focus, text: t('screen.sniper.reachBadge', { count: sniperUi.reach.length }) }] : [];
       return { selectedHex: sniperUi.focus ?? selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, controls, badges, outlines: sniperUi.edge.map((hex) => ({ hex, color: 0x4fa3ff })) };
     }
     // Full ASL Sniper target choices (ASLRB A14.2, A14.21): the equidistant hexes green (a click chooses), or a handle per
@@ -3372,10 +3871,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             angle: 180,
             dist: 0.45,
             glyph: r.state === 'left' ? '✕' : '✓',
-            tag: r.state === 'left' ? 'LEFT OUT' : 'SEARCH',
+            tag: r.state === 'left' ? t('screen.search.leftOutTag') : t('screen.search.searchTag'),
             tone: 'hull',
             active: r.state === 'searched',
-            hint: r.state === 'left' ? 'Left out: click to search it after all' : `Searched: click to leave it out (any Accessible hex may be, Open Ground or the hex just left too; ASLRB A12.152)`,
+            hint: r.state === 'left' ? t('screen.search.leftOutHint') : t('screen.search.searchedHint'),
             onClick: () => setLeaveOut({ id: decision.id, hexes: toggleLeaveOut(decision, left, r.hex) }),
           });
         }
@@ -3389,13 +3888,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           tone: 'turret',
           active: step.confirm.enabled,
           disabled: !step.confirm.enabled,
-          hint: step.confirm.enabled ? `${step.confirm.label}: every Location of each is revealed (ASLRB A12.152)` : `Leave out exactly ${data.leaveOut} hex${data.leaveOut === 1 ? '' : 'es'}: the Final dr (ASLRB A12.152)`,
+          hint: step.confirm.enabled ? t('screen.search.confirmHint', { label: step.confirm.label }) : t('screen.search.leaveOutExactly', { count: data.leaveOut }),
           onClick: () => step.confirm.enabled && run({ type: 'search.hexes', leaveOut: step.confirm.leaveOut }),
         });
-        return { selectedHex: own, highlights, selectedPieces: new Set<PieceId>(), los: null, controls, badges: [{ hex: own, text: `${step.title} · ${own.replace(/^[a-z]+/, '')} always` }] };
+        return { selectedHex: own, highlights, selectedPieces: new Set<PieceId>(), los: null, controls, badges: [{ hex: own, text: t('screen.search.ownAlways', { title: step.title, hex: own.replace(/^[a-z]+/, '') }) }] };
       }
       highlights.set(own, AMBER);
-      return { selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, badges: [{ hex: own, text: `${sideNameOf(env, decision.owner)} choosing the hexes to search · dr ${data.dr}, ${data.leaveOut} left out` }] };
+      return { selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, badges: [{ hex: own, text: t('screen.search.theirChoice', { side: sideNameOf(env, decision.owner), dr: data.dr, n: data.leaveOut }) }] };
     }
     // Full ASL Mopping Up (ASLRB A12.153, A20.23): a "Guard" handle on each unit of the ATTACKER's in the building that may
     // take the surrendering unit on.
@@ -3404,10 +3903,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const who = state.pieces[hs[0]?.surrendering ?? ''];
       const at = who && who.loc.kind === 'hex' ? who.loc.hex : null;
       if (at) highlights.set(at, RED);
-      if (owner !== decision.owner) return { selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, badges: at ? [{ hex: at, text: `Surrenders: ${sideNameOf(env, decision.owner)} choosing its Guard` }] : [] };
+      if (owner !== decision.owner) return { selectedHex, highlights, selectedPieces: new Set<PieceId>(), los: null, badges: at ? [{ hex: at, text: t('screen.mopUp.theirGuard', { side: sideNameOf(env, decision.owner) }) }] : [] };
       for (const h of hs) highlights.set(h.hex, GREEN);
-      const controls: HexControl[] = hs.map((h, k) => ({ id: `guard-${h.unit}`, hex: h.hex, angle: 30 + 40 * (k % 3), dist: 0.7, glyph: '⛨', tag: `GUARD ${pieceLabel(env, state.pieces[h.unit]).replace(/^\S+ /, '')}`, tone: 'turret' as const, hint: h.hint, onClick: () => run({ type: 'mopUp.guard', guard: h.unit }) }));
-      return { selectedHex: at ?? selectedHex, highlights, selectedPieces: new Set<PieceId>(who ? [who.id] : []), los: null, controls, ...(at ? { badges: [{ hex: at, text: 'Surrenders: choose its Guard (ASLRB A12.153)' }] } : {}) };
+      const controls: HexControl[] = hs.map((h, k) => ({ id: `guard-${h.unit}`, hex: h.hex, angle: 30 + 40 * (k % 3), dist: 0.7, glyph: '⛨', tag: t('screen.mopUp.guardTag', { unit: pieceLabel(env, state.pieces[h.unit]).replace(/^\S+ /, '') }), tone: 'turret' as const, hint: h.hint, onClick: () => run({ type: 'mopUp.guard', guard: h.unit }) }));
+      return { selectedHex: at ?? selectedHex, highlights, selectedPieces: new Set<PieceId>(who ? [who.id] : []), los: null, controls, ...(at ? { badges: [{ hex: at, text: t('screen.mopUp.chooseGuard') }] } : {}) };
     }
     // "Mop Up with…" (ASLRB A12.153 "If necessary, two or more units in different hexes"): the other MMC that may join lit,
     // the two-hex reach of those chosen, the Locations still out of it red; a handle adds or drops a unit, one confirms.
@@ -3422,17 +3921,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const h = (p.loc as { hex: string }).hex;
         if (mopWith.some((u) => hexOfP(u) === h)) continue;
         highlights.set(h, AMBER);
-        controls.push({ id: `mw-${p.id}`, hex: h, angle: 150, dist: 0.7, glyph: '+', tag: 'ADD', tone: 'hull', hint: `Add ${pieceLabel(env, p)}: it declares too, and becomes TI (ASLRB A12.153)`, onClick: () => setMopWith([...mopWith, p.id]) });
+        controls.push({ id: `mw-${p.id}`, hex: h, angle: 150, dist: 0.7, glyph: '+', tag: t('screen.mopUp.addTag'), tone: 'hull', hint: t('screen.mopUp.addHint', { unit: pieceLabel(env, p) }), onClick: () => setMopWith([...mopWith, p.id]) });
       }
-      for (const u of mopWith.slice(1)) controls.push({ id: `mw-x-${u}`, hex: hexOfP(u), angle: 150, dist: 0.7, glyph: '−', tag: 'DROP', tone: 'hull', hint: 'Leave this unit out', onClick: () => setMopWith(mopWith.filter((x) => x !== u)) });
+      for (const u of mopWith.slice(1)) controls.push({ id: `mw-x-${u}`, hex: hexOfP(u), angle: 150, dist: 0.7, glyph: '−', tag: t('screen.mopUp.dropTag'), tone: 'hull', hint: t('screen.mopUp.dropHint'), onClick: () => setMopWith(mopWith.filter((x) => x !== u)) });
       const first = hexOfP(mopWith[0]!);
-      controls.push({ id: 'mw-ok', hex: first, angle: 0, dist: 0.8, glyph: '✓', tag: 'MOP UP', tone: 'turret', active: !m.ok, disabled: !!m.ok, hint: m.ok ?? 'Mop Up together: each is TI (ASLRB A12.153)', onClick: () => {
+      controls.push({ id: 'mw-ok', hex: first, angle: 0, dist: 0.8, glyph: '✓', tag: t('screen.mopUp.okTag'), tone: 'turret', active: !m.ok, disabled: !!m.ok, hint: m.ok ?? t('screen.mopUp.okHint'), onClick: () => {
         if (m.ok) return;
         setMopWith(null);
         run({ type: 'mopUp.declare', units: [...mopWith] });
       } });
-      controls.push({ id: 'mw-cancel', hex: first, angle: 60, dist: 0.8, glyph: '✕', tag: 'CANCEL', tone: 'hull', hint: 'No Mopping Up', onClick: () => setMopWith(null) });
-      return { selectedHex: first, highlights, selectedPieces: new Set<PieceId>(mopWith), los: null, controls, badges: [{ hex: first, text: m.uncovered.length ? `Mop Up with… · ${m.uncovered.length} ground Location${m.uncovered.length === 1 ? '' : 's'} out of reach` : 'Mop Up with… · every Location in reach' }] };
+      controls.push({ id: 'mw-cancel', hex: first, angle: 60, dist: 0.8, glyph: '✕', tag: t('screen.mapHandle.cancel'), tone: 'hull', hint: t('screen.mopUp.cancelHint'), onClick: () => setMopWith(null) });
+      return { selectedHex: first, highlights, selectedPieces: new Set<PieceId>(mopWith), los: null, controls, badges: [{ hex: first, text: m.uncovered.length ? t('screen.mopUp.outOfReach', { count: m.uncovered.length }) : t('screen.mopUp.allInReach') }] };
     }
     // Full ASL: who throws the MOL (ASLRB A22.611): a handle on each unit of the Fire Group's Locations, its MOL Check need on
     // its tag, greyed with the engine's reason when it cannot throw; the target amber; a handle there cancels.
@@ -3456,8 +3955,29 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           fireWith(h.decl);
         },
       }));
-      controls.push({ id: 'mol-cancel', hex: molPick.target, angle: 0, dist: MOL_HANDLE_DIST, glyph: '✕', tag: 'CANCEL', tone: 'hull', hint: 'No MOL: back to the Fire Group (Esc)', onClick: () => setMolPick(null) });
-      return { selectedHex: molPick.target, highlights, selectedPieces: new Set<PieceId>(hs.map((h) => h.unit)), los: null, controls, badges: [{ hex: molPick.target, text: `${molPick.entry.label}: who throws it?` }] };
+      controls.push({ id: 'mol-cancel', hex: molPick.target, angle: 0, dist: MOL_HANDLE_DIST, glyph: '✕', tag: t('screen.mapHandle.cancel'), tone: 'hull', hint: t('screen.throw.noMol'), onClick: () => setMolPick(null) });
+      return { selectedHex: molPick.target, highlights, selectedPieces: new Set<PieceId>(hs.map((h) => h.unit)), los: null, controls, badges: [{ hex: molPick.target, text: t('screen.throw.whoThrows', { label: molPick.entry.label }) }] };
+    }
+    // Full ASL: who spots for the mortar (ASLRB C9.3): a handle on each candidate's counter; one on the mortar's hex cancels.
+    if (spotterPick && !resolving) {
+      const at = gunHexOf(shownEnv, spotterPick.mortar);
+      const controls: HexControl[] = spotterHandles(shownEnv, spotterPick).map((h) => ({
+        id: h.id,
+        hex: h.hex,
+        angle: h.angle,
+        dist: MOL_HANDLE_DIST,
+        glyph: '◎',
+        tag: h.tag,
+        tone: 'turret' as const,
+        hint: h.hint,
+        onClick: () => {
+          setSpotterPick(null);
+          run({ type: 'spotter.designate', mortar: spotterPick.mortar, spotter: h.unit } as never, true);
+        },
+      }));
+      if (at) controls.push({ id: 'spot-cancel', hex: at, angle: 0, dist: MOL_HANDLE_DIST, glyph: '✕', tag: t('screen.mapHandle.cancel'), tone: 'hull', hint: t('screen.mapHandle.cancel'), onClick: () => setSpotterPick(null) });
+      const name = pieceLabel(shownEnv, shownEnv.state.pieces[spotterPick.mortar]).replace(/^\S+ /, '');
+      return { selectedHex: at, highlights: new Map(), selectedPieces: new Set<PieceId>(spotterPick.candidates.map((c) => c.unit)), los: null, controls, badges: at ? [{ hex: at, text: t('game.spotters.pickWho', { mortar: name }) }] : [] };
     }
     // Full ASL: who Throws the DC (ASLRB A23.6), or who Sets it and whether a leader assists (A23.7): a handle on each unit, its
     // X# or dr need on its tag, greyed with the engine's reason; a handle at the target (or the Location) cancels.
@@ -3486,8 +4006,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             fireWith(h.decl);
           }),
         );
-        controls.push({ id: 'dc-cancel', hex: dcPick.target, angle: 0, dist: MOL_HANDLE_DIST, glyph: '✕', tag: 'CANCEL', tone: 'hull', hint: 'No Throw (Esc)', onClick: () => setDcPick(null) });
-        return { selectedHex: dcPick.target, highlights, selectedPieces: new Set<PieceId>(hs.map((h) => h.unit)), los: null, controls, badges: [{ hex: dcPick.target, text: `${dcPick.entry.label}: who throws it?` }] };
+        controls.push({ id: 'dc-cancel', hex: dcPick.target, angle: 0, dist: MOL_HANDLE_DIST, glyph: '✕', tag: t('screen.mapHandle.cancel'), tone: 'hull', hint: t('screen.throw.noThrow'), onClick: () => setDcPick(null) });
+        return { selectedHex: dcPick.target, highlights, selectedPieces: new Set<PieceId>(hs.map((h) => h.unit)), los: null, controls, badges: [{ hex: dcPick.target, text: t('screen.throw.whoThrows', { label: dcPick.entry.label }) }] };
       }
       if (dcPick.kind === 'set' && phase === 'MPh') {
         const hex = hexOfLoc(dcPick.entry.loc);
@@ -3510,8 +4030,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 }
               }),
             );
-        controls.push({ id: 'dc-cancel', hex, angle: 0, dist: MOL_HANDLE_DIST, glyph: '✕', tag: 'CANCEL', tone: 'hull', hint: 'No Setting (Esc)', onClick: () => setDcPick(null) });
-        return { selectedHex: hex, highlights, selectedPieces: new Set<PieceId>(setter ? [setter.unit] : dcPick.entry.setters.map((x) => x.unit)), los: null, controls, badges: [{ hex, text: setter ? 'Set DC: does a leader assist?' : 'Set DC: who Sets it?' }] };
+        controls.push({ id: 'dc-cancel', hex, angle: 0, dist: MOL_HANDLE_DIST, glyph: '✕', tag: t('screen.mapHandle.cancel'), tone: 'hull', hint: t('screen.setDc.noSetting'), onClick: () => setDcPick(null) });
+        return { selectedHex: hex, highlights, selectedPieces: new Set<PieceId>(setter ? [setter.unit] : dcPick.entry.setters.map((x) => x.unit)), los: null, controls, badges: [{ hex, text: setter ? t('screen.setDc.leaderAssists') : t('screen.setDc.whoSets') }] };
       }
     }
     // Scatter setup / entry groups (SSR): green = hexes to pick from, amber = chosen, blue = secret or beside a chosen one.
@@ -3546,7 +4066,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       // Full ASL: the Set DC of this draft (ASLRB A23.7), each with its Location, hidden or open, and its detonator.
       if (setDcRule && !setDcLocked)
         for (const x of setDcDraft)
-          anchorBadges.push({ hex: hexOfLoc(x.loc), text: `Set DC${x.loc !== hexOfLoc(x.loc) ? ` (${locWords(env, x.loc)})` : ''}${x.hidden ? ' · hidden' : ''} · ▸ ${x.detonator ? pieceLabel(env, state.pieces[x.detonator]).replace(/^\S+ /, '') : 'detonator?'}` });
+          anchorBadges.push({ hex: hexOfLoc(x.loc), text: (() => {
+            const badge = x.loc !== hexOfLoc(x.loc) ? t('screen.setDc.badgeAt', { loc: locWords(env, x.loc) }) : t('screen.setDc.badge');
+            return t('screen.setDc.badgeDetonator', { badge: x.hidden ? t('screen.setDc.badgeHidden', { badge }) : badge, detonator: x.detonator ? pieceLabel(env, state.pieces[x.detonator]).replace(/^\S+ /, '') : t('screen.setDc.noDetonator') });
+          })() });
       if (setDcRule && !setDcLocked && setDcHand) {
         // Green = the hexes the special rule lets the DC be Set in.
         for (const h of setDcArea(env, placing.owner)) highlights.set(h, GREEN);
@@ -3570,10 +4093,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             angle: n > 1 ? 120 + (120 * k) / (n - 1) : 180,
             dist: 0.8,
             glyph: '▸',
-            tag: `${name} · ${range} hex${range === 1 ? '' : 'es'}`,
+            tag: t('screen.setDc.detonatorTag', { unit: name, count: range }),
             tone: 'turret' as const,
             active: x.detonator === d.unit,
-            hint: `${name} detonates the Set DC in ${locWords(env, x.loc)}: from 2–6 hexes away in LOS, on a NTC, in a friendly fire phase or Defensive First Fire (ASLRB A23.7); recorded on your side record, unseen by the enemy`,
+            hint: t('screen.setDc.detonatorHint', { unit: name, loc: locWords(env, x.loc) }),
             onClick: () => {
               setSetDcDraft(setDcDraft.map((y, i) => (i === idx ? { ...y, detonator: d.unit } : y)));
               setSetDcDetFor(null);
@@ -3581,7 +4104,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           };
         });
         highlights.set(hexOfLoc(x.loc), AMBER);
-        return { controls, selectedHex: hexOfLoc(x.loc), highlights, selectedPieces: new Set<PieceId>(), los: null, badges: [...anchorBadges, { hex: hexOfLoc(x.loc), text: 'Set DC: who detonates it?' }] };
+        return { controls, selectedHex: hexOfLoc(x.loc), highlights, selectedPieces: new Set<PieceId>(), los: null, badges: [...anchorBadges, { hex: hexOfLoc(x.loc), text: t('screen.setDc.whoDetonates') }] };
       }
       const facingHex = caFor ? facingHexOf(caFor) : undefined;
       if (caFor && facingHex && pillboxCaOf(caFor) === undefined) {
@@ -3595,7 +4118,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const hull = dummy58 ? dummy58.ca : bigFace ? (pendingBigCa[facingHex] ?? defaultVca(env, facingHex)) : (pendingCa[caFor] ?? (isVehiclePiece(caFor) ? defaultVca(env, facingHex) : undefined));
         const turret = caTurret && isVehiclePiece(caFor);
         const chosen = turret ? (pendingTca[caFor] ?? hull) : hull;
-        const what = turret ? 'Turret Covered Arc' : isVehiclePiece(caFor) ? 'Vehicle Covered Arc' : 'Covered Arc';
+        const what = turret ? t('screen.ca.turret') : isVehiclePiece(caFor) ? t('screen.ca.vehicle') : t('screen.ca.gun');
         const nat = p ? defOf(env, p).nationality : (statics.scenario.sides.find((x) => x.side === placing?.owner)?.nationality ?? '?');
         const controls: HexControl[] = [0, 1, 2, 3, 4, 5].map((spine) => ({
           id: `face-${spine}`,
@@ -3605,7 +4128,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           tone: turret ? 'turret' : 'hull',
           active: chosen === spine,
           arc: nat,
-          hint: `${what} ${spineLabel(env, facingHex, spine)}`,
+          hint: t('screen.ca.spine', { what, spine: spineLabel(env, facingHex, spine) }),
           onClick: () => {
             if (dummy58) {
               setPendingDummies58({ ...pendingDummies58, [facingHex]: { ...dummy58, ca: spine } });
@@ -3626,10 +4149,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const controls: HexControl[] = [0, 1, 2, 3, 4, 5].map((k) => {
           if (ringed.kind === 'roadblock') {
             const err = counterTerrainIllegal(env, { ...ringed, hexside: k });
-            return { id: `rb-${k}`, hex: ringed.hex, angle: hexsideScreenAngle(k, rotation), dist: 0.5, glyph: '▬', tag: 'ROAD', tone: 'turret' as const, active: ringed.hexside === k, disabled: !!err, hint: err ? plain(err)! : `Roadblock across this hexside (ASLRB B29.1)`, onClick: () => { if (!err) { changeFort(idx, { hexside: k }); setFortRingFor(null); } } };
+            return { id: `rb-${k}`, hex: ringed.hex, angle: hexsideScreenAngle(k, rotation), dist: 0.5, glyph: '▬', tag: t('screen.fort.roadTag'), tone: 'turret' as const, active: ringed.hexside === k, disabled: !!err, hint: err ? plain(err)! : t('screen.fort.roadblockHexside'), onClick: () => { if (!err) { changeFort(idx, { hexside: k }); setFortRingFor(null); } } };
           }
           // Handle `k` sets the arc to hex corner `k` (`FortPlacement.ca`): it is drawn on, and previews, the Gun spine of that hexspine.
-          return { id: `pb-${k}`, hex: ringed.hex, spine: arcSpine(k), glyph: '▲', tone: 'hull' as const, active: ringed.ca === k, arc: statics.scenario.sides.find((x) => x.side === placing.owner)?.nationality, hint: `Pillbox Covered Arc ${pillboxArcLabel(env, ringed.hex, k)} (ASLRB B30.1)`, onClick: () => { changeFort(idx, { ca: k }); setFortRingFor(null); } };
+          return { id: `pb-${k}`, hex: ringed.hex, spine: arcSpine(k), glyph: '▲', tone: 'hull' as const, active: ringed.ca === k, arc: statics.scenario.sides.find((x) => x.side === placing.owner)?.nationality, hint: t('screen.fort.pillboxCa', { arc: pillboxArcLabel(env, ringed.hex, k) }), onClick: () => { changeFort(idx, { ca: k }); setFortRingFor(null); } };
         });
         return { controls, selectedHex: ringed.hex, highlights, selectedPieces: new Set<PieceId>(), los: null };
       }
@@ -3669,6 +4192,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         for (const p of candidates)
           if (p.tags['entryHexes'])
             for (const h of entryHexesOf(env, p)) if (!highlights.has(h)) highlights.set(h, BLUE);
+      // Full ASL: the leaders this setup makes Commissars, exchanged as it is confirmed (ASLRB A25.22).
+      if (placing.kind === 'setup' && statics.scenario.ruleset === 'full-asl')
+        for (const id of pendingCommissars) {
+          const at = pending[id];
+          const p = state.pieces[id];
+          if (at && p) anchorBadges.push({ hex: hexOfLoc(at), text: t('screen.commissar.onConfirm', { change: p.defId === 'ru.L80' ? '8-0 → 9-0' : '8-1 → 10-0' }) });
+        }
       // The selection (a vehicle picked from a pile) is framed, and so is the counter picked up to move.
       return { selectedHex, highlights, selectedPieces: new Set([...selected, ...(picked ? [picked] : [])]), los: null, badges: anchorBadges };
     }
@@ -3692,7 +4222,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           active: ring.current === spine,
           ...(nat ? { arc: nat } : {}),
           disabled: !!err,
-          hint: err ?? `${ring.what} ${spineLabel(env, ring.hex, spine)}${a ? ` · ${ring.note}` : ' (as now)'}${ring.then ? ' · then the turret' : ''}`,
+          hint: err ?? (a
+            ? t(ring.then ? 'screen.ca.ringNoteThen' : 'screen.ca.ringNote', { what: ring.what, spine: spineLabel(env, ring.hex, spine), note: ring.note })
+            : t(ring.then ? 'screen.ca.ringAsNowThen' : 'screen.ca.ringAsNow', { what: ring.what, spine: spineLabel(env, ring.hex, spine) })),
           onClick: () => {
             if (ring.then) {
               setRing(ring.then(spine));
@@ -3730,6 +4262,34 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       }
       if (banzaiDraft.target) highlights.set(banzaiDraft.target, RED);
     }
+    // Full ASL Human Wave (ASLRB A25.23-A25.233). Drawn up: the ticked units' hexes in blue, the other units that may take
+    // part faint, the target in red, each candidate Hex Grain with its HW Direction counter. Under way, for its side: the
+    // HW Units still to act in blue (amber once acted), the picked one's Forward Locations green, Side Locations with an
+    // enemy amber, a red ring on those A25.233 forces it into. Every viewer sees the HW Direction counter.
+    const hwOutlines: { hex: HexId; color: number }[] = [];
+    let hwGrainsShown: HwGrainLine[] = [];
+    const hwNow = fullAslRules ? humanWaveState(env) : undefined;
+    if (hwDraft && owner && phase === 'MPh' && decision?.kind === 'phase') {
+      for (const c of hwEligible(env, owner)) if (c.why === null && !highlights.has(c.hex)) highlights.set(c.hex, VIOLET);
+      for (const u of hwDraft.units) {
+        const h = hexOfUnit(u);
+        if (h) highlights.set(h, BLUE);
+      }
+      if (hwDraft.target) {
+        highlights.set(hexOfLoc(hwDraft.target), RED);
+        hwGrainsShown = hwDraftView(env, owner, hwDraft).drawings;
+      }
+    } else if (hwNow) {
+      const marks = hwGrainDrawings(env, hwNow.side, hwNow.target, [hwNow.grain], hwNow.grain);
+      hwGrainsShown = marks;
+      if (owner === hwNow.side && phase === 'MPh' && decision?.kind === 'phase' && !hwNow.dff) {
+        // The picked unit's lit Locations over the HW hexes, a ring through any stack there (ASLRB A25.2311, A25.233).
+        const marks = hwMarks(env, hwStepper(env, hwUnit));
+        const TONE = { acted: AMBER, toAct: BLUE, target: RED, forward: GREEN, side: AMBER, forced: RED } as const;
+        for (const [h, tone] of marks.tones) highlights.set(h, TONE[tone]);
+        for (const r of marks.rings) hwOutlines.push({ hex: r.hex, color: TONE[r.tone] });
+      }
+    }
     // The moving stack's MF/MP left, on the map beside it for every player and watcher (not under an open facing ring).
     const badges: HexBadge[] = [];
     // Off-board artillery (SSR): the target of a mission on its way; where the last salvo landed, its drift and blast.
@@ -3739,23 +4299,38 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (fullAslRules)
       for (const l of detonatorLines(shownEnv, session.mySide ?? owner, [selectedHex, detHoverHex])) {
         arrows.push({ from: l.from, to: l.to });
-        badges.push({ hex: l.to, text: `▸ detonates the Set DC in ${hexLabel(l.from)} · ${l.range} hexes` });
+        badges.push({ hex: l.to, text: t('screen.setDc.detonatorLine', { hex: hexLabel(l.from), range: l.range }) });
       }
     for (const o of obaShown) {
       const m = o.missions!;
       if (m.pending) {
         highlights.set(m.pending.target, AMBER);
-        badges.push({ hex: m.pending.target, text: `✸ ${m.label}: lands at the start of the AFPh` });
+        badges.push({ hex: m.pending.target, text: t('screen.oba.pending', { mission: m.label }) });
       }
       if (o.impact) {
         for (const h of o.impact.hexes) highlights.set(h, RED);
         if (o.impact.landing && o.impact.landing !== o.impact.target) arrows.push({ from: o.impact.target, to: o.impact.landing });
-        badges.push({ hex: o.impact.target, text: `✸ ${m.label} target${o.impact.distance ? ` · drifted ${o.impact.distance}` : ' · on target'}` });
+        badges.push({ hex: o.impact.target, text: o.impact.distance ? t('screen.oba.drifted', { mission: m.label, distance: o.impact.distance }) : t('screen.oba.onTarget', { mission: m.label }) });
       }
     }
     // Full ASL Fire Lanes (ASLRB A9.22): each lane in place, for both sides, and the placement under the pointer (or chosen) in
     // the `fireLane` step: drawn by the board as a ribbon with its FP chips, gaps and counter.
-    const fireLanes = laneDrawings(shownEnv);
+    let fireLanes = laneDrawings(shownEnv);
+    // Full ASL: two or more lanes in the Location the moving stack entered (ASLRB A9.222): their owner clicks the lit lanes on
+    // the map in the order they attack (each handle points back along its lane); the other seat sees who is choosing. The
+    // banner stands under the hex: the moving stack's MF badge holds the spot above it.
+    if (decision?.kind === FIRE_LANE_ORDER_DECISION) {
+      const loc = String(decision.data?.['loc'] ?? '');
+      const lanes = (decision.data?.['lanes'] as string[] | undefined) ?? [];
+      fireLanes = orderDrawings(shownEnv, lanes);
+      if (owner === decision.owner) {
+        const short = (id: PieceId) => pieceLabel(env, state.pieces[id]).replace(/^\S+ /, '');
+        for (const h of orderHandles(env, loc, lanes, rotation, short, hexLabel)) {
+          controls.push({ id: `fl-next-${h.lane}`, hex: hexOfLoc(loc), angle: h.angle, dist: 0.8, glyph: h.lane, tone: 'turret', tag: 'NEXT', hint: h.hint, onClick: () => run({ type: 'fireLane.next', lane: h.lane }) });
+        }
+        badges.push({ hex: hexOfLoc(loc), text: `Fire Lanes ${lanes.join(' and ')}: click the one to attack next (A9.222)`, below: true });
+      } else badges.push({ hex: hexOfLoc(loc), text: `Fire Lanes: ${sideNameOf(env, decision.owner)} choosing the order`, below: true });
+    }
     if (lanePlacing) {
       // The `fireLane` step: every grain the counter may go along, faint, its hexes ringed; the one under the pointer (else the
       // one chosen) in full; with a chosen one, Place beyond its counter and, on an Alternate Hex Grain, Left and Right.
@@ -3768,15 +4343,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const handles = laneChosen ? placementHandles(env, here, rotation, (h) => stacked.has(h)) : null;
       if (laneChosen && handles) {
         const mg = String(decision?.data?.['mg'] ?? '');
-        const fpText = `${laneChosen.chips.map((c) => `${c.fp} FP in ${hexLabel(c.hex)}`).join(', ')}${laneChosen.gaps.length ? `; nothing in ${laneChosen.gaps.map(hexLabel).join(', ')}` : ''}`;
-        controls.push({ id: 'fl-place', hex: laneChosen.to, angle: handles.place, dist: 1.0, glyph: '✓', tone: 'turret', tag: 'PLACE', active: true, hint: `Place Fire Lane ${nextLaneId(env)} here: ${fpText} (ASLRB A9.22)`, onClick: () => { setLaneSel(null); run({ type: 'fireLane.place', mg, grain: laneChosen.grain, to: laneChosen.to }); } });
+        const chips = laneChosen.chips.map((c) => t('screen.lane.chip', { fp: c.fp, hex: hexLabel(c.hex) })).join(', ');
+        const fpText = laneChosen.gaps.length ? t('screen.lane.chipsGaps', { chips, gaps: laneChosen.gaps.map(hexLabel).join(', ') }) : chips;
+        controls.push({ id: 'fl-place', hex: laneChosen.to, angle: handles.place, dist: 1.0, glyph: '✓', tone: 'turret', tag: t('screen.mapHandle.place'), active: true, hint: t('screen.lane.placeHint', { lane: nextLaneId(env), fp: fpText }), onClick: () => { setLaneSel(null); run({ type: 'fireLane.place', mg, grain: laneChosen.grain, to: laneChosen.to }); } });
         for (const sd of handles.sides) {
-          controls.push({ id: `fl-${sd.grain}`, hex: laneChosen.to, angle: sd.angle, dist: 0.9, glyph: sd.grain === 'alt-left' ? 'L' : 'R', tone: 'hull', tag: sd.grain === 'alt-left' ? 'LEFT' : 'RIGHT', active: laneChosen.grain === sd.grain, hint: `The Alternate Hex Grain's ${sd.grain === 'alt-left' ? 'left' : 'right'}-side hexes (ASLRB A9.221)`, onClick: () => setLaneSel({ to: laneChosen.to, side: sd.grain }) });
+          controls.push({ id: `fl-${sd.grain}`, hex: laneChosen.to, angle: sd.angle, dist: 0.9, glyph: sd.grain === 'alt-left' ? t('screen.lane.leftGlyph') : t('screen.lane.rightGlyph'), tone: 'hull', tag: sd.grain === 'alt-left' ? t('screen.lane.leftTag') : t('screen.lane.rightTag'), active: laneChosen.grain === sd.grain, hint: sd.grain === 'alt-left' ? t('screen.lane.leftHint') : t('screen.lane.rightHint'), onClick: () => setLaneSel({ to: laneChosen.to, side: sd.grain }) });
         }
       }
     }
     // Full ASL Field of Fire (ASLRB A9.21): the board draws the fixed arc as a wedge; its MG's hex says whose it is.
-    for (const f of mgFieldsOfFire(shown, statics)) badges.push({ hex: f.hex, text: `${pieceLabel(shownEnv, shown.pieces[f.weapon]).replace(/^\S+ /, '')} Field of Fire (A9.21)` });
+    for (const f of mgFieldsOfFire(shown, statics)) badges.push({ hex: f.hex, text: t('screen.lane.fieldOfFire', { mg: pieceLabel(shownEnv, shown.pieces[f.weapon]).replace(/^\S+ /, '') }) });
     const movingAt = ms?.hex ?? ms?.off ?? null;
     if (ms && movingAt && ring?.hex !== movingAt) {
       // Another side's moving stack as the viewer's view holds it: a concealed stack's allowance is not his to know (A12.16).
@@ -3784,12 +4360,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const units = ms.units.filter((u) => state.pieces[u]);
       const badgeBase = moveBadgeText(ms, units);
       if (badgeBase) {
-        const text = badgeBase + (ms.bypass ? ' · BYPASS' : '') + (assaultMoving(ms) ? ' · ASSAULT MOVEMENT' : '');
+        let text = badgeBase;
+        if (ms.bypass) text = t('screen.moveBadge.bypass', { badge: text });
+        if (assaultMoving(ms)) text = t('screen.moveBadge.assault', { badge: text });
         // Smoke grenades: once per unit per MPh (SK1 3.3), so the stack says who has thrown already.
         const smokers = units.filter((u) => env.query('unit.smoke', { unit: u }, 0) > 0);
         const tried = smokers.filter((u) => ms.smokeTriedBy?.includes(u)).length;
-        const smoke = tried === 0 ? '' : tried === smokers.length ? ' · smoke tried' : ` · smoke tried ${tried}/${smokers.length}`;
-        badges.push({ hex: movingAt, text: `${text}${!ms.vehicle && roadBonusEarned(ms) ? ' +1 road' : ''}${smoke}`, ...(ms.bypass ? { at: cornerAt(ms.bypass.hex, ms.bypass.at) } : {}) });
+        if (!ms.vehicle && roadBonusEarned(ms)) text = t('screen.moveBadge.road', { badge: text });
+        if (tried > 0) text = tried === smokers.length ? t('screen.moveBadge.smokeTried', { badge: text }) : t('screen.moveBadge.smokeTriedSome', { badge: text, tried, of: smokers.length });
+        badges.push({ hex: movingAt, text, ...(ms.bypass ? { at: cornerAt(ms.bypass.hex, ms.bypass.at) } : {}) });
       }
     }
     if (routing) highlights.set(hexOfId(state, routing.unit) as HexId, BLUE);
@@ -3807,8 +4386,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             dist: 0.72,
             glyph: '▲',
             tone: 'turret',
-            tag: `L${l.level}${l.cx ? ' · CX' : ''}`,
-            hint: `Withdraw into level ${l.level} of ${hexLabel(m.hex)}${l.cx ? ' (it becomes CX)' : ''} (ASLRB A11.21)`,
+            tag: t(l.cx ? 'screen.ccWithdraw.tagCx' : 'screen.ccWithdraw.tag', { level: l.level }),
+            hint: t(l.cx ? 'screen.ccWithdraw.hintCx' : 'screen.ccWithdraw.hint', { level: l.level, hex: hexLabel(m.hex) }),
             onClick: () => ccWithdrawTo(l.to),
           }),
         );
@@ -3817,11 +4396,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // Full ASL: a surrender (ASLRB A20.21): the stack ringed, each unit that may receive it lit faintly; a click takes it.
     if (surrender) {
       highlights.set(surrender.hex, BLUE);
-      badges.push({ hex: surrender.hex, text: `surrender${surrender.units.length > 1 ? 's' : ''} · wheel: refuse` });
+      badges.push({ hex: surrender.hex, text: surrender.units.length > 1 ? t('screen.surrender.badgeMany') : t('screen.surrender.badge') });
       for (const r of surrender.receivers) {
         if (r.hex === surrender.hex) continue;
         highlights.set(r.hex, TEAL_FAINT);
-        badges.push({ hex: r.hex, text: r.fit.length ? `take prisoner · ${r.room} US# room` : 'no room' });
+        badges.push({ hex: r.hex, text: r.fit.length ? t('screen.surrender.takePrisoner', { room: r.room }) : t('screen.surrender.noRoom') });
       }
     }
     // Full ASL Battle Hardening (ASLRB A15.3 "can be refused"): the unit asked about it ringed; accept or refuse on its wheel.
@@ -3855,22 +4434,22 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             dist: 0.72,
             glyph: '▲',
             tone: 'turret',
-            tag: `L${l.level} · ${l.mf} MF`,
-            hint: `Designate level ${l.level} of ${hexLabel(m.hex)} as its destination: ${l.mf} MF (ASLRB A10.51)`,
+            tag: t('screen.routMap.levelTag', { level: l.level, mf: l.mf }),
+            hint: t('screen.routMap.levelHint', { level: l.level, hex: hexLabel(m.hex), mf: l.mf }),
             onClick: () => designateRout(routChoosing.unit, l.to),
           }),
         );
       }
       if (routPreviewShown) {
         arrows.push(...routPreviewShown.arrows);
-        for (const h of routPreviewShown.interdiction) badges.push({ hex: h, text: '⚠ Interdiction possible' });
+        for (const h of routPreviewShown.interdiction) badges.push({ hex: h, text: t('screen.routMap.interdiction') });
       }
     } else
       for (const h of routShown?.ends ?? []) {
         if (h === hexOfId(state, routShown!.unit)) continue;
         highlights.set(h, TEAL);
         const dest = routing?.dest && hexOfLoc(routing.dest) === h ? routing.dest : null;
-        badges.push({ hex: h, text: dest ? `destination${levelOfLoc(dest) ? ` · level ${levelOfLoc(dest)}` : ''}` : routShown!.viaMines.has(h) ? 'rout end · via minefield (optional)' : 'rout end' });
+        badges.push({ hex: h, text: dest ? (levelOfLoc(dest) ? t('screen.routMap.destinationLevel', { level: levelOfLoc(dest) }) : t('screen.routMap.destination')) : routShown!.viaMines.has(h) ? t('screen.routMap.endViaMines') : t('screen.routMap.end') });
       }
     // Full ASL: the stairs of the routing unit's own hex, a handle on it while they are a legal step (ASLRB B23.4, A10.51).
     const stairsUnit = routing?.unit ?? (selected.size ? [...selected][0] : undefined);
@@ -3879,7 +4458,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       for (const a of legal.filter((x) => x.type === 'rout.step' && x['unit'] === stairsUnit && !!x['lowCrawl'] === (lowCrawl && !routing) && !x['beneath'] && hexOfLoc(x['to'] as string) === stairsAt && !isPillboxLoc(x['to'] as string) && !isCaveLoc(x['to'] as string))) {
         const lv = levelOfLoc(a['to'] as string);
         const from = levelOfLoc(locOf(state, state.pieces[stairsUnit]!) ?? '');
-        controls.push({ id: `rout-stairs-${a['to']}`, hex: stairsAt, angle: lv > from ? 135 : 225, dist: 0.72, glyph: lv > from ? '▲' : '▼', tone: 'hull', tag: lv > from ? `UP · L${lv}` : lv ? `DOWN · L${lv}` : 'DOWN', hint: `${lv > from ? 'Up' : 'Down'} the stairs of ${hexLabel(stairsAt)} (ASLRB B23.4)${a['lowCrawl'] ? ': a Low Crawl of one Location (A10.52)' : ''}`, onClick: () => run(a, true) });
+        controls.push({ id: `rout-stairs-${a['to']}`, hex: stairsAt, angle: lv > from ? 135 : 225, dist: 0.72, glyph: lv > from ? '▲' : '▼', tone: 'hull', tag: lv > from ? t('screen.routMap.upTag', { level: lv }) : lv ? t('screen.routMap.downTag', { level: lv }) : t('screen.routMap.downGround'), hint: lv > from ? t(a['lowCrawl'] ? 'screen.routMap.upCrawl' : 'screen.routMap.up', { hex: hexLabel(stairsAt) }) : t(a['lowCrawl'] ? 'screen.routMap.downCrawl' : 'screen.routMap.down', { hex: hexLabel(stairsAt) }), onClick: () => run(a, true) });
       }
     if (phase === 'RtPh' && selected.size === 0 && !routing) {
       for (const r of routs) if (r.must && !r.done) highlights.set(hexOfId(state, r.unit) as HexId, RED);
@@ -3895,20 +4474,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       for (const t of smokePlan) badges.push({ hex: t.target, text: throwLine(env, ms, t, grenadeLoc) });
       const left = smokeThrowers();
       const short = (u: PieceId) => pieceLabel(env, state.pieces[u]).replace(/^\S+ /, '');
-      const kindName = smokeKind === 'wp' ? 'WP' : 'Smoke';
+      const kindName = smokeKind === 'wp' ? t('screen.smoke.wp') : t('screen.smoke.smoke');
       const slots = [...left.map((u) => ({ u, planned: null as SmokeThrow | null })), ...smokePlan.map((t) => ({ u: t.unit, planned: t }))];
       // On the stack's own counter, tags beside the handles, off every target hex's centre (`grenadeHandleSpots`).
       const spots = grenadeHandleSpots(slots.length + (smokePlan.length ? 1 : 0));
       slots.forEach(({ u, planned }, k) => {
         const at = spots[k]!;
         if (planned)
-          controls.push({ id: `smk-plan-${u}`, hex: ms.hex!, ...at, glyph: '✓', tone: 'hull', tag: throwLine(env, ms, planned, grenadeLoc), hint: `${short(u)} throws ${planned.wp ? 'WP' : 'Smoke'} into ${grenadeLoc(smokeTargetLoc(env, ms, planned))}: click to take the throw back`, onClick: () => setSmokePlan(smokePlan.filter((x) => x.unit !== u)) });
+          controls.push({ id: `smk-plan-${u}`, hex: ms.hex!, ...at, glyph: '✓', tone: 'hull', tag: throwLine(env, ms, planned, grenadeLoc), hint: t('screen.smoke.plannedHint', { unit: short(u), kind: planned.wp ? t('screen.smoke.wp') : t('screen.smoke.smoke'), loc: grenadeLoc(smokeTargetLoc(env, ms, planned)) }), onClick: () => setSmokePlan(smokePlan.filter((x) => x.unit !== u)) });
         else
-          controls.push({ id: `smk-next-${u}`, hex: ms.hex!, ...at, glyph: smokeKind === 'wp' ? 'W' : 'S', tone: 'turret', active: u === smokeAt, tag: `${short(u)} ${kindName} ≤ ${grenadeNeed(env, u, smokeKind)}`, hint: `${short(u)}: ${kindName} exponent ${grenadeExponent(env, u, smokeKind)}, dr ≤ ${grenadeNeed(env, u, smokeKind)}${u === smokeAt ? ': throws next; click an amber hex' : ': click to have it throw next'}`, onClick: () => setSmokeNext(u) });
+          controls.push({ id: `smk-next-${u}`, hex: ms.hex!, ...at, glyph: smokeKind === 'wp' ? t('screen.smoke.wpGlyph') : t('screen.smoke.smokeGlyph'), tone: 'turret', active: u === smokeAt, tag: t('screen.smoke.throwerTag', { unit: short(u), kind: kindName, need: grenadeNeed(env, u, smokeKind) }), hint: t(u === smokeAt ? 'screen.smoke.throwerNext' : 'screen.smoke.throwerHint', { unit: short(u), kind: kindName, exponent: grenadeExponent(env, u, smokeKind), need: grenadeNeed(env, u, smokeKind) }), onClick: () => setSmokeNext(u) });
       });
       if (smokePlan.length) {
         const cost = smokePlan.some((t) => env.query('move.smokeAdjacent', { ms, target: t.target, loc: smokeTargetLoc(env, ms, t) }, t.target !== ms.hex)) ? 2 : 1;
-        controls.push({ id: 'smk-throw', hex: ms.hex, ...spots[slots.length]!, glyph: '➤', tone: 'turret', tag: `THROW · ${cost} MF`, hint: `Throw them together for ${cost} MF of the whole stack; the defender may then fire at it (ASLRB A4.2, A8.1). Esc takes the plan back`, onClick: () => throwSmoke(smokePlan) });
+        controls.push({ id: 'smk-throw', hex: ms.hex, ...spots[slots.length]!, glyph: '➤', tone: 'turret', tag: t('screen.smoke.throwTag', { mf: cost }), hint: t('screen.smoke.throwHint', { mf: cost }), onClick: () => throwSmoke(smokePlan) });
       }
     }
     // Choosing a DC target: the adjacent hexes the DC may be placed in (amber), enemy-held ones included (SK4 4.3), and
@@ -3916,15 +4495,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (mode === 'dc') for (const h of dcTargets().hexes) highlights.set(h, AMBER);
     // Full ASL Dash (ASLRB A4.63): the end hexes it may be declared to, with the two-hex cost; once an end hex two road
     // hexes lead to is chosen, those road hexes, each with its own cost, and the other end hexes to change the choice.
-    if (ms?.dash && !ms.dash.void && ms.hex === ms.dash.road) badges.push({ hex: ms.hex as HexId, text: `Dashing → ${hexLabel(ms.dash.to)}` });
+    if (ms?.dash && !ms.dash.void && ms.hex === ms.dash.road) badges.push({ hex: ms.hex as HexId, text: t('screen.dash.dashing', { hex: hexLabel(ms.dash.to) }) });
     if (mode === 'dash' && ms?.hex) {
       const ends = dashEndHexes(dashTargets(env));
       const roads = new Set(ends.find((e) => e.to === dashTo)?.routes.map((r) => r.road) ?? []);
       for (const e of ends) {
         if (e.to === dashTo) {
           highlights.set(e.to as HexId, BLUE);
-          badges.push({ hex: e.to as HexId, text: `Dash to ${hexLabel(e.to)}` });
+          badges.push({ hex: e.to as HexId, text: t('screen.dash.to', { hex: hexLabel(e.to) }) });
+          // A Dash in Bypass is a numbered corner of the road hex instead (`bypassControls`).
           for (const r of e.routes) {
+            if (r.bypass) continue;
             highlights.set(r.road as HexId, AMBER);
             badges.push({ hex: r.road as HexId, text: r.via });
           }
@@ -3997,7 +4578,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // No LOS thread before the shot: the thread is only stretched once fire is declared (SK1 3.2),
     // and the tracer effect then shows where it ran.
     const los = null;
-    const ghost = new Set(Object.keys(theirDraft));
+    const ghost = new Set(Object.keys(theirTrayPending));
     // A stack that came along the road into a Woods-Road or Orchard-Road hex is out on the road, for both players to see
     // (SK1/SK4 1.1.1).
     const onRoad = ms?.viaRoad && ms.hex && (isWoodsRoad(env, ms.hex) || isOrchardRoad(env, ms.hex)) ? new Set<PieceId>(ms.units) : null;
@@ -4016,18 +4597,38 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         badges.push({ hex: hexOfLoc(to), text: to === ms.bypass.hex ? `enter · ${c} MF` : `${c} MF` });
       }
     }
-    controls.push(...bypassControls);
+    controls.push(...bypassControls, ...canisterControls);
     // Full ASL Snap Shot (ASLRB A8.15): while one is previewed, and while its result is shown, the stack is drawn back on the
     // hexside it crossed, where the shot is traced; otherwise nothing of it is on the map.
     const snapPreview = snapAim && target && ms && decision?.kind === 'firstFire' && target === moveLoc(ms) ? snapAt(target) : null;
     const snap = snapShown ? { hex: snapShown.hex, from: snapShown.from, units: new Set<PieceId>(snapShown.units) } : snapPreview && ms ? { hex: snapPreview[0], from: snapPreview[1], units: new Set<PieceId>(firstFireTargets(env, ms)) } : null;
     // Full ASL: the hexes searched or Mopped Up this phase keep a dashed outline and a chip of what they showed (A12.152).
     for (const m of searchMarks) if (m.chip) badges.push({ hex: m.hex, text: m.chip });
-    return { controls, badges, ...(searchMarks.length ? { outlines: searchMarks.map((m) => ({ hex: m.hex, color: 0x4fd6d0 })) } : {}), ...(arrows.length ? { arrows } : {}), selectedHex, highlights, selectedPieces: selected, los, ...(declaredFire ? { declaredFire } : {}), ...(spent.size ? { spent } : {}), ...(ghost.size ? { ghost } : {}), ...(onRoad ? { onRoad } : {}), ...(smokeTried?.size ? { smokeTried } : {}), ...(amUnits?.size ? { assaultMoving: amUnits } : {}), ...(bypass ? { bypass, inBypass: inBypass! } : {}), ...(snap ? { snap } : {}), ...(fireLanes.length ? { fireLanes } : {}) };
-  }, [sniperUi, sniperChoice, previewMs, declared, directors, leaveOut, mopWith, molPick, dcPick, setDcDraft, setDcHand, setDcDetFor, setDcRule, setDcLocked, searchMarks, resolving, czWin, czAsk, czLeft, czTimeUp, czOnline?.held, czHeld, snapAim, sprayWith, lanePlacing, laneHovered, laneChosen, lanePlaces, rotation, snapShown, ms, legal, selected, lowCrawl, target, selectedHex, isFireDecision, state, env, placing, picked, pending, todo, phase, routs, routing, routShown, routChoosing, routPreviewShown, ccPick, ccMarks, surrender, chargePick, theirDraft, fortifying, fortifiable, fortPicks, ssrMarks, caFor, caTurret, pendingCa, pendingTca, pendingDummies58, pendingBig, pendingBigCa, swHexes, ring, owner, decision, session, turnable, mode, anchors, obaShown, banzaiDraft, banzaiUnit, bypassControls, smokePlan, smokeNext, smokeKind, dashTo, shownEnv, detHoverHex]);
+    // Full ASL: a recoilless rifle's shot being aimed outlines its Backblast Zone, where friendly units go TI and any that fired
+    // or moved take a 1 FP attack (ASLRB C12.3, C12.31).
+    const backblastHexes: HexId[] = [];
+    if (gunShot && target && state.pieces[gunShot.gun] && ordnanceOf(env, state.pieces[gunShot.gun]!)?.type === 'RCL') {
+      for (const l of rclBackblastZone(env, gunShot.gun, target)) if (!backblastHexes.includes(hexOfLoc(l))) backblastHexes.push(hexOfLoc(l));
+      for (const h of backblastHexes) badges.push({ hex: h, text: t('screen.rcl.backblastZone'), below: true });
+    }
+    // Full ASL: a LATW shot taking the Desperation attack outlines the firing Location's hex, whose occupants all take it
+    // (ASLRB C13.81); the Starter Kit's Backblast from a building likewise (SK4 4.4.3).
+    const firedBy = gunShot?.backblast ? (gunShot.holder ?? gunShot.gun) : pfShot?.backblast ? pfShot.unit : null;
+    const firedFrom = firedBy && state.pieces[firedBy] ? locOf(state, state.pieces[firedBy]!) : null;
+    if (firedFrom && !backblastHexes.includes(hexOfLoc(firedFrom))) {
+      backblastHexes.push(hexOfLoc(firedFrom));
+      badges.push({ hex: hexOfLoc(firedFrom), text: t('screen.latw.desperation'), below: true });
+    }
+    const outlinesAll = [...searchMarks.map((m) => ({ hex: m.hex, color: 0x4fd6d0 })), ...hwOutlines, ...backblastHexes.map((hex) => ({ hex, color: 0xf0a030 }))];
+    return { controls, badges, ...(outlinesAll.length ? { outlines: outlinesAll } : {}), ...(hwGrainsShown.length ? { hwGrains: hwGrainsShown } : {}), ...(arrows.length ? { arrows } : {}), selectedHex, highlights, selectedPieces: selected, los, ...(declaredFire ? { declaredFire } : {}), ...(spent.size ? { spent } : {}), ...(ghost.size ? { ghost } : {}), ...(onRoad ? { onRoad } : {}), ...(smokeTried?.size ? { smokeTried } : {}), ...(amUnits?.size ? { assaultMoving: amUnits } : {}), ...(bypass ? { bypass, inBypass: inBypass! } : {}), ...(snap ? { snap } : {}), ...(fireLanes.length ? { fireLanes } : {}) };
+  }, [gunShot, pfShot, sniperUi, sniperChoice, previewMs, declared, directors, leaveOut, mopWith, molPick, dcPick, spotterPick, setDcDraft, setDcHand, setDcDetFor, setDcRule, setDcLocked, searchMarks, resolving, czWin, czAsk, czLeft, czTimeUp, czOnline?.held, czHeld, snapAim, sprayWith, lanePlacing, laneHovered, laneChosen, lanePlaces, rotation, snapShown, ms, legal, selected, lowCrawl, target, selectedHex, isFireDecision, state, env, placing, picked, pending, todo, phase, routs, routing, routShown, routChoosing, routPreviewShown, ccPick, ccMarks, surrender, chargePick, theirTrayPending, fortifying, fortifiable, fortPicks, ssrMarks, caFor, caTurret, pendingCa, pendingTca, pendingDummies58, pendingBig, pendingBigCa, swHexes, ring, owner, decision, session, turnable, mode, anchors, obaShown, banzaiDraft, banzaiUnit, hwDraft, hwUnit, pendingCommissars, bypassControls, canisterControls, smokePlan, smokeNext, smokeKind, dashTo, shownEnv, detHoverHex]);
 
   // ------------------------------------------------------------------ board clicks
   const onHexClick = (hex: HexId, e: { shift: boolean; ctrl: boolean; at: MapPoint; screen?: { x: number; y: number } }) => {
+    if (obaLive.current?.click(hex)) return;
+    if (preRegClick(hex)) return;
+    if (creepMapClick(hex)) return;
+    if (mistakeMapClick(hex)) return;
     // A thrower being chosen (ASLRB A22.611): a click off the handles puts them away.
     if (molPick && !e.ctrl) {
       setMolPick(null);
@@ -4071,13 +4672,38 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // Full ASL Sniper Alternate Target (ASLRB A14.21): a click on a green hex chooses it.
     if (sniperChoice?.mine && sniperChoice.step === 'hex') {
       if (sniperChoice.lit.includes(hex)) run({ type: 'sniper.choose', choice: hex });
-      else setError('Choose a green hex: an equidistant hex with the lowest TEM (ASLRB A14.21)');
+      else setError(t('screen.sniper.chooseGreenTied'));
+      return;
+    }
+    // Bombardment (ASLRB C1.81): a click chooses an area holding the hex (again: the next one holding it, a whole board or
+    // two halfboards).
+    if (bombardUi && decision) {
+      const here = bombardUi.areas.filter((a) => a.hexes.has(hex));
+      if (!here.length) {
+        setError(t('screen.bombard.notInArea'));
+        return;
+      }
+      const i = bombardUi.sel ? here.findIndex((a) => a.id === bombardUi.sel!.id) : -1;
+      setBombardSel(here[(i + 1) % here.length]!.id);
+      return;
+    }
+    // Full ASL Bore Sighting (ASLRB C6.42): a click on a weapon's hex picks it (again: the next one there); on a green hex
+    // records the picked weapon's Location; elsewhere the rules say why not.
+    if (boreUi && decision) {
+      const here = boreUi.weapons.filter((w) => hexOf(state, state.pieces[w]!) === hex);
+      if (here.length) {
+        const i = boreUi.sel ? here.indexOf(boreUi.sel) : -1;
+        setBoreWeapon(here[(i + 1) % here.length]!);
+        return;
+      }
+      if (boreUi.sel && boreUi.lit.includes(hex)) run({ type: 'boreSight.set', weapon: boreUi.sel, loc: hex });
+      else setError(boreUi.sel ? (boreSightIllegal(env, decision.owner, boreUi.sel, hex) ?? t('screen.boreSight.chooseGreen')) : t('screen.boreSight.pickWeapon'));
       return;
     }
     // Full ASL Sniper placement (ASLRB A14.2): a click on a green hex chooses it; elsewhere the engine says why not.
     if (sniperUi?.mine && decision) {
       if (sniperUi.lit.includes(hex)) setSniperSel({ id: decision.id, hex });
-      else setError(sniperPlaceIllegal(env, decision.owner, hex) ?? 'Choose a green hex (ASLRB A14.2)');
+      else setError(sniperPlaceIllegal(env, decision.owner, hex) ?? t('screen.sniper.chooseGreen'));
       return;
     }
     // Full ASL Fire Lane: a click on a hex the counter may go in chooses that placement (ASLRB A9.22); elsewhere lets it go.
@@ -4099,7 +4725,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (decision?.kind === OVR_PLACE && decision.owner === owner) {
       const put = legal.find((a) => a.type === 'ovr.place' && a['hex'] === hex);
       if (put) run(put);
-      else setError('Put him in one of the amber hexes: an adjacent Accessible Location free of your units, not a minefield, Wire or Open Ground while another is left (ASLRB A4.151)');
+      else setError(t('screen.ovr.placeSmc'));
       return;
     }
     // A scattered acquired stack: clicking one of the amber hexes keeps the Acquired counter there (SK4 6.10).
@@ -4139,7 +4765,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         else if (hex === beltTool.from) setBeltTool({});
         else if (beltHexes(env, { from: beltTool.from, to: hex, grain: 'hex' })) layBelt(beltTool.from, hex, 'hex');
         else if (beltHexes(env, { from: beltTool.from, to: hex, grain: 'alt-left' })) setBeltTool({ from: beltTool.from, to: hex });
-        else setError(`${hexLabel(beltTool.from)} and ${hexLabel(hex)} are not along one Hex Grain or Alternate Hex Grain (ASLRB B28.46)`);
+        else setError(t('screen.fort.beltNotGrain', { from: hexLabel(beltTool.from), to: hexLabel(hex) }));
         return;
       }
       // A Set DC in hand goes down in this hex's ground Location (full ASL A23.7); its detonator is chosen next, by handles.
@@ -4181,6 +4807,47 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       setSelectedHex(hex);
       return;
     }
+    // Full ASL: a Human Wave being drawn up (ASLRB A25.23, A25.231): a HW Direction counter picks its grain, an enemy hex is
+    // its target (its LOS checked now), one of the side's hexes ticks or unticks its units.
+    if (decision?.kind === 'phase' && phase === 'MPh' && hwDraft && owner) {
+      const g = hwDraftView(env, owner, hwDraft).drawings.find((d) => d.marker === hex);
+      if (g) {
+        setHwDraft({ ...hwDraft, grain: g.grain });
+        setError(null);
+        return;
+      }
+      const target = hwTargetAt(env, owner, hex);
+      if (target) {
+        const next = { ...hwDraft, target, grain: null };
+        setHwDraft(next);
+        const v = hwDraftView(env, owner, next);
+        setError(v.grains.length ? null : v.why);
+        return;
+      }
+      const r = toggleHwHex(env, owner, hwDraft, hex);
+      if (r && 'draft' in r) setHwDraft(r.draft);
+      else setError(r?.error ?? t('screen.hw.clickHelp'));
+      return;
+    }
+    // A Human Wave under way: a lit Location moves the HW Unit picked; a hex of HW Units still to act picks one (A25.232).
+    const hwSt = humanWaveState(env);
+    if (decision?.kind === 'phase' && phase === 'MPh' && hwSt && !hwSt.dff && owner === hwSt.side) {
+      const r = hwClickAt(env, hwUnit, hex);
+      if (r && 'action' in r) {
+        setHwUnit(null);
+        run(r.action, true);
+        return;
+      }
+      if (r && 'pick' in r) {
+        setHwUnit(r.pick);
+        setSelectedHex(hex);
+        return;
+      }
+      if (r) {
+        setError('error' in r ? r.error : t('screen.hw.severalLocations'));
+        return;
+      }
+    }
     // Movement: click a highlighted hex to step / place smoke / place DC.
     // A Banzai Charge being declared: the clicked enemy hex is its target.
     if (decision?.kind === 'phase' && phase === 'MPh' && banzaiDraft && owner) {
@@ -4189,7 +4856,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         // One of our own hexes: tick (or untick) the units there that may charge.
         const r = toggleBanzaiHex(env, owner, banzaiDraft, hex);
         if (r && 'draft' in r) setBanzaiDraft(r.draft);
-        else setError(r?.error ?? 'Click an enemy hex for the target, or one of your hexes to tick its units');
+        else setError(r?.error ?? t('screen.banzai.clickHelp'));
       }
       return;
     }
@@ -4235,24 +4902,25 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const ends = dashEndHexes(dashTargets(env));
         const chosen = dashTo ? ends.find((e) => e.to === dashTo) : undefined;
         const end = ends.find((e) => e.to === hex);
-        const t = chosen?.routes.find((r) => r.road === hex) ?? (end?.routes.length === 1 ? end.routes[0] : undefined);
-        if (t) {
-          run({ type: 'move.dash', road: t.road, to: t.to }, true);
+        // A Dash in Bypass is declared at its corner of the road hex (`bypassControls`): never by a click on a hex.
+        const route = chosen?.routes.find((r) => r.road === hex && !r.bypass) ?? (end?.routes.length === 1 && !end.routes[0]!.bypass ? end.routes[0] : undefined);
+        if (route) {
+          run({ type: 'move.dash', road: route.road, to: route.to }, true);
           setMode('normal');
-          if (t.warning) setError(t.warning);
+          if (route.warning) setError(route.warning);
         } else if (end) setDashTo(hex);
-        else setError(dashTo ? `Click the road hex to cross to ${hexLabel(dashTo)}, or another amber hex beyond the road (ASLRB A4.63)` : 'Click an amber hex beyond the road to Dash there (ASLRB A4.63)');
+        else setError(dashTo ? t('screen.dash.clickRoad', { hex: hexLabel(dashTo) }) : t('screen.dash.clickAmber'));
         return;
       }
       if (mode === 'smoke') {
         const unit = smokeThrower();
         if (!unit) {
-          setError(smokeKind === 'wp' ? 'No unit in the stack may throw WP' : 'No unit in the stack may throw Smoke');
+          setError(smokeKind === 'wp' ? t('screen.smoke.noWpThrower') : t('screen.smoke.noSmokeThrower'));
           return;
         }
         const locs = smokeTargetsNow(unit).get(hex) ?? [];
         const open = locs.filter((l) => !l.why);
-        const kindName = smokeKind === 'wp' ? 'WP' : 'Smoke';
+        const kindName = smokeKind === 'wp' ? t('screen.smoke.wp') : t('screen.smoke.smoke');
         // Full ASL: a hex with more than one Location the grenade might go into (a building's levels, the ground below the
         // stack): its wheel asks which, each refused one greyed with the engine's reason (ASLRB A24.1).
         if (open.length && locs.length > 1 && e.screen) {
@@ -4260,12 +4928,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setWheel({
             hex,
             at: e.screen,
-            title: `${kindName} by ${pieceLabel(env, state.pieces[unit]).replace(/^\S+ /, '')} into ${hexLabel(hex)}`,
+            title: t('screen.smoke.wheelTitle', { kind: kindName, unit: pieceLabel(env, state.pieces[unit]).replace(/^\S+ /, ''), hex: hexLabel(hex) }),
             items: locs.map((l) =>
-              action(`${kindName} into ${grenadeLoc(l.loc)} · ${l.mf} MF${l.up ? ' · up' : ''}`, () => planThrow(grenadeThrow(env, ms, unit, smokeKind, l)), {
+              action(t(l.up ? 'screen.smoke.intoLocUp' : 'screen.smoke.intoLoc', { kind: kindName, loc: grenadeLoc(l.loc), mf: l.mf }), () => planThrow(grenadeThrow(env, ms, unit, smokeKind, l)), {
                 icon: '☁',
                 disabled: !!l.why,
-                hint: plain(l.why) ?? `dr ≤ ${grenadeNeed(env, unit, smokeKind)} places it${l.up ? '; then a subsequent dr of 1–3 puts it up there, 4–6 in the stack\'s own Location (ASLRB A24.1)' : ''}`,
+                hint: plain(l.why) ?? t(l.up ? 'screen.smoke.placesUp' : 'screen.smoke.places', { need: grenadeNeed(env, unit, smokeKind) }),
               }),
             ),
           });
@@ -4277,7 +4945,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         }
         // A hex the grenades cannot reach says why and leaves the stack where it is: a step would spend MF the
         // player never meant to spend. Esc or Cancel goes back to moving.
-        setError(plain(locs[0]?.why ?? `${kindName} grenades go only into the stack's own hex or the next (SK1 3.3)`));
+        setError(plain(locs[0]?.why ?? t('screen.smoke.reach', { kind: kindName })));
         return;
       }
       if (mode === 'dc') {
@@ -4295,18 +4963,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setWheel({
             hex,
             at: e.screen,
-            title: `DC on ${hexLabel(hex)}`,
+            title: t('screen.dcWheel.title', { hex: hexLabel(hex) }),
             items: here.map((l) => {
               const p = dcPlacement(l)!;
               const why = plain(session.check(p));
               if (isPillboxLoc(l) && pbThere?.pillbox) {
                 // B30.31: the CA DM from an adjacent CA hex or the pillbox hex itself, the NCA DM from any other adjacent hex.
                 const ca = ms.hex === hex || inPillboxCa(env, pbThere, ms.hex!);
-                const dm = ca ? `+${pbThere.pillbox.ca} CA` : `+${pbThere.pillbox.nca} NCA`;
+                const dm = ca ? t('screen.dcWheel.dmCa', { dm: pbThere.pillbox.ca }) : t('screen.dcWheel.dmNca', { dm: pbThere.pillbox.nca });
                 const mf = env.query('move.cost', { unit: (dcPlacementPlacer() ?? ms.units[0])!, from: ms.hex, to: hex, viaRoad: false, loc: l }, 1);
-                return action(`DC on the pillbox in ${hexLabel(hex)} (${dm}, ${mf} MF)`, () => run(p, true), { icon: '✸', disabled: !!why, hint: why ?? `Placed against the pillbox: it attacks its contents in the AFPh with the ${ca ? 'CA' : 'NCA'} Defense Modification, and an Original KIA (its number +2) at least that eliminates it (ASLRB B30.31, B30.92)` });
+                return action(t('screen.dcWheel.pillbox', { hex: hexLabel(hex), dm, mf }), () => run(p, true), { icon: '✸', disabled: !!why, hint: why ?? t(ca ? 'screen.dcWheel.pillboxHintCa' : 'screen.dcWheel.pillboxHintNca') });
               }
-              return action(isCaveLoc(l) ? `DC into ${locName(l)}` : `DC on ${hexLabel(hex)} (${here.some(isCaveLoc) ? 'the hill' : locName(l)})`, () => run(p, true), { icon: '✸', disabled: !!why, hint: why ?? 'Place the DC in that Location: it attacks everything there in the Advancing Fire Phase' });
+              return action(isCaveLoc(l) ? t('screen.dcWheel.intoLoc', { loc: locName(l) }) : here.some(isCaveLoc) ? t('screen.dcWheel.onHill', { hex: hexLabel(hex) }) : t('screen.dcWheel.onLoc', { hex: hexLabel(hex), loc: locName(l) }), () => run(p, true), { icon: '✸', disabled: !!why, hint: why ?? t('screen.dcWheel.locHint') });
             }),
           });
           return;
@@ -4329,17 +4997,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setWheel({
             hex,
             at: e.screen,
-            title: `DC on ${hexLabel(hex)}`,
+            title: t('screen.dcWheel.title', { hex: hexLabel(hex) }),
             items: [
-              action(`DC on ${hexLabel(hex)} · ${entry} MF`, place, { icon: '✸', disabled: !!cost, hint: cost ?? `Place the DC in the Location: it attacks everything there in the Advancing Fire Phase (30 FP${known ? ', the fortified TEM' : ''})` }),
-              action(`Breach ${hexLabel(hex)}/${hexLabel(ms.hex)} · 1 MF`, () => run({ type: 'move.breach', dc: dc.id, target: hex }, true), {
+              action(t('screen.dcWheel.onHexMf', { hex: hexLabel(hex), mf: entry }), place, { icon: '✸', disabled: !!cost, hint: cost ?? t(known ? 'screen.dcWheel.placeHintFortified' : 'screen.dcWheel.placeHint') }),
+              action(t('screen.dcWheel.breach', { hex: hexLabel(hex), from: hexLabel(ms.hex) }), () => run({ type: 'move.breach', dc: dc.id, target: hex }, true), {
                 icon: '⟋',
                 disabled: !!breachWhy,
                 hint:
                   breachWhy ??
                   (known
-                    ? 'Place the DC against the hexside: in the AFPh a NMC or better Breaches it and the same DR attacks the units inside as Area Fire; then Infantry may enter through it (ASLRB B23.9221)'
-                    : 'Place the DC against the hexside, not knowing whether the Location is fortified: in the AFPh the DR takes the fortified TEM; a NMC or better Breaches a Fortified Location, and shows it, or shows that it is not fortified; the same DR attacks the units inside as Area Fire (ASLRB B23.9221)'),
+                    ? t('screen.dcWheel.breachHintKnown')
+                    : t('screen.dcWheel.breachHint')),
               }),
             ],
           });
@@ -4357,10 +5025,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         setWheel({
           hex,
           at: e.screen,
-          title: `Into ${hexLabel(hex)}`,
+          title: t('screen.moveWheel.into', { hex: hexLabel(hex) }),
           items: [
-            action(`Along the trench into the bunker (${env.query('move.stepCost', { ms, to: into }, 1)} MF)`, () => run({ type: 'move.step', to: into }, true), { icon: '⌂', hint: 'As if the bunker were a trench: one MF, no FFNAM, FFMO or Snap Shot (ASLRB B30.8, B27.54)' }),
-            ...(legal.some((a) => a.type === 'move.step' && a['to'] === hex) ? [action(`Into ${hexLabel(hex)} (${stepCostOf(hex) ?? '?'} MF)`, () => run({ type: 'move.step', to: hex }, true), { icon: '➜', hint: 'Onto the ground of the hex, outside the pillbox' })] : []),
+            action(t('screen.moveWheel.bunker', { mf: env.query('move.stepCost', { ms, to: into }, 1) }), () => run({ type: 'move.step', to: into }, true), { icon: '⌂', hint: t('screen.moveWheel.bunkerHint') }),
+            ...(legal.some((a) => a.type === 'move.step' && a['to'] === hex) ? [action(t('screen.moveWheel.intoMf', { hex: hexLabel(hex), mf: stepCostOf(hex) ?? '?' }), () => run({ type: 'move.step', to: hex }, true), { icon: '➜', hint: t('screen.moveWheel.groundHint') })] : []),
           ],
         });
         return;
@@ -4381,12 +5049,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       // Full ASL Infantry OVR (ASLRB A4.15): into a lone Known enemy SMC's Location, the NTC chosen on the wheel.
       const ovr = fullAslRules && !ms.vehicle && ms.hex !== hex ? ovrStep(env, ms, hex, (a) => plain(session.check(a))) : null;
       if (ovr) {
-        if (ovr.refusal || !ovr.options.length) setError(ovr.refusal ?? 'No Infantry OVR there');
+        if (ovr.refusal || !ovr.options.length) setError(ovr.refusal ?? t('screen.ovr.none'));
         else if (ovr.options.length === 1 || !e.screen) run(ovr.options[0]!.action, true);
         else {
           setPeek(null);
           setSelectedHex(hex);
-          setWheel({ hex, at: e.screen, title: `Into ${hexLabel(hex)}`, items: ovr.options.map((o) => action(o.label, () => run(o.action, true), { icon: '⚔', hint: o.hint })) });
+          setWheel({ hex, at: e.screen, title: t('screen.moveWheel.into', { hex: hexLabel(hex) }), items: ovr.options.map((o) => action(o.label, () => run(o.action, true), { icon: '⚔', hint: o.hint })) });
         }
         return;
       }
@@ -4396,7 +5064,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (minNote && e.screen) {
           setPeek(null);
           setSelectedHex(hex);
-          setWheel({ hex, at: e.screen, title: `Into ${hexLabel(hex)}`, items: [action(minNote, () => run({ type: 'move.step', to: hex }, true), { icon: '➜', hint: 'One hex as the whole MPh, at any cost; it counts the full cost as spent (ASLRB A4.134)' })] });
+          setWheel({ hex, at: e.screen, title: t('screen.moveWheel.into', { hex: hexLabel(hex) }), items: [action(minNote, () => run({ type: 'move.step', to: hex }, true), { icon: '➜', hint: t('screen.moveWheel.minimumMoveHint') })] });
           return;
         }
         // Along the road into a Woods-Road hex: the road or its woods (SK1 1.1.1).
@@ -4416,7 +5084,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         return;
       }
       if (legal.some((a) => a.type === 'move.manhandle' && a['to'] === hex)) {
-        run({ type: 'move.manhandle', to: hex }, true);
+        // A successful push may turn the Gun at the same time (SK4 6.5); full ASL may also offer more than one way to push
+        // into the hex (its woods, a Low Ammo counter first; ASLRB C10.3): the wheel asks which.
+        const pushes = pushWheelItems(hex);
+        if (e.screen && pushes.length) {
+          setPeek(null);
+          setSelectedHex(hex);
+          setWheel({ hex, at: e.screen, title: t('screen.pushWheel.title', { hex: hexLabel(hex) }), items: pushes });
+        } else run({ type: 'move.manhandle', to: hex }, true);
         return;
       }
       // A moving vehicle: clicking a neighbouring hex it cannot drive into turns the hull toward it (1 MP per hexspine).
@@ -4431,7 +5106,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       // A hex the stack could step into but may not (stacking limit, MF, enemy units, Bog ...):
       // say why, then carry on to look at the hex as any other click would.
       if (stepTarget(ms, hex)) {
-        const why = plain(session.check({ type: 'move.step', to: hex }));
+        const push = pushRefusal(ms, hex, (a) => session.check(a));
+        const why = plain(push !== undefined ? push : session.check({ type: 'move.step', to: hex }));
         if (why) setError(why);
       }
     }
@@ -4454,7 +5130,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         }
         const why = routRefusals(routing.unit, hex)[0];
         if (why) {
-          setError(`${pieceLabel(env, state.pieces[routing.unit]!)} cannot rout into ${hexLabel(hex)}: ${why}${pbBarNote(hex)}`);
+          setError(routRefusedText(routing.unit, hex, why));
           return;
         }
       } else if (selected.size >= 1) {
@@ -4477,14 +5153,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (lowCrawl && !routing) {
           const walker = units.find((u) => routStepTo(u, hex, false));
           if (walker) {
-            setError(plain(session.check({ type: 'rout.step', unit: walker, to: hex, lowCrawl: true })) ?? `${pieceLabel(env, state.pieces[walker]!)} cannot Low Crawl into ${hexLabel(hex)}`);
+            setError(plain(session.check({ type: 'rout.step', unit: walker, to: hex, lowCrawl: true })) ?? t('screen.rout.cannotLowCrawl', { unit: pieceLabel(env, state.pieces[walker]!), hex: hexLabel(hex) }));
             return;
           }
         }
         // A hex beside the unit that is not a rout step: say why rather than leave the click unanswered.
         const refused = units.map((u) => ({ u, why: routRefusals(u, hex)[0] })).find((r) => r.why);
         if (refused) {
-          setError(`${pieceLabel(env, state.pieces[refused.u]!)} cannot rout into ${hexLabel(hex)}: ${refused.why}${pbBarNote(hex)}`);
+          setError(routRefusedText(refused.u, hex, refused.why!));
           return;
         }
       }
@@ -4504,8 +5180,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             hex,
             at: e.screen,
             items: [
-              action(`Advance into ${hexLabel(hex)}`, () => run({ type: 'advance', units, to: advTo }), { icon: '➜', hint: `On top of the ${name}` }),
-              action(`Advance beneath the ${name}`, () => run({ type: 'advance', units, to: advTo, beneath: true }), { icon: '⌂', hint: 'Beneath it at once, an enemy-held one included: capacity is per side (ASLRB B27.44, A4.7)' }),
+              action(t('screen.advance.into', { hex: hexLabel(hex) }), () => run({ type: 'advance', units, to: advTo }), { icon: '➜', hint: t('screen.advance.onTop', { name }) }),
+              action(t('screen.advance.beneath', { name }), () => run({ type: 'advance', units, to: advTo, beneath: true }), { icon: '⌂', hint: t('screen.advance.beneathHint') }),
             ],
           });
           return;
@@ -4531,7 +5207,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setPeek(null);
           setSelectedHex(hex);
           if (e.screen) setWheel({ hex, at: e.screen });
-          else setError('Enemy units on more than one level: right-click the hex to choose which Location');
+          else setError(t('screen.fire.severalLevels'));
           return;
         }
         const at = firstFireLoc ?? locs[0] ?? hex;
@@ -4541,7 +5217,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setPeek(null);
           setSelectedHex(hex);
           if (e.screen) setWheel({ hex, at: e.screen });
-          else setError('Several enemy vehicles here: right-click the hex to choose which one to aim at');
+          else setError(t('screen.fire.severalVehicles'));
           return;
         }
         if (gunShot) {
@@ -4562,7 +5238,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           setPeek(null);
           setSelectedHex(hex);
           if (e.screen) setWheel({ hex, at: e.screen });
-          else setError('Several AFVs here: right-click the hex to choose which the Flamethrower attacks');
+          else setError(t('screen.fire.severalAfvsFt'));
           return;
         }
         if (declared) fireAt(at, ftAfvs[0]);
@@ -4570,7 +5246,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         return;
       }
       if (declared) {
-        if (gunShot?.targetType === 'VTT' && hex !== gunHexOf(env, gunShot.gun)) setError('No enemy vehicle there to aim at');
+        if (gunShot?.targetType === 'VTT' && hex !== gunHexOf(env, gunShot.gun)) setError(t('screen.fire.noVehicle'));
         // The fire group is committed: clicking around only looks at hexes. An Area Target Type Gun
         // shot may go at any hex: the click previews it, the panel's Fire button shoots.
         if (gunShot?.targetType === 'ATT') setTarget(hex);
@@ -4645,11 +5321,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const allErr = session.check({ type: 'move.step', to: hex, declared: left });
     // A 5/8" Dummy stack moving as a vehicle takes no Bog Check (ASLRB A12.11): no vehicle to bog.
     const dummy = isCz(v);
-    const bog = (halfMp: boolean) => (dummy ? 'no Bog Check (a Dummy stack)' : `Bog Check ${sign(env.query('vehicle.bogDrm', { vehicle: v.id, hex, halfMp }, 0))} DRM`);
+    const bog = (halfMp: boolean) => (dummy ? t('screen.woodsEntry.noBog') : t('screen.woodsEntry.bog', { drm: sign(env.query('vehicle.bogDrm', { vehicle: v.id, hex, halfMp }, 0)) }));
     const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
     return [
-      action(`Enter at half MP (${half} MP)`, () => run({ type: 'move.step', to: hex }, true), { icon: '½', hint: `${bog(true)}; ${left - half} MP left after it (SK4 1.1.1)` }),
-      action(`Enter with all MP (${left} MP)`, () => run({ type: 'move.step', to: hex, declared: left }, true), { icon: '■', disabled: !!allErr, hint: allErr ?? `${bog(false)}; uses every MP it has left, and it may still stop (SK4 1.1.1)` }),
+      action(t('screen.woodsEntry.half', { mp: half }), () => run({ type: 'move.step', to: hex }, true), { icon: '½', hint: t('screen.woodsEntry.halfHint', { bog: bog(true), left: left - half }) }),
+      action(t('screen.woodsEntry.all', { mp: left }), () => run({ type: 'move.step', to: hex, declared: left }, true), { icon: '■', disabled: !!allErr, hint: allErr ?? t('screen.woodsEntry.allHint', { bog: bog(false) }) }),
     ];
   };
 
@@ -4662,25 +5338,25 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const roadOrWoods = (road: number, woods: number, go: (woods: boolean) => void, routing: boolean, orchard = false): WheelItem[] =>
     orchard
       ? [
-          action(`Along the road (${road} MF)`, () => go(false), {
+          action(t('screen.roadOrWoods.road', { mf: road }), () => go(false), {
             icon: '═',
-            hint: 'Keeps the road bonus. Against Defensive First Fire: -1 FFMO from a firer whose LOS stays on the road in this hex (SK4 1.1.1 Orchard-Road)',
+            hint: t('screen.roadOrWoods.orchardRoadHint'),
           }),
-          action(`Into the orchard (${woods} MF)`, () => go(true), {
+          action(t('screen.roadOrWoods.orchard', { mf: woods }), () => go(true), {
             icon: '♣',
-            hint: 'Not Open Ground: no FFMO; gives up the road bonus (SK4 1.1.1 Roads, ASLRB B3.43)',
+            hint: t('screen.roadOrWoods.orchardHint'),
           }),
         ]
       : [
-          action(`Along the road (${road} MF)`, () => go(false), {
+          action(t('screen.roadOrWoods.road', { mf: road }), () => go(false), {
             icon: '═',
             hint: routing
-              ? 'Open to Interdiction here, unless the enemy sees the hex through its trees (SK1 1.1.1, 3.6)'
-              : 'Keeps the road bonus. Against Defensive First Fire: no Woods TEM and -1 FFMO, unless the firer sees the hex through its trees (SK1 1.1.1)',
+              ? t('screen.roadOrWoods.roadRoutHint')
+              : t('screen.roadOrWoods.roadHint'),
           }),
-          action(`Into the woods (${woods} MF)`, () => go(true), {
+          action(t('screen.roadOrWoods.woods', { mf: woods }), () => go(true), {
             icon: '♣',
-            hint: routing ? 'Not open to Interdiction here (SK1 1.1.1)' : '+1 Woods TEM against Defensive First Fire; gives up the road bonus (SK1 1.1.1, 3.3)',
+            hint: routing ? t('screen.roadOrWoods.woodsRoutHint') : t('screen.roadOrWoods.woodsHint'),
           }),
         ];
   /** The road-or-woods choice for the moving stack's step into `hex`, when both are open to it. */
@@ -4690,6 +5366,40 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!steps.some((a) => !a['woods']) || !steps.some((a) => a['woods'])) return null;
     const cost = (woods: boolean) => env.query('move.stepCost', { ms, to: hex, ...(woods ? { woods } : {}) }, 0);
     return roadOrWoods(cost(false), cost(true), (woods) => run({ type: 'move.step', to: hex, ...(woods ? { woods: true } : {}) }, true), false, isOrchardRoad(env, hex));
+  };
+  /**
+   * The ways the stack pushing a Gun may push it into `hex` (full ASL, ASLRB C10.3): along the road or into the woods of a
+   * Woods-Road hex, each plain or with a Low Ammo counter placed on the Gun first (-2). Null when there is only one.
+   */
+  const pushEntries = (hex: HexId): WheelItem[] | null => {
+    if (!ms?.manhandle || !ms.hex) return null;
+    const pushes = legal.filter((a) => a.type === 'move.manhandle' && a['to'] === hex);
+    if (pushes.length < 2) return null;
+    const g = state.pieces[ms.manhandle.gun];
+    const gunName = pieceLabel(env, g).replace(/^\S+ /, '');
+    const woodsChoice = pushes.some((a) => a['woods']);
+    const drmOf = (a: Action) => {
+      const woods = !!a['woods'];
+      const viaRoad = !woods && env.query('manhandle.roadRate', { ms, to: hex }, false);
+      const cost = pushCostOf(env, ms, hex, woods);
+      const d = env.query('manhandle.drm', { gun: ms.manhandle!.gun, units: ms.units, from: ms.hex!, to: hex, cost, ...(viaRoad ? { viaRoad } : {}) }, 0) + (a['lowAmmo'] ? -2 : 0);
+      return { cost, drm: `${d >= 0 ? '+' : ''}${d}` };
+    };
+    return pushes.map((a) => {
+      const { cost, drm } = drmOf(a);
+      const where = woodsChoice ? t(a['woods'] ? 'screen.pushWheel.woods' : 'screen.pushWheel.road') : '';
+      const label = a['lowAmmo'] ? t('screen.pushWheel.lowAmmo', { gun: gunName, where, mf: cost, drm }) : t('screen.pushWheel.push', { where, mf: cost, drm });
+      return action(label.trim(), () => run({ type: 'move.manhandle', to: hex, ...(a['woods'] ? { woods: true } : {}), ...(a['lowAmmo'] ? { lowAmmo: true } : {}) }, true), {
+        icon: a['lowAmmo'] ? '▼' : a['woods'] ? '♣' : '➜',
+        hint: a['lowAmmo'] ? t('screen.pushWheel.lowAmmoHint') : t('screen.pushWheel.pushHint'),
+      });
+    });
+  };
+  /** The push wheel for `hex`: full ASL's ways to push (C10.3) when there are several, else the plain push; then push and turn (SK4 6.5). */
+  const pushWheelItems = (hex: HexId): WheelItem[] => {
+    const plainAndTurn = manhandleEntries(hex);
+    const ways = pushEntries(hex);
+    return ways ? [...ways, ...plainAndTurn.slice(1)] : plainAndTurn;
   };
   /** The road-or-woods choice for a rout step of `unit` into `hex`, when both are open to it. */
   const woodsRoadRout = (unit: PieceId, hex: HexId, leaders: PieceId[] = []): WheelItem[] | null => {
@@ -4706,20 +5416,39 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const firstFireMoveText = (where: string): string => {
     // Full ASL: the Wire Exit drs the DEFENDER is entitled to see before he fires (ASLRB B26.4).
     const drs = fullAslRules ? lastWireExit(env) : null;
-    if (drs) return `Enemy units made their Wire Exit dr in ${where}: ${wireDrText(drs)} (ASLRB B26.4).`;
+    if (drs) return t('screen.firstFire.wireExit', { where, drs: wireDrText(drs) });
     // Full ASL: the minefield attacks the stack has just survived on this step (ASLRB B28.41; resolved before any First Fire).
     const mines = fullAslRules ? lastMineAttacks(env) : [];
-    if (mines.length) return `Enemy units moving in ${where} survived a minefield attack ${mines.map((m) => `${m.way === 'exit' ? 'leaving' : 'entering'} ${hexLabel(m.hex)}`).join(' and ')}.`;
+    if (mines.length) return t('screen.firstFire.mines', { where, attacks: mines.map((m) => t(m.way === 'exit' ? 'screen.firstFire.mineLeaving' : 'screen.firstFire.mineEntering', { hex: hexLabel(m.hex) })).join(t('screen.firstFire.minesJoin')) });
     const rb = roadblockCrossed();
-    if (rb) return `Enemy units are crossing the roadblock ${rb} into ${where} (+1 MF; the +2 wall TEM against a firer without Wall Advantage over it, ASLRB B29.3, B9.31).`;
+    if (rb) return t('screen.firstFire.roadblock', { roadblock: rb, where });
     const se = ms && fullAslRules ? stackEntrenchment(env, ms) : null;
     const trail = ms?.trail ?? [];
     const inPlace = !!ms?.hex && trail.length > 0 && trail[trail.length - 1]!.hex === ms.hex && (ms.hexesEntered === 0 || trail.filter((t) => t.hex === ms.hex).length >= 2);
     if (se && inPlace) {
       const name = entrenchmentName(se.counter);
-      return se.beneath ? `Enemy units are going beneath the ${name} in ${where} (+2 TEM and no FFMO once there, ASLRB B27.3, B27.42).` : `Enemy units are climbing out of the ${name} in ${where} (no TEM on top; FFMO in Open Ground, ASLRB B27.42).`;
+      return se.beneath ? t('screen.firstFire.goingBeneath', { name, where }) : t('screen.firstFire.climbingOut', { name, where });
     }
-    return `Enemy units are moving in ${where}${se?.beneath ? ` beneath the ${entrenchmentName(se.counter)} (+2 TEM, no FFMO)` : ''}.`;
+    const movers = movingUnitsText();
+    if (se?.beneath) {
+      const name = entrenchmentName(se.counter);
+      return movers ? t('screen.firstFire.unitsMovingBeneath', { units: movers.list, count: movers.count, where, name }) : t('screen.firstFire.movingBeneath', { where, name });
+    }
+    return movers ? t('screen.firstFire.unitsMoving', { units: movers.list, count: movers.count, where }) : t('screen.firstFire.moving', { where });
+  };
+  /**
+   * Who is moving, for the First Fire prompt: a stack may move into a hex where others of its side already stand, and only
+   * the movers may be fired at as they move. Names the units this player knows; concealed ones stay "?" (SK4 8.3).
+   */
+  const movingUnitsText = (): { list: string; count: number } | null => {
+    const ids = ((decision?.data?.['units'] as PieceId[] | undefined) ?? []).filter((id) => state.pieces[id]);
+    if (!ids.length) return null;
+    const known = ids.filter((id) => isKnownTo(env, state.pieces[id]!, owner ?? null));
+    const names = known.map((id) => pieceLabel(env, state.pieces[id]!));
+    const hidden = ids.length - known.length;
+    if (hidden) names.push(t('screen.firstFire.concealedUnits', { count: hidden }));
+    const list = names.length > 1 ? t('screen.list.and', { list: names.slice(0, -1).join(', '), last: names[names.length - 1]! }) : names[0]!;
+    return { list, count: ids.length };
   };
   /** A moving stack clicking a foxhole or trench hex it may also enter beneath (ASLRB B27.4, B27.54): the plain step or the combined one. */
   const askBeneath = (hex: HexId, at: { x: number; y: number } | undefined) => {
@@ -4731,11 +5460,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const trench = !!ms.ent && ent.kind !== 'foxhole';
     const items: WheelItem[] = [
       ...(plainCost !== null
-        ? [action(`Enter ${hexLabel(hex)}${plainCost !== undefined ? ` (${plainCost} MF)` : ''}`, () => run({ type: 'move.step', to: hex }, true), { icon: '➜', hint: `On top of the ${name}: First Fire and FFMO as usual` })]
+        ? [action(plainCost !== undefined ? t('screen.beneath.enterMf', { hex: hexLabel(hex), mf: plainCost }) : t('screen.beneath.enter', { hex: hexLabel(hex) }), () => run({ type: 'move.step', to: hex }, true), { icon: '➜', hint: t('screen.beneath.onTopHint', { name }) })]
         : []),
-      action(trench ? `Along the trench into ${hexLabel(hex)} (${stepCostOf(hex, true) ?? 1} MF)` : `Enter and go beneath the ${name} (${stepCostOf(hex, true) ?? '?'} MF)`, () => run({ type: 'move.step', to: hex, beneath: true }, true), {
+      action(trench ? t('screen.beneath.alongTrench', { hex: hexLabel(hex), mf: stepCostOf(hex, true) ?? 1 }) : t('screen.beneath.goBeneath', { name, mf: stepCostOf(hex, true) ?? '?' }), () => run({ type: 'move.step', to: hex, beneath: true }, true), {
         icon: '⌂',
-        hint: trench ? 'Connecting trenches: one MF whatever the terrain, beneath throughout, no FFNAM, FFMO or Snap Shot (ASLRB B27.54)' : 'One expenditure: no First Fire in between, +2 TEM and no FFMO once beneath; Residual FP and Snap Shots still hit on the way in (ASLRB B27.4)',
+        hint: trench ? t('screen.beneath.alongTrenchHint') : t('screen.beneath.goBeneathHint'),
       }),
     ];
     setPeek(null);
@@ -4756,16 +5485,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const items: WheelItem[] = [];
     for (const c of choices) {
       if (c.mines === null) {
-        items.push(action(`Enter ${hexLabel(hex)} (minefield attack)${plainWhy ? '' : ` · ${stepCostOf(hex) ?? '?'} ${ms.vehicle ? 'MP' : 'MF'}`}`, () => run({ type: 'move.step', to: hex }, true), { icon: '✹', ...(plainWhy ? { disabled: true, hint: plainWhy } : { hint: 'The minefield attacks the stack on entry, and again when it leaves (ASLRB B28.41)' }) }));
+        items.push(action(plainWhy ? t('screen.minefield.enter', { hex: hexLabel(hex) }) : t(ms.vehicle ? 'screen.minefield.enterMp' : 'screen.minefield.enterMf', { hex: hexLabel(hex), cost: stepCostOf(hex) ?? '?' }), () => run({ type: 'move.step', to: hex }, true), { icon: '✹', ...(plainWhy ? { disabled: true, hint: plainWhy } : { hint: t('screen.minefield.enterHint') }) }));
       } else if (c.mines === 'tb') {
         const why = c.reason ?? plain(session.check({ type: 'move.step', to: hex, mines: 'tb' }));
         const cost = why ? null : env.query('move.stepCost', { ms, to: hex, mines: 'tb' }, 1);
-        items.push(action(`Enter along the TB (2× ${ms.vehicle ? 'MP' : 'MF'}, no attack${ms.vehicle ? '' : ', −1 to First Fire'})${cost !== null ? ` · ${cost}` : ''}`, () => run({ type: 'move.step', to: hex, mines: 'tb' }, true), { icon: '⟿', ...(why ? { disabled: true, hint: why } : { hint: 'Twice the normal cost across a Trail Break hexside, free of minefield attack (ASLRB B28.61, B13.4212)' }) }));
+        items.push(action(cost !== null ? t(ms.vehicle ? 'screen.minefield.tbVehicleCost' : 'screen.minefield.tbCost', { cost }) : t(ms.vehicle ? 'screen.minefield.tbVehicle' : 'screen.minefield.tb'), () => run({ type: 'move.step', to: hex, mines: 'tb' }, true), { icon: '⟿', ...(why ? { disabled: true, hint: why } : { hint: t('screen.minefield.tbHint') }) }));
       } else {
         const why = c.reason ?? plain(session.check({ type: 'move.step', to: hex, mines: 'clear' }));
         const entry = mineSideToward(statics.map, hex, ms.hex);
         if (why || entry === null) {
-          items.push(action('Enter and clear (all MF, TI, partial TB)', () => undefined, { icon: '🧹', disabled: true, hint: why ?? 'Not from here' }));
+          items.push(action(t('screen.minefield.clear'), () => undefined, { icon: '🧹', disabled: true, hint: why ?? t('screen.minefield.notFromHere') }));
           continue;
         }
         // The TB's second hexside is the clearing player's choice, made now (ASLRB B24.74); the partial TB's is the first.
@@ -4775,9 +5504,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const pair: [number, number] = entry < k ? [entry, k] : [k, entry];
             const bad = plain(session.check({ type: 'move.step', to: hex, mines: 'clear', hexsides: pair }));
             const nb = statics.map.neighbors(hex).find((n) => mineSideToward(statics.map, hex, n) === k);
-            return action(`TB out toward ${nb ? hexLabel(nb) : `hexside ${k}`}`, () => run({ type: 'move.step', to: hex, mines: 'clear', hexsides: pair }, true), { icon: '⟋', ...(bad ? { disabled: true, hint: bad } : { hint: `If cleared, a Trail Break from the ${hexLabel(ms.hex!)} hexside to this one` }) });
+            return action(nb ? t('screen.minefield.tbToward', { hex: hexLabel(nb) }) : t('screen.minefield.tbTowardSide', { side: k }), () => run({ type: 'move.step', to: hex, mines: 'clear', hexsides: pair }, true), { icon: '⟋', ...(bad ? { disabled: true, hint: bad } : { hint: t('screen.minefield.tbTowardHint', { hex: hexLabel(ms.hex!) }) }) });
           });
-        items.push(group('Enter and clear (all MF, TI, partial TB)', kids, { icon: '🧹', hint: 'Free of attack: every MF spent entering, TI; a Final DR ≤ 2 at the end of the CCPh places the TB (ASLRB B24.74)' }));
+        items.push(group(t('screen.minefield.clear'), kids, { icon: '🧹', hint: t('screen.minefield.clearHint') }));
       }
     }
     setPeek(null);
@@ -4797,12 +5526,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const into = pillboxLoc(hex);
       const why = plain(session.check({ type: 'rout.step', unit, to: into, ...extra }));
       const items: WheelItem[] = [
-        ...(session.check({ type: 'rout.step', unit, to: hex, ...extra }) === null ? [action(`Rout into ${hexLabel(hex)}`, () => run({ type: 'rout.step', unit, to: hex, ...extra }), { icon: '➜', hint: 'Onto the ground of the hex, outside the pillbox: open to Interdiction as its terrain says' })] : []),
-        ...(ent && session.check({ type: 'rout.step', unit, to: hex, beneath: true, ...extra }) === null ? [action(`Rout beneath the ${entrenchmentName(ent)} (+${entrenchmentMf(env, hex, owner!)} MF)`, () => run({ type: 'rout.step', unit, to: hex, beneath: true, ...extra }), { icon: '⌂', hint: 'The extra MF paid on entering: no Interdiction in this hex (ASLRB B27.41)' })] : []),
-        action(`Rout into the pillbox (+${pillboxMf(env, pb, owner!)} MF, no Interdiction here)`, () => run({ type: 'rout.step', unit, to: into, ...extra }), {
+        ...(session.check({ type: 'rout.step', unit, to: hex, ...extra }) === null ? [action(t('screen.routWheel.into', { hex: hexLabel(hex) }), () => run({ type: 'rout.step', unit, to: hex, ...extra }), { icon: '➜', hint: t('screen.routWheel.groundHint') })] : []),
+        ...(ent && session.check({ type: 'rout.step', unit, to: hex, beneath: true, ...extra }) === null ? [action(t('screen.routWheel.beneath', { name: entrenchmentName(ent), mf: entrenchmentMf(env, hex, owner!) }), () => run({ type: 'rout.step', unit, to: hex, beneath: true, ...extra }), { icon: '⌂', hint: t('screen.routWheel.beneathHint') })] : []),
+        action(t('screen.routWheel.pillbox', { mf: pillboxMf(env, pb, owner!) }), () => run({ type: 'rout.step', unit, to: into, ...extra }), {
           icon: '⌂',
           disabled: !!why,
-          hint: why ?? 'A building for rout: the hex and the pillbox in one expenditure, so no Interdiction in this hex; its MF does not count toward the nearest building (ASLRB B30.5, B30.41, A10.531)',
+          hint: why ?? t('screen.routWheel.pillboxHint'),
         }),
       ];
       setPeek(null);
@@ -4813,8 +5542,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (!ent || session.check({ type: 'rout.step', unit, to: hex, beneath: true, ...extra }) !== null) return false;
     const name = entrenchmentName(ent);
     const items: WheelItem[] = [
-      ...(session.check({ type: 'rout.step', unit, to: hex, ...extra }) === null ? [action(`Rout into ${hexLabel(hex)}`, () => run({ type: 'rout.step', unit, to: hex, ...extra }), { icon: '➜', hint: `Through the hex on top of the ${name}: open to Interdiction as its terrain says` })] : []),
-      action(`Rout beneath the ${name} (+${entrenchmentMf(env, hex, owner!)} MF)`, () => run({ type: 'rout.step', unit, to: hex, beneath: true, ...extra }), { icon: '⌂', hint: 'The extra MF paid on entering: no Interdiction in this hex (ASLRB B27.41)' }),
+      ...(session.check({ type: 'rout.step', unit, to: hex, ...extra }) === null ? [action(t('screen.routWheel.into', { hex: hexLabel(hex) }), () => run({ type: 'rout.step', unit, to: hex, ...extra }), { icon: '➜', hint: t('screen.routWheel.onTopHint', { name }) })] : []),
+      action(t('screen.routWheel.beneath', { name, mf: entrenchmentMf(env, hex, owner!) }), () => run({ type: 'rout.step', unit, to: hex, beneath: true, ...extra }), { icon: '⌂', hint: t('screen.routWheel.beneathHint') }),
     ];
     setPeek(null);
     setSelectedHex(hex);
@@ -4844,12 +5573,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const cave = caveFireTarget(env, hex, already);
     if (!cave) return [];
     const why = fireRefusal(buildDecl(cave));
-    const rule = caves?.rule ? ` (${caves.rule})` : '';
     return [
-      action(`Fire at ${locName(cave)}${enemyNames(cave) ? `: ${enemyNames(cave)}` : ''}`, () => fireAt(cave), {
+      action(enemyNames(cave) ? t('screen.fire.atLocNames', { loc: locName(cave), names: enemyNames(cave) }) : t('screen.fire.atLoc', { loc: locName(cave) }), () => fireAt(cave), {
         icon: '✦',
         disabled: !!why,
-        hint: why ?? `The Cave Location is a target of its own${rule}: a DC or FT attack that does not malfunction against a Cave with no unbroken enemy unit in it eliminates it, as does any HE, DC or FT KIA`,
+        hint: why ?? (caves?.rule ? t('screen.fire.caveHintRule', { rule: caves.rule }) : t('screen.fire.caveHint')),
       }),
     ];
   }
@@ -4878,7 +5606,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   /** Defensive First Fire at the moving stack: its Location, when it is in `hex` (full ASL: maybe an upper level). */
   const firstFireAt = (hex: HexId): string | null => (decision?.kind === 'firstFire' && ms?.hex === hex ? moveLoc(ms) : null);
   const locName = (l: string) =>
-    isCaveLoc(l) ? `the Cave in ${hexLabel(hexOfLoc(l))}` : l === connection ? 'the Connection Location' : isPillboxLoc(l) ? 'the pillbox' : levelOfLoc(l) ? `level ${levelOfLoc(l)}` : pillboxKnownToSide(env, l, owner ?? null) ? 'outside the pillbox' : 'the ground';
+    isCaveLoc(l) ? t('screen.loc.cave', { hex: hexLabel(hexOfLoc(l)) }) : l === connection ? t('screen.loc.connection') : isPillboxLoc(l) ? t('screen.loc.pillbox') : levelOfLoc(l) ? t('screen.loc.level', { level: levelOfLoc(l) }) : pillboxKnownToSide(env, l, owner ?? null) ? t('screen.loc.outsidePillbox') : t('screen.loc.ground');
   const enemyNames = (l: string) =>
     Object.values(shown.pieces)
       .filter((p) => p.side !== owner && p.loc.kind === 'hex' && locOf(shown, p) === l && !isWeaponDef(defOf(env, p)))
@@ -4889,20 +5617,21 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
    * so the target Location is a deliberate choice (ASLRB A2.8: an attack hits one Location).
    */
   function previewItems(hex: HexId, noFirers: boolean): WheelItem[] {
-    const hint = noFirers ? 'Select your firers first' : 'Show FP, column and DRM in the panel first';
+    const hint = noFirers ? t('screen.fire.selectFirersFirst') : t('screen.preview.hint');
     const locs = enemyLocsIn(hex);
     if (locs.length < 2) {
       const at = firstFireAt(hex) ?? locs[0] ?? hex;
-      const pb = isPillboxLoc(at) ? ` · Pillbox${enemyNames(at) ? '' : ' (contents unknown)'}` : '';
-      return [action(`Preview attack${pb}`, () => { setTarget(at); setSnapAim(false); setSprayWith(null); }, { icon: '◎', active: target === at && !snapAim, disabled: noFirers, hint: pb ? `Affects only the pillbox (ASLRB B30.34). ${hint}` : hint })];
+      const pb = isPillboxLoc(at) ? (enemyNames(at) ? t('screen.preview.pillbox') : t('screen.preview.pillboxUnknown')) : '';
+      return [action(pb ? t('screen.preview.attackAt', { label: pb }) : t('screen.preview.attack'), () => { setTarget(at); setSnapAim(false); setSprayWith(null); }, { icon: '◎', active: target === at && !snapAim, disabled: noFirers, hint: pb ? t('screen.preview.pillboxOnly', { hint }) : hint })];
     }
     // Full ASL (B30.34): an attack on a pillbox hex reaches the pillbox only when the pillbox is its target Location, and
     // the other way round; an Area Target Type shot reaches both (said in the ordnance panel).
     return locs.map((l) => {
       const names = enemyNames(l);
-      const label = isPillboxLoc(l) ? `Pillbox${names ? `: ${names}` : ' (contents unknown)'}` : `${locName(l) === 'outside the pillbox' ? 'Outside the pillbox' : locName(l)}: ${names}`;
-      const scope = isPillboxLoc(l) ? 'Affects only the pillbox (ASLRB B30.34). ' : locName(l) === 'outside the pillbox' ? 'Affects only units outside the pillbox (ASLRB B30.34). ' : '';
-      return action(`Preview attack · ${label}`, () => { setTarget(l); setSprayWith(null); }, { icon: '◎', active: target === l, disabled: noFirers, hint: `${scope}${hint}` });
+      const outside = !isPillboxLoc(l) && locName(l) === t('screen.loc.outsidePillbox');
+      const label = isPillboxLoc(l) ? (names ? t('screen.preview.pillboxNames', { names }) : t('screen.preview.pillboxUnknown')) : outside ? t('screen.preview.outsideNames', { names }) : t('screen.preview.locNames', { loc: locName(l), names });
+      const scoped = isPillboxLoc(l) ? t('screen.preview.pillboxOnly', { hint }) : outside ? t('screen.preview.outsideOnly', { hint }) : hint;
+      return action(t('screen.preview.attackAt', { label }), () => { setTarget(l); setSprayWith(null); }, { icon: '◎', active: target === l, disabled: noFirers, hint: scoped });
     });
   }
   /** Rout steps up or down the stairs of the unit's own hex (full ASL: rout by Location, ASLRB A10.51, B23.4). */
@@ -4912,20 +5641,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // S70 caves: into a cave or the Connection Location (a building for rout, SSR 2).
     const caveRouts = legal
       .filter((a) => a.type === 'rout.step' && a['unit'] === unit && !a['lowCrawl'] && (isCaveLoc(a['to'] as string) || a['to'] === connection))
-      .map((a) => action(`Rout into ${locName(a['to'] as string)}`, () => run(a, true), { icon: '◒', hint: a['to'] === connection ? 'Its sole action this phase: the rout ends there (S70 SSR 2)' : 'Into the Cave Location (S70 SSR 2)' }));
+      .map((a) => action(t('screen.routWheel.intoLoc', { loc: locName(a['to'] as string) }), () => run(a, true), { icon: '◒', hint: a['to'] === connection ? t('screen.routWheel.connectionHint') : t('screen.routWheel.caveHint') }));
     // Full ASL: into the pillbox of the unit's own hex, or out of it into the hex (B30.4, B30.5, B30.6).
     const inPb = state.pieces[unit] ? isPillboxLoc(locOf(state, state.pieces[unit]!) ?? '') : false;
     const pbRouts = legal
       .filter((a) => a.type === 'rout.step' && a['unit'] === unit && !a['lowCrawl'] && hexOfLoc(a['to'] as string) === at && (isPillboxLoc(a['to'] as string) || inPb) && !a['beneath'])
-      .map((a) => action(inPb ? 'Rout out of the pillbox · 1 MF' : 'Rout into the pillbox · 1 MF', () => run(a, true), { icon: inPb ? '⬆' : '⌂', hint: inPb ? 'Onto the ground of the hex, then on (ASLRB B30.4)' : 'A building for rout and rally: a broken unit inside is never forced to rout (ASLRB B30.5)' }));
+      .map((a) => action(inPb ? t('screen.routWheel.outOfPillbox') : t('screen.routWheel.intoPillbox'), () => run(a, true), { icon: inPb ? '⬆' : '⌂', hint: inPb ? t('screen.routWheel.outOfPillboxHint') : t('screen.routWheel.intoPillboxHint') }));
     return caveRouts.concat(pbRouts).concat(legal
       .filter((a) => a.type === 'rout.step' && a['unit'] === unit && !a['lowCrawl'] && !a['woods'] && hexOfLoc(a['to'] as string) === at && !isPillboxLoc(a['to'] as string) && !inPb)
       .map((a) => {
         const lv = levelOfLoc(a['to'] as string);
         const mf = env.query('rout.stairsMf', { unit, to: a['to'] as string }, 1);
-        return action(lv > from ? `Up the stairs to level ${lv} · ${mf} MF (B23.4)` : `Down the stairs${lv ? ` to level ${lv}` : ''} · ${mf} MF (B23.4)`, () => run(a, true), {
+        return action(lv > from ? t('screen.routWheel.stairsUp', { level: lv, mf }) : lv ? t('screen.routWheel.stairsDown', { level: lv, mf }) : t('screen.routWheel.stairsDownGround', { mf }), () => run(a, true), {
           icon: lv > from ? '▲' : '▼',
-          hint: 'A rout step to another Location of this hex (ASLRB A10.51: rout is by Location; B23.4: the stairs)',
+          hint: t('screen.routWheel.stairsHint'),
         });
       }));
   }
@@ -4944,30 +5673,30 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // is not left wondering why nothing is offered.
     if (phase === 'MPh' && !ms && units.length) {
       const why = plain(session.check({ type: 'move.start', units }));
-      out.push({ label: `Move ${units.length > 1 ? `these ${units.length}` : pieceLabel(env, state.pieces[units[0]!])} out…`, run: () => run({ type: 'move.start', units }, true), ...(why ? { disabled: true, hint: why } : {}) });
+      out.push({ label: units.length > 1 ? t('screen.connection.moveThese', { n: units.length }) : t('screen.connection.moveUnit', { unit: pieceLabel(env, state.pieces[units[0]!]) }), run: () => run({ type: 'move.start', units }, true), ...(why ? { disabled: true, hint: why } : {}) });
     }
     if (ms?.hex === connection) {
-      for (const a of legal.filter((x) => x.type === 'move.step')) out.push({ label: `Into ${locName(a['to'] as string)} · all MF`, run: () => run(a, true), hint: 'They emerge concealed (S70 SSR 2)' });
-      if (legal.some((a) => a.type === 'move.end')) out.push({ label: 'End move', run: () => run({ type: 'move.end' }) });
-      if (session.check({ type: 'move.cancel' }) === null) out.push({ label: 'Cancel move', run: () => run({ type: 'move.cancel' }), hint: 'No MF spent yet: they may still move later this phase' });
+      for (const a of legal.filter((x) => x.type === 'move.step')) out.push({ label: t('screen.connection.into', { loc: locName(a['to'] as string) }), run: () => run(a, true), hint: t('screen.connection.intoHint') });
+      if (legal.some((a) => a.type === 'move.end')) out.push({ label: t('screen.move.end'), run: () => run({ type: 'move.end' }) });
+      if (session.check({ type: 'move.cancel' }) === null) out.push({ label: t('screen.move.cancel'), run: () => cancelMove(), hint: t('screen.move.cancelHint') });
     }
     if (phase === 'APh' && units.length)
       for (const to of adjacentLocs(env, connection)) {
         const why = plain(session.check({ type: 'advance', units, to }));
-        out.push({ label: `Advance into ${locName(to)}`, run: () => run({ type: 'advance', units, to }), ...(why ? { disabled: true, hint: why } : {}) });
+        out.push({ label: t('screen.connection.advance', { loc: locName(to) }), run: () => run({ type: 'advance', units, to }), ...(why ? { disabled: true, hint: why } : {}) });
       }
     if (phase === 'RtPh')
-      for (const a of legal.filter((x) => x.type === 'rout.step' && inside.includes(x['unit'] as string) && !x['lowCrawl'])) out.push({ label: `Rout ${pieceLabel(env, state.pieces[a['unit'] as string])} into ${locName(a['to'] as string)}`, run: () => run(a, true) });
+      for (const a of legal.filter((x) => x.type === 'rout.step' && inside.includes(x['unit'] as string) && !x['lowCrawl'])) out.push({ label: t('screen.connection.rout', { unit: pieceLabel(env, state.pieces[a['unit'] as string]), loc: locName(a['to'] as string) }), run: () => run(a, true) });
     return out;
   }
 
   /** A scenario choice takes precedence over orders for the hex or counter (#373). */
   function pendingScenarioItems(): WheelItem[] | null {
     if (!owner || decision?.kind !== ONCE_DR_DECISION) return null;
-    const rule = onceDrRules(env).find((x) => x.index === decision.data?.['index'])?.q.rule ?? 'scenario choice';
-    return [action(`Resolve ${rule} first`, () => setSideCollapsed(false), {
+    const rule = onceDrRules(env).find((x) => x.index === decision.data?.['index'])?.q.rule ?? t('screen.scenarioChoice.fallback');
+    return [action(t('screen.scenarioChoice.resolveFirst', { rule }), () => setSideCollapsed(false), {
       icon: '?',
-      hint: 'Choose “Make the dr” or “Not this turn” in the Orders panel before continuing the phase.',
+      hint: t('screen.scenarioChoice.resolveHint'),
     })];
   }
 
@@ -4979,7 +5708,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   function sniperOrderGroup(hex: HexId, sides: SideId[]): WheelItem | null {
     if (!fullAslRules || placing || !sides.length) return null;
     const orders = sniperOrderEntries(env, hex, sides, (sd) => cz.prefs(sd)).map((e) => action(e.label, () => cz.setOrder(e.side, CZ_SIDE_KEY, e.patch), { icon: '◎', active: e.active, disabled: !!e.disabled, hint: e.disabled ?? e.hint }));
-    return orders.length ? group('Sniper orders…', orders, { icon: '◎', hint: 'How your side answers the Sniper windows when you are not asked: your own Sniper\'s forfeit, and the reveal and Sniper Check against the enemy Sniper (ASLRB A14.2, A14.21, A14.4)' }) : null;
+    return orders.length ? group(t('screen.sniper.orders'), orders, { icon: '◎', hint: t('screen.sniper.ordersHint') }) : null;
   }
 
   function wheelItems(hex: HexId): WheelItem[] {
@@ -4992,8 +5721,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const scenarioItems = pendingScenarioItems();
     if (scenarioItems) return scenarioItems;
     const own = selectableAt(hex);
-    // The units an order applies to: the current selection if it is (partly) in this hex, else the whole stack.
-    const chosen = [...selected].filter((id) => own.includes(id));
+    // The units an order applies to: the current selection if it is (partly) in this hex, else the whole stack; a "?"
+    // goes with the whole stack only (`orderUnits`, ASLRB A12.11).
+    const chosen = [...selected].some((id) => own.includes(id)) ? orderUnits(own, selected, (id) => isCz(state.pieces[id])) : [];
     const units = chosen.length ? chosen : own;
     const unitsHere = stackIn(shownEnv, hex).map((e) => e.piece);
     // Full ASL: a pillbox shown occupied holds enemy units though none is drawn (ASLRB B30.7).
@@ -5001,15 +5731,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // Full ASL: a pillbox the side has not been shown may be there (Q&A to A7 and B30: an IFT attack at a suspected one).
     const maybePillbox = fullAslRules && !!owner && isFireDecision && possiblePillbox(shownEnv, owner, hex);
     const possiblePillboxItem = () =>
-      action(`Fire at a possible pillbox in ${hexLabel(hex)}`, () => fireAt(pillboxLoc(hex)), {
+      action(t('screen.fire.possiblePillbox', { hex: hexLabel(hex) }), () => fireAt(pillboxLoc(hex)), {
         icon: '✦',
-        hint: 'An IFT attack at a pillbox you have not been shown but cannot rule out: if one is there and the attack comes through its Covered Arc, a PTC or better (or a result its Defense Modification turned to none) reveals it and attacks its contents; through its NCA, Small Arms, MG and IFE fire is NA. It reads alike whether a pillbox is there or not (ASLRB B30.7, B30.113, A12.33)',
+        hint: t('screen.fire.possiblePillboxHint'),
       });
-    const selectAll = action('Select stack', () => { setSelectedHex(hex); setSelected(new Set(stackPick(own))); }, { icon: '☰', hint: 'Select every unit here' });
+    const selectAll = action(t('screen.wheel.selectStack'), () => { setSelectedHex(hex); setSelected(new Set(stackPick(own))); }, { icon: '☰', hint: t('screen.wheel.selectStackHint') });
     // Full ASL: a squad that detonates a Set DC split outside the RPh (a setup Deploy, a guard's split): its owner records which
     // HS keeps the ability, on the HS's own hex (Q&A [An92] to ASLRB A23.7).
     for (const a of legal.filter((x) => x.type === 'dcSet.keep' && hexOfId(state, x['unit'] as string) === hex))
-      items.push(action(`${pieceLabel(env, state.pieces[a['unit'] as string]).replace(/^\S+ /, '')} keeps the Set DC detonation`, () => run(a), { icon: '▸', hint: `Record that this HS, and not the other, may detonate the Set DC in ${locWords(env, setDcRecordOf(env, a['dc'] as string)?.loc ?? '')}: the other HS never may (Q&A to ASLRB A23.7)` }));
+      items.push(action(t('screen.setDc.keeps', { unit: pieceLabel(env, state.pieces[a['unit'] as string]).replace(/^\S+ /, '') }), () => run(a), { icon: '▸', hint: t('screen.setDc.keepsHint', { loc: locWords(env, setDcRecordOf(env, a['dc'] as string)?.loc ?? '') }) }));
 
     for (const c of [scatterUi.confirm, entryUi.confirm, turnsUi.confirm, lengthUi.confirm, stretchUi.confirm]) {
       if (c) items.push(action(c.label, c.onClick, { icon: c.icon, disabled: !!c.blocked, hint: c.blocked ?? c.hint ?? c.label }));
@@ -5019,18 +5749,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const bffKind = bffWheelKind({ decisionKind: decision.kind, phase, moverHex: ms?.hex, vehicle: !!ms?.vehicle, hex, gunLinedUp: !!gunShot, mgMode: mode === 'bffMg' });
     if (bffKind) {
       if (bffKind === 'gun' && gunShot) {
-        const turn = caChangeFor(env, gunShot.gun, hex);
-        items.push(action(turn !== null ? 'Turn the turret and fire at this hex' : 'Fire at this hex', () => fireGunAt(hex), { icon: '✦', hint: turn !== null ? 'The target is outside the Turret Covered Arc: the turret turns first (To Hit DRM)' : 'Roll To Hit against this hex' }));
-        items.push(action('Preview shot', () => setTarget(hex), { icon: '◎', active: target === hex, hint: 'Show the To Hit number and DRM in the panel first' }));
-        items.push(action('Cancel shot', () => { setDeclared(false); setTarget(null); setGunShot(null); setSelected(new Set()); }, { icon: '✕' }));
+        const turn = caChangeFor(env, gunShot.gun, hex, gunSmcHelper());
+        items.push(action(turn !== null ? t('screen.gun.turnAndFire') : t('screen.gun.fireHere'), () => fireGunAt(hex), { icon: '✦', hint: turn !== null ? t('screen.gun.turnAndFireHint') : t('screen.gun.fireHereHint') }));
+        items.push(action(t('screen.gun.preview'), () => setTarget(hex), { icon: '◎', active: target === hex, hint: t('screen.gun.previewHint') }));
+        items.push(action(t('screen.gun.cancel'), () => { setDeclared(false); setTarget(null); setGunShot(null); setSelected(new Set()); }, { icon: '✕' }));
       } else {
-        items.push(action('Fire MGs at this hex', () => fireBffMgsAt(hex), { icon: '✦', hint: 'Half FP in the MPh, a quarter while not stopped; any MG whose arc misses the target stays silent (SK4 3.3.2.2, 7.8)' }));
-        items.push(action('Cancel MG fire', () => { setMode('normal'); setBffMgs([]); }, { icon: '✕' }));
+        items.push(action(t('screen.bff.fireMgs'), () => fireBffMgsAt(hex), { icon: '✦', hint: t('screen.bff.fireMgsHint') }));
+        items.push(action(t('screen.bff.cancel'), () => { setMode('normal'); setBffMgs([]); }, { icon: '✕' }));
       }
       return items;
     }
     if (fortifying && confirmFortify) {
-      items.push(action(confirmFortify.label, confirmFortify.onClick, { icon: '✔', disabled: !!confirmFortify.blocked, hint: confirmFortify.blocked ?? (fortOpen ? 'Lock in the fortified building' : 'Lock in the fortified buildings (secret)') }));
+      items.push(action(confirmFortify.label, confirmFortify.onClick, { icon: '✔', disabled: !!confirmFortify.blocked, hint: confirmFortify.blocked ?? (fortOpen ? t('screen.fortify.lockOpen') : t('screen.fortify.lockSecret')) }));
     }
     if (placing && confirmSetup) {
       const allPlaced = Object.keys(pending).length === todo.length;
@@ -5038,37 +5768,109 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         action(confirmSetup.label, confirmSetup.onClick, {
           icon: '✔',
           disabled: !!confirmSetup.blocked,
-          hint: confirmSetup.blocked ?? 'Lock in these positions',
+          hint: confirmSetup.blocked ?? t('screen.setup.lockIn'),
         }),
       );
-      items.push(action('Auto-place the rest', autoPlace, { icon: '⚡', disabled: allPlaced, hint: allPlaced ? 'Every counter is placed already: nothing is left to auto-place' : 'Put the remaining units in legal hexes' }));
+      items.push(action(t('screen.setup.autoPlace'), autoPlace, { icon: '⚡', disabled: allPlaced, hint: allPlaced ? t('screen.setup.autoPlaceAllPlaced') : t('screen.setup.autoPlaceHint') }));
+      // Full ASL: each 8-0 and 8-1 placed here may be made a Commissar, reversible until the setup is confirmed (ASLRB A25.22).
+      if (fullAslRules && placing.kind === 'setup')
+        for (const e of commissarSetupEntries(env, placing.owner, todo.filter((p) => hexOfLoc(pending[p.id] ?? '') === hex), pendingCommissars.filter((id) => !!pending[id])))
+          items.push(
+            action(e.label, () => { setPendingCommissars(e.on ? pendingCommissars.filter((id) => id !== e.unit) : [...pendingCommissars, e.unit]); setError(null); }, {
+              icon: '★',
+              active: e.on,
+              disabled: !!e.disabled,
+              hint: e.hint,
+            }),
+          );
       // Guns placed here: face them (a ring of hexspines on the map) and hide them where allowed.
       for (const g of gunTodo.filter((x) => swHexes[x.id] === hex)) {
-        items.push(
-          action(`Face ${pieceLabel(env, g).replace(/^\S+ /, '')} toward…`, () => setCaFor(g.id), {
-            icon: '◠',
-            hint: pendingCa[g.id] === undefined ? 'The Gun needs a Covered Arc: pick a hexspine on the map' : `Covered Arc: ${spineLabel(env, hex, pendingCa[g.id]!)} · pick a hexspine on the map`,
-          }),
-        );
+        // En portee the Gun faces over its vehicle's front or rear (ASLRB C10.5), chosen by its own entry; in tow it keeps
+        // the CA it is given, to be changed as it is unhooked (C10.12). Either way it is not Emplaced (C10.1, C11.3).
+        const carried = carryOf(g.id);
+        if (!carried?.portee)
+          items.push(
+            action(t('screen.setup.faceGun', { gun: pieceLabel(env, g).replace(/^\S+ /, '') }), () => setCaFor(g.id), {
+              icon: '◠',
+              hint: pendingCa[g.id] === undefined ? t('screen.setup.gunNeedsCa') : t('screen.setup.gunCa', { spine: spineLabel(env, hex, pendingCa[g.id]!) }),
+            }),
+          );
         // Where a special rule lets this stack set up hidden, its one "Set up hidden" entry covers the Gun too (below).
         const hipRefused = hipWhy(g.id);
         if (hipRefused !== undefined && !hiddenByRule.some((id) => swAssign[g.id] === id) && !todo.some((p) => hexOfLoc(pending[p.id] ?? '') === hex && hideable(p.id)))
           items.push(
-            action(pendingHip.has(g.id) ? 'Set up in the open' : 'Hidden Initial Placement', () => toggleHip(g.id), {
+            action(pendingHip.has(g.id) ? t('screen.setup.inTheOpen') : t('screen.setup.hip'), () => toggleHip(g.id), {
               icon: '?',
               active: pendingHip.has(g.id),
               disabled: !!hipRefused,
-              hint: hipRefused ?? (statics.scenario.ruleset === 'full-asl' ? 'The Gun and its crew stay off the board until they act, are found, or out of Concealment Terrain a Good Order enemy unit sees them (ASLRB A12.34)' : 'The Gun and its crew stay off the board until they fire, move or are found (SK4 6.4)'),
+              // Marked HIP, the entry undoes it: its tooltip says what setting up in the open means, not what HIP does.
+              hint: hipRefused ?? (pendingHip.has(g.id) ? t('screen.setup.inTheOpenHint') : statics.scenario.ruleset === 'full-asl' ? t('screen.setup.hipHintFull') : t('screen.setup.hipHint')),
             }),
           );
+        // Full ASL: a Gun that would set up Emplaced (manned by its crew) may set up without it (ASLRB C11.3); a recoilless
+        // rifle is never Emplaced (C11.3), so it has no such choice.
+        if (fullAslRules && !carried && swAssign[g.id] && !gunCrewRefusal(env, g.id, swAssign[g.id]) && (defOf(env, g) as { type?: string }).type !== 'RCL')
+          items.push(
+            action(unEmplaced.has(g.id) ? t('screen.setup.emplaced') : t('screen.setup.notEmplaced'), () => toggleEmplaced(g.id), {
+              icon: '⊓',
+              active: unEmplaced.has(g.id),
+              hint: unEmplaced.has(g.id) ? t('screen.setup.emplacedHint') : t('screen.setup.notEmplacedHint'),
+            }),
+          );
+        // Full ASL: a Gun may start hooked up to, or en portee on, a vehicle of the same setup in its hex (ASLRB C10.1,
+        // C10.5, C11.3). Each choice is greyed with its reason where the rules refuse it.
+        if (fullAslRules && swAssign[g.id])
+          for (const v of vehicleTodo.filter((x) => pending[x.id] && hexOfLoc(pending[x.id]!) === hex)) {
+            const carry = carryOf(g.id);
+            const gunName = pieceLabel(env, g).replace(/^\S+ /, '');
+            const vName = pieceLabel(env, v).replace(/^\S+ /, '');
+            const set = (c: { tow?: PieceId; portee?: PieceId; rear?: true } | null) => {
+              const { [g.id]: _, ...rest } = pendingCarry;
+              setPendingCarry(c ? { ...rest, [g.id]: c } : rest);
+              setError(null);
+            };
+            const refusal = (c: { tow?: PieceId; portee?: PieceId }) => {
+              const others = Object.fromEntries(Object.entries(gunsField).filter(([id]) => id !== g.id).map(([id, s]) => [id, s]));
+              return setupTowIllegal(env, placing.owner, { type: 'setup.place', placements: pending, sw: swAssign, guns: { ...others, [g.id]: { ca: pendingCa[g.id] ?? 0, ...c } } } as never, g.id);
+            };
+            const towing = carry?.tow === v.id;
+            const towWhy = towing ? null : refusal({ tow: v.id });
+            items.push(
+              action(towing ? t('screen.setup.unhookSetup', { gun: gunName, vehicle: vName }) : t('screen.setup.hookSetup', { gun: gunName, vehicle: vName }), () => set(towing ? null : { tow: v.id }), {
+                icon: '⛓',
+                active: towing,
+                disabled: !!towWhy,
+                hint: towWhy ?? (towing ? t('screen.setup.unhookSetupHint') : t('screen.setup.hookSetupHint')),
+              }),
+            );
+            if (!(defOf(env, g) as { portee?: unknown }).portee) continue;
+            const carried = carry?.portee === v.id;
+            const porteeWhy = carried ? null : refusal({ portee: v.id });
+            items.push(
+              action(carried ? t('screen.setup.unloadPorteeSetup', { gun: gunName, vehicle: vName }) : t('screen.setup.porteeSetup', { gun: gunName, vehicle: vName }), () => set(carried ? null : { portee: v.id }), {
+                icon: '▭',
+                active: carried,
+                disabled: !!porteeWhy,
+                hint: porteeWhy ?? (carried ? t('screen.setup.unloadPorteeSetupHint') : t('screen.setup.porteeSetupHint')),
+              }),
+            );
+            if (carried)
+              items.push(
+                action(carry?.rear ? t('screen.setup.porteeFront') : t('screen.setup.porteeRear'), () => set(carry?.rear ? { portee: v.id } : { portee: v.id, rear: true }), {
+                  icon: '↻',
+                  active: !!carry?.rear,
+                  hint: t('screen.setup.porteeFacingHint'),
+                }),
+              );
+          }
       }
       // Squads placed here that may deploy as they set up (SK4 8.4 Marines, an SSR, or full ASL A2.9): the same split
       // the setup panel offers, on the squad's own wheel.
       for (const p of todo.filter((x) => hexOfLoc(pending[x.id] ?? '') === hex && legal.some((a) => a.type === 'setup.deploy' && a['unit'] === x.id)))
         items.push(
-          action(`Deploy ${pieceLabel(env, p).replace(/^\S+ /, '')} into two half-squads`, () => run({ type: 'setup.deploy', unit: p.id }, true), {
+          action(t('screen.setup.deploy', { unit: pieceLabel(env, p).replace(/^\S+ /, '') }), () => run({ type: 'setup.deploy', unit: p.id }, true), {
             icon: '⑂',
-            hint: 'Replace this squad with two half-squads: the first keeps its hex and weapons, the second joins the tray (SK4 8.4; ASLRB A2.9)',
+            hint: t('screen.setup.deployHint'),
           }),
         );
       // Full ASL: units placed in a building hex with upper levels may set up on any of them (ASLRB A2.8, B23.42), and in a pillbox of their side (B30.1).
@@ -5087,10 +5889,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const lv = levelOfLoc(loc);
           const cave = isCaveLoc(loc);
           items.push(
-            action(cave ? 'Set up in the Cave' : pb ? `Set up in the pillbox (room for ${pbCap} squad${pbCap === 1 ? '' : 's'})` : lv ? `Set up at level ${lv}` : levels.some(isCaveLoc) ? 'Set up on the hill' : levels.some(isPillboxLoc) ? 'Set up outside the pillbox' : 'Set up on the ground', () => { setPending(next); setError(null); }, {
+            action(cave ? t('screen.setupLevel.cave') : pb ? t('screen.setupLevel.pillbox', { count: pbCap }) : lv ? t('screen.setupLevel.level', { level: lv }) : levels.some(isCaveLoc) ? t('screen.setupLevel.hill') : levels.some(isPillboxLoc) ? t('screen.setupLevel.outsidePillbox') : t('screen.setupLevel.ground'), () => { setPending(next); setError(null); }, {
               icon: cave ? '◒' : pb ? '▣' : lv ? '▲' : '▼',
               disabled: !!err,
-              hint: err ?? `${who.length === 1 ? pieceLabel(env, who[0]) : `These ${who.length} units`} ${cave ? 'in the Cave Location, under the Cave counter (+2 TEM; S70 SSR 2)' : pb ? `inside the pillbox, a Location of its own (ASLRB B30.1, B30.111)` : lv ? `on level ${lv} of the building (Level counter, ASLRB B23.421)` : 'on the ground level'}; tick units in the stack card to move only some`,
+              hint: err ?? t('screen.setupLevel.hint', { who: who.length === 1 ? pieceLabel(env, who[0]) : t('screen.setupLevel.theseUnits', { n: who.length }), where: cave ? t('screen.setupLevel.inCave') : pb ? t('screen.setupLevel.inPillbox') : lv ? t('screen.setupLevel.onLevel', { level: lv }) : t('screen.setupLevel.onGround') }),
             }),
           );
         }
@@ -5106,7 +5908,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const all = hideHere.every((p) => hiddenSet.has(p.id)) && hipGunsHere.every((g) => pendingHip.has(g.id));
         const quota = hiddenRule?.quota;
         items.push(
-          action(all ? 'Set up in the open' : 'Set up hidden', () => {
+          action(all ? t('screen.setup.inTheOpen') : t('screen.setup.hidden'), () => {
             const next = new Set(hiddenFlipped);
             for (const p of hideHere) {
               if (!all === hiddenByDefault) next.delete(p.id);
@@ -5122,9 +5924,21 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           }, {
             icon: '?',
             active: all,
-            hint: `${all ? 'Show' : 'Hide'} ${hideHere.length === 1 && !hipGunsHere.length ? pieceLabel(env, hideHere[0]) : 'this stack'} and its weapons: hidden units are placed on the map when they fire or move or an enemy unit enters or tries to enter the hex (${hiddenRule?.rule ?? 'SSR'})${hipGunsHere.length ? '; a Gun hides by HIP with its crew (SK4 6.4), free of the allowance' : ''}${quota !== undefined ? `; ${hiddenSe} of ${quota} squad equivalent${quota === 1 ? '' : 's'} hidden so far` : ''}`,
+            hint: (() => {
+              const rule = hideHere.length && hideHere.every((p) => ownHide(p.id)) ? t('screen.setupHide.fieldPhone') : (hiddenRule?.rule ?? t('screen.setupHide.ssr'));
+              const one = hideHere.length === 1 && !hipGunsHere.length;
+              let hint = one ? t(all ? 'screen.setupHide.showUnit' : 'screen.setupHide.hideUnit', { unit: pieceLabel(env, hideHere[0]), rule }) : t(all ? 'screen.setupHide.showStack' : 'screen.setupHide.hideStack', { rule });
+              if (hipGunsHere.length) hint = t(fullAslRules ? 'screen.setupHide.gunHipFull' : 'screen.setupHide.gunHip', { hint });
+              if (quota !== undefined) hint = t('screen.setupHide.quota', { hint, se: hiddenSe, count: quota });
+              return hint;
+            })(),
           }),
         );
+      } else {
+        // A unit with its own right to hide that may not do so here (a Field Phone out of Concealment Terrain, ASLRB C1.23,
+        // A12.3): the entry greyed with the reason.
+        const refused = todo.map((p) => (hexOfLoc(pending[p.id] ?? '') === hex ? ownHide(p.id)?.why : null)).find(Boolean);
+        if (refused) items.push(action(t('screen.setup.hidden'), () => {}, { icon: '?', disabled: true, hint: plain(refused) ?? refused }));
       }
       // A Set DC of this draft here (full ASL A23.7): to another Location of the hex (an upper level, a known pillbox), its
       // detonator again, hidden or open, or taken back.
@@ -5134,11 +5948,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           for (const l of locationsOf(env, hex).filter((l) => l !== x.loc && (!isPillboxLoc(l) || !!pillboxKnownToSide(env, hex, placing.owner)))) {
             const next = setDcDraft.map((y, k) => (k === i ? { ...y, loc: l } : y));
             const why = plain(setDcPlaceIllegal(env, placing.owner, next.map((y) => ({ ...y, detonator: y.detonator || (setDcDetonators()[0]?.unit ?? '') }))));
-            items.push(action(`Set DC: to ${locWords(env, l)}`, () => setSetDcDraft(next), { icon: '✸', disabled: !!why, hint: why ?? 'The DC is Set in that Location instead (ASLRB A23.7)' }));
+            items.push(action(t('screen.setDc.toLoc', { loc: locWords(env, l) }), () => setSetDcDraft(next), { icon: '✸', disabled: !!why, hint: why ?? t('screen.setDc.toLocHint') }));
           }
-          items.push(action('Set DC: choose its detonator…', () => setSetDcDetFor(i), { icon: '▸', hint: 'Then click the handle on the unit that detonates it (ASLRB A23.7)' }));
-          if (setDcRule.hidden) items.push(action(x.hidden ? 'Set DC: set up in the open' : 'Set DC: set up hidden', () => setSetDcDraft(setDcDraft.map((y, k) => (k === i ? { ...y, hidden: !y.hidden } : y))), { icon: '◌', hint: x.hidden ? 'The enemy sees it from the start (ASLRB A23.7)' : 'Seen by no one else until Searched or detonated (ASLRB A23.72, A12.3)' }));
-          items.push(action('Set DC: take back', () => setSetDcDraft(setDcDraft.filter((_, k) => k !== i)), { icon: '↶' }));
+          items.push(action(t('screen.setDc.chooseDetonator'), () => setSetDcDetFor(i), { icon: '▸', hint: t('screen.setDc.chooseDetonatorHint') }));
+          if (setDcRule.hidden) items.push(action(x.hidden ? t('screen.setDc.inTheOpen') : t('screen.setDc.hidden'), () => setSetDcDraft(setDcDraft.map((y, k) => (k === i ? { ...y, hidden: !y.hidden } : y))), { icon: '◌', hint: x.hidden ? t('screen.setDc.inTheOpenHint') : t('screen.setDc.hiddenHint') }));
+          items.push(action(t('screen.setDc.takeBack'), () => setSetDcDraft(setDcDraft.filter((_, k) => k !== i)), { icon: '↶' }));
         }
       // Fortification counters here (full ASL): hide or show them, set a roadblock's hexside or a pillbox's arc, take one back;
       // units placed here go beneath the foxhole, trench or Wire, or stay on top (B27.1, B27.51, B26.4).
@@ -5149,16 +5963,16 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const mines = c.kind === 'mines';
           if (!fortLocked) {
             items.push(
-              action(c.hidden ? `${name}: set up in the open` : `${name}: set up hidden`, () => changeFort(i, { hidden: !c.hidden }), {
+              action(c.hidden ? t('screen.fortSetup.inTheOpen', { name }) : t('screen.fortSetup.hidden', { name }), () => changeFort(i, { hidden: !c.hidden }), {
                 icon: '?',
                 active: c.hidden,
                 disabled: mines,
-                hint: mines ? (c.mines?.known ? 'A Known or Dummy minefield is placed on the board (ASLRB B28.45, B28.47)' : 'A minefield is recorded, never on the board until it attacks (ASLRB B28.1)') : c.hidden ? 'Place it on the board for all to see' : `Hidden until a Good Order enemy unit has a LOS to it within 16 hexes (at any range outside Concealment Terrain), a unit in it loses concealment, or its TEM is claimed (ASLRB A12.33)`,
+                hint: mines ? (c.mines?.known ? t('screen.fortSetup.knownMinesHint') : t('screen.fortSetup.minesHint')) : c.hidden ? t('screen.fortSetup.inTheOpenHint') : t('screen.fortSetup.hiddenHint'),
               }),
             );
-            if (c.kind === 'roadblock') items.push(action('Roadblock: choose the hexside…', () => setFortRingFor(i), { icon: '▬', hint: 'The road hexside it obstructs: pick one on the map (ASLRB B29.1)' }));
-            if (c.kind === 'pillbox') items.push(action('Pillbox: face toward…', () => setFortRingFor(i), { icon: '◠', hint: `Covered Arc: ${c.ca !== undefined ? pillboxArcLabel(env, hex, c.ca) : 'none yet'} · pick a hexspine on the map (ASLRB B30.1)` }));
-            items.push(action(`Take the ${name} back`, () => unplaceFort(i), { icon: '↩', hint: 'Back to the tray' }));
+            if (c.kind === 'roadblock') items.push(action(t('screen.fortSetup.roadblockSide'), () => setFortRingFor(i), { icon: '▬', hint: t('screen.fortSetup.roadblockSideHint') }));
+            if (c.kind === 'pillbox') items.push(action(t('screen.fortSetup.pillboxFace'), () => setFortRingFor(i), { icon: '◠', hint: c.ca !== undefined ? t('screen.fortSetup.pillboxFaceHint', { arc: pillboxArcLabel(env, hex, c.ca) }) : t('screen.fortSetup.pillboxFaceHintNone') }));
+            items.push(action(t('screen.fortSetup.takeBack', { name }), () => unplaceFort(i), { icon: '↩', hint: t('screen.fortSetup.takeBackHint') }));
           }
         }
         const cover = fortificationsHereOf(hex).find((c) => c.kind === 'foxhole' || c.kind === 'trench' || c.kind === 'ditch') ?? fortificationsHereOf(hex).find((c) => c.kind === 'wire');
@@ -5171,13 +5985,21 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           for (const p of who) if (all) next.delete(p.id);
           else next.add(p.id);
           const err = all ? null : plain(fortSetupIllegal(shownEnv, placing.owner, { type: 'setup.place', side: placing.owner, decisionId: placing.id, placements: pending, beneath: [...next].filter((id) => pending[id] && !isPillboxLoc(pending[id]!)) }));
-          const where = cover.kind === 'wire' ? 'beneath the Wire' : cover.kind === 'foxhole' ? `in the foxhole (room for ${cover.capacity ?? 1} squad${(cover.capacity ?? 1) === 1 ? '' : 's'})` : `beneath the ${fortKindName(cover)}`;
+          const room = cover.capacity ?? 1;
+          const label = all
+            ? (cover.kind === 'wire' ? t('screen.setupBeneath.onTopWire') : t('screen.setupBeneath.onTop', { name: fortKindName(cover) }))
+            : cover.kind === 'wire' ? t('screen.setupBeneath.beneathWire') : cover.kind === 'foxhole' ? t('screen.setupBeneath.inFoxhole', { count: room }) : t('screen.setupBeneath.beneath', { name: fortKindName(cover) });
+          const where = cover.kind === 'wire'
+            ? t(all ? 'screen.setupBeneath.whereOnTopWire' : 'screen.setupBeneath.whereBeneathWire')
+            : cover.kind === 'foxhole'
+              ? (all ? t('screen.setupBeneath.whereOnTopFoxhole') : t('screen.setupBeneath.whereInFoxhole', { count: room }))
+              : (all ? t('screen.setupBeneath.whereOnTopTrench') : t('screen.setupBeneath.whereBeneath', { name: fortKindName(cover) }));
           items.push(
-            action(all ? (cover.kind === 'wire' ? 'Set up on top of the Wire' : `Set up on top of the ${fortKindName(cover)}`) : `Set up ${where}`, () => { setPendingBeneath(next); setError(null); }, {
+            action(label, () => { setPendingBeneath(next); setError(null); }, {
               icon: all ? '▴' : '▾',
               active: all,
               disabled: !!err,
-              hint: err ?? `${who.length === 1 ? pieceLabel(env, who[0]) : `These ${who.length} units`} ${all ? 'on top of the counter, outside it' : where} (ASLRB ${cover.kind === 'wire' ? 'B26.4' : cover.kind === 'foxhole' ? 'B27.1, B27.12' : 'B27.51'}); tick units in the stack card to move only some`,
+              hint: err ?? t('screen.setupLevel.hint', { who: who.length === 1 ? pieceLabel(env, who[0]) : t('screen.setupLevel.theseUnits', { n: who.length }), where }),
             }),
           );
         }
@@ -5194,11 +6016,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const err = on ? null : plain(fortSetupIllegal(shownEnv, placing.owner, { type: 'setup.place', side: placing.owner, decisionId: placing.id, placements: pending, beneath: [...next].filter((id) => pending[id] && !isPillboxLoc(pending[id]!)) }));
             const name = fortKindName(fortHere);
             items.push(
-              action(on ? `${pieceLabel(env, v).replace(/^\S+ /, '')}: on top of the ${name}` : `${pieceLabel(env, v).replace(/^\S+ /, '')}: beneath the ${name}`, () => { setPendingBeneath(next); setError(null); }, {
+              action(t(on ? 'screen.setupBeneath.vehicleOnTop' : 'screen.setupBeneath.vehicleBeneath', { vehicle: pieceLabel(env, v).replace(/^\S+ /, ''), name }), () => { setPendingBeneath(next); setError(null); }, {
                 icon: on ? '▴' : '▾',
                 active: on,
                 disabled: !!err,
-                hint: err ?? (on ? `Back on top: it may move, but a tracked vehicle checks for Bog changing VCA in a trench hex (ASLRB B27.55)` : `Beneath the ${name}: Hull Down, never moves (no Start MP, VCA change or Motion), outside its Infantry capacity (ASLRB B27.51, B27.52)`),
+                hint: err ?? (on ? t('screen.setupBeneath.vehicleOnTopHint') : t('screen.setupBeneath.vehicleBeneathHint', { name })),
               }),
             );
           }
@@ -5212,7 +6034,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const terrainOk = concealable(here[0]!.id);
           const left = obConceal.total - obConceal.used - concealedStacks;
           items.push(
-            action(all ? 'Set up in the open' : `Conceal (${Math.max(0, left)} of ${obConceal.total} "?" left)`, () => {
+            action(all ? t('screen.setup.inTheOpen') : concealEntryLabel(left, obConceal.total), () => {
               const next = new Set(pendingConcealed);
               for (const p of here) {
                 if (all) next.delete(p.id);
@@ -5239,13 +6061,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         // A Dummy stack sets up in the side's setup area, as a real one would (ASLRB A2.9).
         const outside = real ? null : czSetupAreaRefusal(env, placing!.owner, hex);
         items.push(
-          action(`Add ${step === 2 ? 'a Dummy stack (2 "?")' : 'a Dummy "?"'} (${Math.max(0, left)} of ${obConceal.total} "?" left)`, () => setPendingDummies({ ...pendingDummies, [hex]: n + step }), {
+          action(t(step === 2 ? 'screen.dummy.addStack' : 'screen.dummy.add', { left: Math.max(0, left), total: obConceal.total }), () => setPendingDummies({ ...pendingDummies, [hex]: n + step }), {
             icon: '?',
             disabled: !terrainOk || left < step || big58 || !!outside,
-            hint: !terrainOk ? 'Not terrain listed in red on the Terrain Chart: no OB "?" may be placed there (ASLRB A12.12)' : outside ? `${plain(outside)} (ASLRB A2.9)` : big58 ? 'A ⅝" Dummy stack is here: it takes no ½" "?" (ASLRB A12.11)' : left < step ? `Not enough "?" left: the OB gives ${obConceal.total}${step === 2 ? ', and a Dummy stack needs two (A12.1 footnote 18)' : ''}` : 'A "?" with nothing beneath it: it moves as if it held a real unit until the enemy finds it out (ASLRB A12.11)',
+            hint: !terrainOk ? t('screen.dummy.notTerrain') : outside ? t('screen.dummy.outside', { why: plain(outside)! }) : big58 ? t('screen.dummy.big58Here') : left < step ? t(step === 2 ? 'screen.dummy.notEnoughObStack' : 'screen.dummy.notEnoughOb', { total: obConceal.total }) : t('screen.dummy.addHint'),
           }),
         );
-        if (n > 0) items.push(action('Take a Dummy "?" back', () => setPendingDummies({ ...pendingDummies, [hex]: !real && n === 2 ? 0 : n - 1 }), { icon: '−', hint: !real && n === 2 ? 'A lone "?" may not stand alone: both go back (A12.1 footnote 18)' : 'One "?" back to the tray' }));
+        if (n > 0) items.push(action(t('screen.dummy.takeBack'), () => setPendingDummies({ ...pendingDummies, [hex]: !real && n === 2 ? 0 : n - 1 }), { icon: '−', hint: !real && n === 2 ? t('screen.dummy.loneBack') : t('screen.dummy.oneBackTray') }));
         // 5/8" "?" (ASLRB A12.2, A12.11): Dummy stacks claiming a vehicle or an Emplaced Gun, faced on the map; a stack's OB "?" 5/8".
         const concealedHere = todo.filter((p) => pending[p.id] && hexOfLoc(pending[p.id]!) === hex && pendingConcealed.has(p.id));
         const holdsGun = concealedHere.some((u) => gunTodo.some((g) => swAssign[g.id] === u.id) || vehicleTodo.some((v) => v.id === u.id));
@@ -5278,22 +6100,22 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const left = ob.total - ob.used - Object.values(dummiesField).reduce((a, b) => a + b, 0) - Object.values(dummies58Field).reduce((a, d) => a + d.n, 0);
         const step = n === 0 && !real ? 2 : 1;
         items.push(
-          action(`Add ${step === 2 ? 'a Dummy stack (2 "?")' : 'a Dummy "?"'} (${Math.max(0, left)} of ${ob.total} "?" left)`, () => setPendingDummies({ ...pendingDummies, [hex]: n + step }), {
+          action(t(step === 2 ? 'screen.dummy.addStack' : 'screen.dummy.add', { left: Math.max(0, left), total: ob.total }), () => setPendingDummies({ ...pendingDummies, [hex]: n + step }), {
             icon: '?',
             disabled: left < step,
-            hint: left < step ? `Not enough "?" left: the entering forces bring ${ob.total}${step === 2 ? ', and a Dummy stack needs two (A12.1 footnote 18)' : ''}` : 'An OB "?" with nothing beneath it, entering with these reinforcements this turn only (ASLRB A12.11)',
+            hint: left < step ? t(step === 2 ? 'screen.dummy.notEnoughEnteringStack' : 'screen.dummy.notEnoughEntering', { total: ob.total }) : t('screen.dummy.addEnteringHint'),
           }),
         );
-        if (n > 0) items.push(action('Take a Dummy "?" back', () => setPendingDummies({ ...pendingDummies, [hex]: !real && n === 2 ? 0 : n - 1 }), { icon: '−', hint: !real && n === 2 ? 'A lone "?" may not stand alone: both go back (A12.1 footnote 18)' : 'One "?" back' }));
+        if (n > 0) items.push(action(t('screen.dummy.takeBack'), () => setPendingDummies({ ...pendingDummies, [hex]: !real && n === 2 ? 0 : n - 1 }), { icon: '−', hint: !real && n === 2 ? t('screen.dummy.loneBack') : t('screen.dummy.oneBack') }));
         // 5/8" Dummy stacks among the entering OB "?" (ASLRB A12.2, A12.11): claiming a vehicle, alone at their offboard hex.
         const d58 = pendingDummies58[hex];
         const without = Object.fromEntries(Object.entries(pendingDummies58).filter(([h]) => h !== hex));
         if (!d58) {
-          const why = n > 0 || real ? 'A ⅝" Dummy stack takes no other "?" and no unit beneath it in its Location (ASLRB A12.11)' : left < 2 ? `Not enough "?" left: the entering forces bring ${ob.total}, and a Dummy stack needs two (A12.1 footnote 18)` : null;
-          items.push(action(`Add a ⅝" Dummy stack (2 "?") as a vehicle (${Math.max(0, left)} of ${ob.total} "?" left)`, () => setPendingDummies58({ ...pendingDummies58, [hex]: { n: 2, claim: 'vehicle', ca: defaultVca(env, hex) } }), { icon: '?', disabled: !!why, hint: why ?? 'Two ⅝" "?" with nothing beneath, claiming to be a vehicle; entering with these reinforcements this turn only (ASLRB A12.11, A12.2)' }));
+          const why = n > 0 || real ? t('screen.dummy.big58Alone') : left < 2 ? t('screen.dummy.notEnoughEnteringStack', { total: ob.total }) : null;
+          items.push(action(t('screen.dummy.add58Vehicle', { left: Math.max(0, left), total: ob.total }), () => setPendingDummies58({ ...pendingDummies58, [hex]: { n: 2, claim: 'vehicle', ca: defaultVca(env, hex) } }), { icon: '?', disabled: !!why, hint: why ?? t('screen.dummy.add58VehicleHint') }));
         } else {
-          items.push(action('Add a ⅝" "?" to the Dummy stack', () => setPendingDummies58({ ...pendingDummies58, [hex]: { ...d58, n: d58.n + 1 } }), { icon: '+', disabled: left < 1, hint: left < 1 ? `No "?" left: the entering forces bring ${ob.total}` : 'One more ⅝" "?" on the stack (ASLRB A12.11)' }));
-          items.push(action('Take a ⅝" "?" back', () => setPendingDummies58(d58.n <= 2 ? without : { ...pendingDummies58, [hex]: { ...d58, n: d58.n - 1 } }), { icon: '−', hint: d58.n <= 2 ? 'A lone "?" may not stand alone: both go back (A12.1 footnote 18)' : 'One ⅝" "?" back' }));
+          items.push(action(t('screen.dummy.add58'), () => setPendingDummies58({ ...pendingDummies58, [hex]: { ...d58, n: d58.n + 1 } }), { icon: '+', disabled: left < 1, hint: left < 1 ? t('screen.dummy.noneLeftEntering', { total: ob.total }) : t('screen.dummy.add58Hint') }));
+          items.push(action(t('screen.dummy.takeBack58'), () => setPendingDummies58(d58.n <= 2 ? without : { ...pendingDummies58, [hex]: { ...d58, n: d58.n - 1 } }), { icon: '−', hint: d58.n <= 2 ? t('screen.dummy.loneBack') : t('screen.dummy.oneBack58') }));
         }
       }
       // Vehicles placed here, one at a time (they never act together): point the hull (the turret
@@ -5306,23 +6128,26 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       for (const v of vehicle ? [vehicle] : []) {
         const pile = vehiclesHere.length > 1;
         const hullCa = pendingCa[v.id] ?? defaultVca(env, hex);
-        items.push(action(pile ? `Face ${pieceLabel(env, v).replace(/^\S+ /, '')} toward…` : 'Face toward…', () => { setCaTurret(false); setCaFor(v.id); }, { icon: '◠', hint: `Vehicle Covered Arc: ${spineLabel(env, hex, hullCa)} · pick a hexspine on the map` }));
+        items.push(action(pile ? t('screen.vehicleSetup.faceVehicle', { vehicle: pieceLabel(env, v).replace(/^\S+ /, '') }) : t('screen.vehicleSetup.face'), () => { setCaTurret(false); setCaFor(v.id); }, { icon: '◠', hint: t('screen.vehicleSetup.vcaHint', { spine: spineLabel(env, hex, hullCa) }) }));
         // A turret may start pointing elsewhere than the hull (SK4 3.3.2: TCA and VCA are separate), to fire one way and
         // drive off another without turning first.
         if (vehicleDef(env, v)?.turret !== 'NT')
-          items.push(action(vehicleEntry(v, pile, 'Point turret toward…'), () => { setCaTurret(true); setCaFor(v.id); }, { icon: '◎', hint: `Turret Covered Arc: ${spineLabel(env, hex, pendingTca[v.id] ?? hullCa)} · pick a hexspine on the map` }));
-        items.push(action(vehicleEntry(v, pile, pendingCe.has(v.id) ? 'Button Up' : 'Go Crew Exposed'), () => toggleCe(v.id), { icon: pendingCe.has(v.id) ? 'BU' : 'CE', active: pendingCe.has(v.id), hint: 'CE: the crew sees and fires better (no +1 BU To Hit, road rate ½ MP) but can be hit (+2 DRM); BU: safe from fire except as the AFV is (SK4 7.7)' }));
+          items.push(action(vehicleEntry(v, pile, t('screen.vehicle.pointTurret')), () => { setCaTurret(true); setCaFor(v.id); }, { icon: '◎', hint: t('screen.vehicleSetup.tcaHint', { spine: spineLabel(env, hex, pendingTca[v.id] ?? hullCa) }) }));
+        // An unarmored vehicle has no CE status (ASLRB D5.3): the entry is greyed with the reason.
+        const noCe = setupNoCe(v.id);
+        items.push(action(vehicleEntry(v, pile, pendingCe.has(v.id) && !noCe ? t('screen.vehicle.buttonUp') : t('screen.vehicle.goCe')), () => toggleCe(v.id), { icon: pendingCe.has(v.id) && !noCe ? t('screen.vehicle.buIcon') : t('screen.vehicle.ceIcon'), active: pendingCe.has(v.id) && !noCe, disabled: !!noCe, hint: noCe ?? t('screen.vehicleSetup.ceHint') }));
         if (canDigIn(v.id))
-          items.push(action(vehicleEntry(v, pile, pendingDugIn.has(v.id) ? 'not dug in' : 'Dig in'), () => toggleDugIn(v.id), { icon: '⛏', active: pendingDugIn.has(v.id), hint: `A dug-in AFV never moves from its setup hex or changes its VCA; +${digInRule!.thDrm} To Hit against it and any hull hit is a miss (${digInRule!.rule ?? 'SSR'})` }));
+          items.push(action(vehicleEntry(v, pile, pendingDugIn.has(v.id) ? t('screen.vehicleSetup.notDugIn') : t('screen.vehicleSetup.digIn')), () => toggleDugIn(v.id), { icon: '⛏', active: pendingDugIn.has(v.id), hint: t('screen.vehicleSetup.digInHint', { drm: digInRule!.thDrm, rule: digInRule!.rule ?? t('screen.setupHide.ssr') }) }));
       }
     }
 
-    // Full ASL: the owner orders his stack: the unit chosen is the top counter an enemy out of LOS sees (A12.16).
+    // Full ASL: the owner orders his stack: the unit chosen is the top counter an enemy out of LOS sees (A12.16). A weapon
+    // lies on the unit holding it (A4.43) and is never the stack's top counter on its own: no entry for one.
     if (fullAslRules && !placing && chosen.length === 1) {
       const unit = state.pieces[chosen[0]!];
-      if (unit && unit.side === owner) {
+      if (unit && unit.side === owner && unit.loc.kind === 'hex' && !isWeaponDef(defOf(env, unit))) {
         const err = plain(session.check({ type: 'stack.top', unit: unit.id }));
-        items.push(action(`Put ${pieceLabel(env, unit).replace(/^\S+ /, '')} on top`, () => run({ type: 'stack.top', unit: unit.id }), { icon: '⤒', disabled: !!err, hint: err ?? 'The top counter is what an enemy with no LOS to this stack sees of it (ASLRB A12.16); a free action' }));
+        items.push(action(t('screen.cz.putOnTop', { unit: pieceLabel(env, unit).replace(/^\S+ /, '') }), () => run({ type: 'stack.top', unit: unit.id }), { icon: '⤒', disabled: !!err, hint: err ?? t('screen.cz.putOnTopHint') }));
       }
     }
 
@@ -5331,7 +6156,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const mine = unitsHere.filter((p) => p.side === owner && p.tags['concealed'] === true && !isWeaponDef(defOf(env, p)));
       if (mine.length && !placing) {
         const err = plain(session.check({ type: 'conceal.drop', units: mine.map((p) => p.id) }));
-        items.push(action('Drop concealment', () => run({ type: 'conceal.drop', units: mine.map((p) => p.id) }, true), { icon: '?', disabled: !!err, hint: err ?? (fullAslRules ? 'Reveal these units to the enemy (ASLRB A12.14: the owner may remove any concealment at any time during either Player Turn)' : 'Reveal these units to the enemy (SK4 8.3: a "?" may be dropped at any time)') }));
+        items.push(action(t('screen.cz.drop'), () => run({ type: 'conceal.drop', units: mine.map((p) => p.id) }, true), { icon: '?', disabled: !!err, hint: err ?? (fullAslRules ? t('screen.cz.dropHintFull') : t('screen.cz.dropHint')) }));
       }
       // Full ASL: hidden units may come out beneath a "?" at any time, free (ASLRB A12.31; acting does it by itself).
       if (fullAslRules && !placing)
@@ -5340,8 +6165,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       if (fullAslRules && !placing && czMySides.includes(owner)) {
         const hidden = state.sides.length ? Object.values(state.pieces).filter((p) => p.side === owner && p.loc.kind === 'hex' && p.loc.hex === hex && p.tags['hip'] === true && !isWeaponDef(defOf(env, p))).map((p) => p.id) : [];
         // One submenu of their own, so they never mix with the stack's acts (Fire, its directors).
-        const orders = czOrderEntries(env, hex, owner, cz.prefs(owner), hidden).map((e) => action(e.label, () => cz.setOrder(owner, e.key, e.patch), { icon: '⚑', active: e.active, hint: `Standing order. ${e.hint}` }));
-        if (orders.length) items.push(group('Standing orders…', orders, { icon: '⚑', hint: 'How this stack and its hidden units answer the "?" windows when you are not asked (ASLRB A12.14, A12.32, A12.41, A10.533)' }));
+        const orders = czOrderEntries(env, hex, owner, cz.prefs(owner), hidden).map((e) => action(e.label, () => cz.setOrder(owner, e.key, e.patch), { icon: '⚑', active: e.active, hint: t('screen.cz.orderHint', { hint: e.hint }) }));
+        if (orders.length) items.push(group(t('screen.cz.orders'), orders, { icon: '⚑', hint: t('screen.cz.ordersHint') }));
       }
       // Full ASL Snipers: the standing orders of the Sniper windows, on the Sniper counters (ASLRB A14.2, A14.21, A14.4).
       if (czMySides.includes(owner)) {
@@ -5351,13 +6176,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       // A12.15: Detection revealed only a SMC; the ATTACKER may overrun it (A4.15) or be forced back. Offered at that Location.
       if (decision.kind === CZ_OVR_DECISION && decision.owner === owner && hexOfLoc(String(decision.data?.['loc'] ?? '')) === hex) {
         const whoDef = statics.counters[String(decision.data?.['def'] ?? '')];
-        const who = whoDef ? defLabel(whoDef) : 'SMC';
+        const who = whoDef ? defLabel(whoDef) : t('screen.cz.smc');
         const mf = Number(decision.data?.['mf'] ?? 0);
-        items.push(action(`Overrun the ${who} (${mf} MF)`, () => run({ type: 'cz.ovr', ovr: true } as never, true), { icon: '»', hint: `Infantry OVR at double the entry MF (ASLRB A4.15): the OVR NTC, then the ${who} may slip away or must fight; any other real unit here must be revealed first, and then the stack is forced back as usual (ASLRB A12.15)` }));
-        items.push(action('Go back', () => run({ type: 'cz.ovr', ovr: false } as never, true), { icon: '↩', hint: `Forced back to ${hexLabel(String(decision.data?.['from'] ?? ''))}: the MF are spent there and the MPh ends; the stack loses its "?" (ASLRB A12.15)` }));
+        items.push(action(t('screen.cz.overrun', { who, mf }), () => run({ type: 'cz.ovr', ovr: true } as never, true), { icon: '»', hint: t('screen.cz.overrunHint', { who }) }));
+        items.push(action(t('screen.cz.goBack'), () => run({ type: 'cz.ovr', ovr: false } as never, true), { icon: '↩', hint: t('screen.cz.goBackHint', { hex: hexLabel(String(decision.data?.['from'] ?? '')) }) }));
       }
       if (decision.kind === 'firstFire' && ms?.hex && hexOfLoc(ms.hex) === hex && legal.some((a) => a.type === 'cz.strip'))
-        items.push(action('Unmask to strip "?"', () => run({ type: 'cz.strip' } as never, true), { icon: '?', hint: 'A concealed or hidden unit of yours sees this "?" act within 16 hexes: it is shown momentarily (keeping its "?") and the mover loses its "?" (A12.14)' }));
+        items.push(action(t('screen.cz.strip'), () => run({ type: 'cz.strip' } as never, true), { icon: '?', hint: t('screen.cz.stripHint') }));
     }
 
     if (decision.kind === 'phase' && phase === 'MPh') {
@@ -5369,10 +6194,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (disp?.kind === 'sM') {
           const err = plain(session.check({ type: 'vmove.smoke', target: hex }));
           items.push(
-            action(`Smoke Mortar here (sM${disp.n})`, () => run({ type: 'vmove.smoke', target: hex }, true), {
+            action(t('screen.vehicleMove.smokeMortarHere', { n: disp.n }), () => run({ type: 'vmove.smoke', target: hex }, true), {
               icon: '☁',
               disabled: !!err,
-              hint: err ?? `DR ≤ ${disp.n} (+1 BU, +2 while not stopped, plus any Hindrance on the way) places Dispersed Smoke (+2) here for 1 MP; a miss costs nothing (SK4 7.5)`,
+              hint: err ?? t('screen.vehicleMove.smokeMortarHereHint', { n: disp.n, rule: ruleCite('smokeMortarFire', fullAslRules) }),
             }),
           );
         }
@@ -5385,8 +6210,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const endType = ms.vehicle ? 'vmove.end' : 'move.end';
         const endErr = plain(session.check({ type: endType }));
         const waiter = chosenVehicle(waiting) ?? waiting[0]!;
-        items.push(action(`Move ${pieceLabel(env, waiter).replace(/^\S+ /, '')}`, () => {}, { icon: '➜', disabled: true, hint: `${mover} ${ms.units.length > 1 ? 'are' : 'is'} still moving: end that move first` }));
-        items.push(action(`End ${mover}'s move`, () => run({ type: endType }), { icon: '■', disabled: !!endErr, hint: endErr ?? `${mover} ${ms.vehicle?.stopped ? 'spends the MP left here as Delay and ' : ''}ends its move; then this vehicle can move` }));
+        items.push(action(t('screen.vehicleMove.moveWaiter', { vehicle: pieceLabel(env, waiter).replace(/^\S+ /, '') }), () => {}, { icon: '➜', disabled: true, hint: t('screen.vehicleMove.stillMoving', { mover, count: ms.units.length }) }));
+        items.push(action(t('screen.vehicleMove.endMovers', { mover }), () => run({ type: endType }), { icon: '■', disabled: !!endErr, hint: endErr ?? t(ms.vehicle?.stopped ? 'screen.vehicleMove.endMoversDelayHint' : 'screen.vehicleMove.endMoversHint', { mover }) }));
       }
       // Vehicles here (SK3), one at a time: start one (or carry on in Motion), and CE/BU before it
       // moves. A pile of them (offboard) gets the selected one's entries and a ring to switch to another.
@@ -5403,7 +6228,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const own = Object.values(state.pieces).filter((p) => p.side === owner && (p.loc.kind === 'hex' || p.loc.kind === 'offboard') && p.loc.hex === hex && !isWeaponDef(defOf(env, p)) && (isCz(p) || p.tags['concealed'] === true));
           const entries = movesAsEntries(env, owner!, own, (a) => plain(session.check(a as never)));
           if (entries.length === 1) items.push(action(entries[0]!.label, () => run(entries[0]!.action as never, true), { icon: '➜', disabled: entries[0]!.disabled, hint: entries[0]!.hint }));
-          else if (entries.length) items.push(group('Moves as …', entries.map((e) => action(e.label, () => run(e.action as never, true), { disabled: e.disabled, hint: e.hint })), { icon: '➜', hint: 'A 5/8" Dummy stack claiming a vehicle drives as one vehicle type of your side still in play (ASLRB A12.11)' }));
+          else if (entries.length) items.push(group(t('screen.vehicleMove.movesAs'), entries.map((e) => action(e.label, () => run(e.action as never, true), { disabled: e.disabled, hint: e.hint })), { icon: '➜', hint: t('screen.vehicleMove.movesAsHint') }));
         }
         for (const v of vehicle ? [vehicle] : []) {
           const err = plain(session.check({ type: 'vmove.start', vehicle: v.id }));
@@ -5411,10 +6236,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const pile = !moving && vehiclesHere.length > 1;
           if (!moving || ms.vehicle?.stopped)
             items.push(
-              action(moving ? (ms.vehicle?.startMp === undefined && !ms.hexesEntered ? 'Start (1 MP)' : 'Start again (1 MP)') : vehicleEntry(v, pile, v.tags['motion'] ? 'carry on (in Motion)' : 'start (1 MP)'), () => run({ type: 'vmove.start', vehicle: v.id }, true), {
+              action(moving ? (ms.vehicle?.startMp === undefined && !ms.hexesEntered ? t('screen.vehicleMove.start') : t('screen.vehicleMove.startAgain')) : vehicleEntry(v, pile, v.tags['motion'] ? t('screen.vehicleMove.carryOn') : t('screen.vehicleMove.startLower')), () => run({ type: 'vmove.start', vehicle: v.id }, true), {
                 icon: '➜',
                 disabled: !!err,
-                hint: err ?? (v.tags['bog'] ? 'A Bog removal attempt: colored × white dr MP to start; colored 5 Mires, 6 Immobilizes (SK4 7.6)' : moverDef(env, v)!.redMp ? 'Red MP: a Mechanical Reliability DR each start (SK4 3.3.2)' : 'Then click a green hex ahead; turn the hull to go elsewhere'),
+                hint: err ?? (v.tags['bog'] ? t('screen.vehicleMove.bogHint') : moverDef(env, v)!.redMp ? t('screen.vehicleMove.redMpHint') : t('screen.vehicleMove.startHint')),
               }),
             );
           // Stay where it is, stopped, without the start MP: Delay, fire Bounding First Fire or use its smoke dispenser
@@ -5423,20 +6248,33 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           if (!moving && v !== dummyHere && !v.tags['motion'] && v.loc.kind === 'hex') {
             const why = plain(session.check({ type: 'vmove.begin', vehicle: v.id }));
             items.push(
-              action(vehicleEntry(v, pile, 'stay put (no start MP)'), () => run({ type: 'vmove.begin', vehicle: v.id }, true), {
+              action(vehicleEntry(v, pile, t('screen.vehicleMove.stayPut')), () => run({ type: 'vmove.begin', vehicle: v.id }, true), {
                 icon: '⏸',
                 disabled: !!why,
-                hint: why ?? 'Begin its MPh stopped where it stands: Delay, point the turret, fire Bounding First Fire or use its smoke dispenser, then start (1 MP) or end its move (ASLRB D3.3; SK4 3.3.2.2)',
+                hint: why ?? t('screen.vehicleMove.stayPutHint'),
               }),
             );
           }
           // A Dummy stack claims no status (Q&A [Probst] to ASLRB A12.2): no CE/BU.
           if (v !== dummyHere) items.push(ceEntry(v, pile));
+          // Full ASL: its Passengers get out beneath it, for a quarter of its MP (ASLRB D6.5).
+          const aboard = fullAslRules ? passengersOf(env, v.id).map((p) => p.id) : [];
+          if (aboard.length) {
+            const why = plain(session.check({ type: 'pass.unload', vehicle: v.id, units: aboard }));
+            items.push(action(vehicleEntry(v, pile, t('screen.passengers.unload')), () => run({ type: 'pass.unload', vehicle: v.id, units: aboard }, true), { icon: '⤓', disabled: !!why, hint: why ?? t('screen.passengers.unloadHint', { units: aboard.map((u) => pieceLabel(env, state.pieces[u])).join(', ') }) }));
+          }
+          // Full ASL: hook up a Gun here or unhook the one it tows, Stopped and taken up (ASLRB C10.11, C10.12); abandon it
+          // before it moves (D5.41).
+          if (fullAslRules && v !== dummyHere && v.loc.kind === 'hex') {
+            // A vehicle towing a Gun keeps its Unhook entry while it moves, greyed with the reason (it must be Stopped).
+            if (moving && (ms.vehicle?.stopped || towedGunOf(env, v.id))) for (const e of hookEntries(env, v, towCheck)) items.push(towItem(e, hex, '⛓'));
+            if (!moving && !v.tags['motion']) for (const e of abandonEntries(env, v, towCheck)) items.push(towItem(e, hex, '⇲'));
+          }
         }
         // Two friendly vehicles left in one hex at the end of the MPh: the owner flips one, whichever he picks, to its wreck side (SK4 3.3.2).
         for (const id of wreckChoices(vehiclesHere, (a) => session.check(a))) {
           const v = state.pieces[id]!;
-          items.push(action(vehicleEntry(v, vehiclesHere.length > 1, 'flip to wreck'), () => run({ type: 'vmove.wreck', vehicle: v.id }, true), { icon: '✕', hint: 'Only one vehicle per side may end the MPh in a hex: move one on, or wreck one (SK4 3.3.2)' }));
+          items.push(action(vehicleEntry(v, vehiclesHere.length > 1, t('screen.vehicleMove.wreck')), () => run({ type: 'vmove.wreck', vehicle: v.id }, true), { icon: '✕', hint: t('screen.vehicleMove.wreckHint') }));
         }
       }
       if (ms?.vehicle) {
@@ -5451,29 +6289,29 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const left = mfLeft(v.id);
           const enterAll = { type: 'move.step', to: hex, declared: left } as const;
           if (left > minimum && session.check(enterAll) === null) {
-            items.push(action(`Enter with all MP (${left} MP)`, () => run(enterAll, true), {
+            items.push(action(t('screen.vehicleMove.enterAll', { mp: left }), () => run(enterAll, true), {
               icon: '■',
-              hint: 'Spend all remaining MP entering this hex without stopping, so the vehicle can end its move in Motion (SK4 3.3.2)',
+              hint: t('screen.vehicleMove.enterAllHint'),
             }));
           }
         }
         const at = ms.hex ?? ms.off ?? hex;
         if (!ms.vehicle.stopped) {
           const err = plain(session.check({ type: 'vmove.stop' }));
-          items.push(action(ms.vehicle.freeStop ? 'Stop (free)' : 'Stop (1 MP)', () => run({ type: 'vmove.stop' }, true), { icon: '■', disabled: !!err, hint: err ?? 'A stopped vehicle may Delay, and starts again for 1 MP' }));
+          items.push(action(ms.vehicle.freeStop ? t('screen.vehicleMove.stopFree') : t('screen.vehicleMove.stop'), () => run({ type: 'vmove.stop' }, true), { icon: '■', disabled: !!err, hint: err ?? t('screen.vehicleMove.stopHint') }));
         } else {
           // Delay (SK4 3.3.2): any number of MP in one go, with one Defensive First Fire window for the lot.
           const err = plain(session.check({ type: 'vmove.delay', mp: 1 }));
           const left = mfLeft(v.id);
-          const delayHint = 'Spend MP standing still: one Defensive First Fire chance for the whole Delay; the MP count toward the Bounding First Fire DRM (SK4 3.3.2.2). S delays 1 MP; the side panel takes any number.';
-          if (err) items.push(action('Delay…', () => {}, { icon: '⏱', disabled: true, hint: err }));
+          const delayHint = t('screen.vehicleMove.delayHint');
+          if (err) items.push(action(t('screen.vehicleMove.delay'), () => {}, { icon: '⏱', disabled: true, hint: err }));
           else
             items.push(
               group(
-                'Delay…',
+                t('screen.vehicleMove.delay'),
                 [
-                  ...[1, 2, 3, 5, 10].filter((n) => n < left).map((n) => action(`${n} MP`, () => run({ type: 'vmove.delay', mp: n }, true), { hint: `Delay ${n} MP here (${left - n} left)` })),
-                  action(`All ${left} MP`, () => run({ type: 'vmove.delay', mp: left }, true), { hint: 'Delay the rest of the MP here; then end the move' }),
+                  ...[1, 2, 3, 5, 10].filter((n) => n < left).map((n) => action(t('screen.vehicleMove.delayMp', { n }), () => run({ type: 'vmove.delay', mp: n }, true), { hint: t('screen.vehicleMove.delayMpHint', { n, left: left - n }) })),
+                  action(t('screen.vehicleMove.delayAll', { n: left }), () => run({ type: 'vmove.delay', mp: left }, true), { hint: t('screen.vehicleMove.delayAllHint') }),
                 ],
                 { icon: '⏱', hint: delayHint },
               ),
@@ -5484,17 +6322,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const tca = Number(v.tags['ca'] ?? vca);
         items.push(
           action(
-            'Turn hull toward…',
-            () => setRing({ hex: at, piece: v.id, what: 'Vehicle Covered Arc', current: vca, note: '1 MP per hexspine (2 and a Bog Check in woods or a building)', action: (spine) => (spine === vca ? null : { type: 'vmove.turn', vca: spine }) }),
-            { icon: '◠', hint: `VCA: ${spineLabel(env, at, vca)} · pick a hexspine on the map` },
+            t('screen.vehicle.turnHull'),
+            () => setRing({ hex: at, piece: v.id, what: t('screen.ca.vehicle'), current: vca, note: t('screen.vehicleMove.hullNote'), action: (spine) => (spine === vca ? null : { type: 'vmove.turn', vca: spine }) }),
+            { icon: '◠', hint: t('screen.vehicleMove.vcaHint', { spine: spineLabel(env, at, vca) }) },
           ),
         );
         if (vd.turret !== 'NT')
           items.push(
             action(
-              'Point turret toward…',
-              () => setRing({ hex: at, piece: v.id, what: 'Turret Covered Arc', turret: true, current: tca, note: 'free with each MP expenditure', action: (spine) => (spine === tca ? null : { type: 'vmove.turret', tca: spine }) }),
-              { icon: '◎', hint: `TCA: ${spineLabel(env, at, tca)} · pick a hexspine on the map` },
+              t('screen.vehicle.pointTurret'),
+              () => setRing({ hex: at, piece: v.id, what: t('screen.ca.turret'), turret: true, current: tca, note: t('screen.vehicleMove.turretNote'), action: (spine) => (spine === tca ? null : { type: 'vmove.turret', tca: spine }) }),
+              { icon: '◎', hint: t('screen.vehicleMove.tcaHint', { spine: spineLabel(env, at, tca) }) },
             ),
           );
         // Bounding First Fire (SK4 3.3.2.2), one entry: the MA's shots (then click the target hex) and the MGs together.
@@ -5514,21 +6352,21 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             // A Smoke Mortar never smokes its own hex: the entry is on the target hex (above).
             const anyErr = plain(session.check({ type: 'vmove.smoke', target: '' }));
             const own = anyErr && !/Choose a hex|reaches 1 to 3|not on the map/i.test(anyErr) ? anyErr : null;
-            items.push(action(`Smoke Mortar (sM${disp.n})`, () => {}, { icon: '☁', disabled: true, hint: own ?? 'Right-click a hex 1 to 3 hexes away, in the AFV\'s LOS and Turret Covered Arc, and choose "Smoke Mortar here" (SK4 7.5)' }));
+            items.push(action(t('screen.vehicleMove.smokeMortar', { n: disp.n }), () => {}, { icon: '☁', disabled: true, hint: own ?? t('screen.vehicleMove.smokeMortarHint', { rule: ruleCite('smokeMortar', fullAslRules) }) }));
           } else {
             const smErr = plain(session.check({ type: 'vmove.smoke' }));
-            items.push(action(`Smoke dispenser (${disp.kind}${disp.n})`, () => run({ type: 'vmove.smoke' }, true), { icon: '☁', disabled: !!smErr, hint: smErr ?? `DR ≤ ${disp.n} (+1 BU) places Dispersed Smoke (+2) in this hex for 1 MP; a miss costs nothing (SK4 7.5)` }));
+            items.push(action(t('screen.vehicleMove.smokeDispenser', { kind: disp.kind, n: disp.n }), () => run({ type: 'vmove.smoke' }, true), { icon: '☁', disabled: !!smErr, hint: smErr ?? t('screen.vehicleMove.smokeDispenserHint', { n: disp.n, rule: ruleCite('smokeFire', fullAslRules) }) }));
           }
         }
         if (ms.hex) {
           const mgs = vehicleMgsReady(v);
-          const hint = 'Half FP in the MPh (a quarter while not stopped); then click the target hex. Firing the MGs forfeits the Advancing Fire Phase.';
-          if (mode === 'bffMg') bff.push(action('Cancel MG fire', () => { setMode('normal'); setBffMgs([]); }, { active: true, hint }));
+          const hint = t('screen.bff.mgsHint');
+          if (mode === 'bffMg') bff.push(action(t('screen.bff.cancel'), () => { setMode('normal'); setBffMgs([]); }, { active: true, hint }));
           else if (mgs.length) {
             const pick = (ws: Piece[]) => () => { setMode('bffMg'); setBffMgs(ws.map((w) => w.id)); };
-            bff.push(action(`MGs (${mgLabel(mgs)})…`, pick(mgs), { hint: mgs.length > 1 ? `${hint} Any MG whose arc misses the target stays silent.` : hint }));
+            bff.push(action(t('screen.bff.mgs', { mgs: mgLabel(mgs) }), pick(mgs), { hint: mgs.length > 1 ? t('screen.bff.mgsHintMany') : hint }));
             // Or one MG on its own (the BMG through the hull's arc, the CMG through the turret's).
-            if (mgs.length > 1) bff.push(...mgs.map((w) => action(`${mgLabel([w])} only…`, pick([w]), { hint })));
+            if (mgs.length > 1) bff.push(...mgs.map((w) => action(t('screen.bff.mgOnly', { mg: mgLabel([w]) }), pick([w]), { hint })));
           }
           // An MG the crew's posture bars (a Buttoned Up AAMG) stays on the menu, greyed with the reason.
           if (mode !== 'bffMg')
@@ -5539,23 +6377,25 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         }
         if (bff.length)
           items.push(
-            group('Bounding First Fire…', bff, {
+            group(t('screen.bff.group'), bff, {
               icon: '✦',
-              hint: `Fire while moving: the MA at +${vd.turret === 'NT' ? 5 : 4} to +${vd.turret === 'NT' ? 7 : 6} by MP spent in the target's LOS (stop first or the lower die counts twice); the MGs at half FP, a quarter while not stopped`,
+              hint: t('screen.bff.groupHint', { from: vd.turret === 'NT' ? 5 : 4, to: vd.turret === 'NT' ? 7 : 6 }),
             }),
           );
         const exits = legal.filter((a) => a.type === 'move.exit' && ms.units.includes(a['unit'] as string));
-        if (exits.length) items.push(group('Exit the map', exits.map((a) => action(pieceLabel(env, state.pieces[a['unit'] as string]), () => run(a))), { icon: '⇥', hint: 'Leave the map' }));
+        if (exits.length) items.push(group(t('screen.vehicleMove.exit'), exits.map((a) => action(pieceLabel(env, state.pieces[a['unit'] as string]), () => run(a))), { icon: '⇥', hint: t('screen.vehicleMove.exitHint') }));
         // Off the map by an ordinary step (a Recalled AFV at its friendly board edge, SK4 7.10).
         else if (ms.hex === hex)
           for (const to of offboardSteps.split(',').filter((o) => o && statics.map.offboardNeighbors(o).onboard.includes(hex)))
-            items.push(action(`Exit the map · ${env.query('move.stepCost', { ms, to }, 1)} MP`, () => run({ type: 'move.step', to }, true), { icon: '⇥', hint: 'Leave the map off this edge (also: click the hex beyond it)' }));
+            items.push(action(t('screen.vehicleMove.exitMp', { mp: env.query('move.stepCost', { ms, to }, 1) }), () => run({ type: 'move.step', to }, true), { icon: '⇥', hint: t('screen.vehicleMove.exitEdgeHint') }));
         const endErr = plain(session.check({ type: 'vmove.end' }));
-        items.push(action(ms.vehicle.stopped ? 'End move (stopped)' : 'End move (in Motion)', () => run({ type: 'vmove.end' }), { icon: '■', disabled: !!endErr, hint: endErr ?? (ms.vehicle.stopped ? 'MP left are spent here as Delay' : 'A vehicle that does not stop stays in Motion') }));
+        items.push(action(ms.vehicle.stopped ? t('screen.vehicleMove.endStopped') : t('screen.vehicleMove.endInMotion'), () => run({ type: 'vmove.end' }), { icon: '■', disabled: !!endErr, hint: endErr ?? (ms.vehicle.stopped ? t('screen.vehicleMove.endStoppedHint') : t('screen.vehicleMove.endInMotionHint')) }));
         // Taken up without starting and nothing done yet: it may be put back and act later this phase.
         if (session.check({ type: 'move.cancel' }) === null)
-          items.push(action('Cancel move', () => run({ type: 'move.cancel' }), { icon: '↶', hint: 'Nothing spent yet: the vehicle may still act later this phase' }));
+          items.push(action(t('screen.move.cancel'), () => cancelMove(), { icon: '↶', hint: t('screen.vehicleMove.cancelHint') }));
       } else if (!ms) {
+        // Full ASL: the Human Wave (ASLRB A25.23): drawn up on the map from a leader's wheel, then each Impulse's actions.
+        items.push(...hwItems(hex, own));
         // A Japanese leader may lead a Banzai Charge (SK4 8.1.8.6): the panel takes the target and the units.
         if (!banzaiState(env) && !banzaiDraft) {
           const leaders = own.filter((id) => {
@@ -5568,10 +6408,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const why = candidates.find((c) => c.id === l)?.why ?? null;
             const mates = [l, ...candidates.filter((c) => c.id !== l && c.why === null && own.includes(c.id)).map((c) => c.id)];
             items.push(
-              action(`Banzai Charge (${pieceLabel(env, state.pieces[l]).replace(/^\S+ /, '')})`, () => setBanzaiDraft({ leader: l, units: mates, target: null }), {
+              action(t('screen.banzaiWheel.charge', { leader: pieceLabel(env, state.pieces[l]).replace(/^\S+ /, '') }), () => setBanzaiDraft({ leader: l, units: mates, target: null }), {
                 icon: '!',
                 disabled: !!why,
-                hint: why ?? 'Lead a chain of adjacent Good Order units at an enemy within 8 hexes in LOS: 8 MF, +1 morale, no pins, one hex per Impulse, straight at the target (SK4 8.1.8.6)',
+                hint: why ?? t('screen.banzaiWheel.chargeHint'),
               }),
             );
           }
@@ -5582,14 +6422,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (dcCharges.length)
           items.push(
             group(
-              'DC charge at…',
+              t('screen.dcCharge.group'),
               dcCharges.map((a) => {
                 const v = state.pieces[a['vehicle'] as string]!;
-                return action(`${pieceLabel(env, state.pieces[a['leader'] as string]).replace(/^\S+ /, '')} → ${pieceLabel(env, v).replace(/^\S+ /, '')} in ${hexLabel(a['target'] as string)}`, () => run(a), {
-                  hint: 'A lone Banzai Charge at the AFV; unbroken in its hex after Defensive First Fire, a CC attack on it with a CCV of 5 and -3 DRM, the DC used up (SSR 2). The unit must see the AFV: that is checked when you declare',
+                return action(t('screen.dcCharge.entry', { unit: pieceLabel(env, state.pieces[a['leader'] as string]).replace(/^\S+ /, ''), vehicle: pieceLabel(env, v).replace(/^\S+ /, ''), hex: hexLabel(a['target'] as string) }), () => run(a), {
+                  hint: t('screen.dcCharge.entryHint'),
                 });
               }),
-              { icon: '!', hint: 'A lone Banzai Charge at an enemy AFV by a unit possessing a DC (SSR 2)' },
+              { icon: '!', hint: t('screen.dcCharge.groupHint') },
             ),
           );
         items.push(...setDcItems(hex));
@@ -5602,29 +6442,55 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           for (const g of guns) {
             const err = plain(session.check({ type: 'move.start', units, manhandle: g.id }));
             items.push(
-              action(`Manhandle ${pieceLabel(env, g).replace(/^\S+ /, '')}${units.length > 1 ? ` (${units.length})` : ''}`, () => run({ type: 'move.start', units, manhandle: g.id }, true), {
+              action(units.length > 1 ? t('screen.infantryMove.manhandleMany', { gun: pieceLabel(env, g).replace(/^\S+ /, ''), n: units.length }) : t('screen.infantryMove.manhandle', { gun: pieceLabel(env, g).replace(/^\S+ /, '') }), () => run({ type: 'move.start', units, manhandle: g.id }, true), {
                 icon: '⚙',
                 disabled: !!err,
-                hint: err ?? `Push the Gun hex by hex: double MF, a DR against M${gunDef(env, g)!.m} each hex; Hazardous Movement`,
+                hint: err ?? t('screen.infantryMove.manhandleHint', { m: gunDef(env, g)!.m }),
               }),
             );
           }
+          // Full ASL: a crew loads or unloads its Gun en portee, or enters an Abandoned vehicle as its crew (ASLRB C10.51, D5.42):
+          // each crew counter of the stack has its own entries, named when there are more than one.
+          if (fullAslRules) {
+            const crews = units.map((id) => state.pieces[id]!).filter((p) => mmcOf(env, p)?.kind === 'crew');
+            const vs = vehiclesIn(hex);
+            for (const crew of crews) {
+              const named = (e: TowEntry): TowEntry => (crews.length > 1 ? { ...e, label: `${pieceLabel(env, crew).replace(/^\S+ /, '')}: ${e.label}` } : e);
+              for (const e of crewEntries(env, crew, vs, towCheck)) items.push(towItem(named(e), hex, '⇱'));
+              for (const v of vs) for (const e of reenterHookEntries(env, crew, v, towCheck)) items.push(towItem(named(e), hex, '⛓'));
+            }
+          }
           // A stack an SSR halts (S64 SSR 3: `unit.actionIllegal`) gets its reason on the greyed entries.
           const haltedMove = plain(actionIllegal(env, units));
-          const moveErr = (guns.length ? plain(session.check({ type: 'move.start', units })) : null) ?? haltedMove;
-          items.push(action(`Move${units.length > 1 ? ` (${units.length})` : ''}`, () => start(false, false), { icon: '➜', disabled: !!moveErr, ...(moveErr ? { hint: moveErr } : {}) }));
+          const moveErr = plain(session.check({ type: 'move.start', units })) ?? haltedMove;
+          // Early War Doctrine (ASLRB A25.212): moving Infantry first costs an unmoved AFV its move; the entries say so.
+          const ewd = ewdMoveHint(env, owner!, units);
+          const ewdHint = (h: string) => (ewd ? t('screen.infantryMove.ewdHint', { ewd, hint: h }) : h);
+          items.push(action(units.length > 1 ? t('screen.infantryMove.moveMany', { n: units.length }) : t('screen.infantryMove.move'), () => start(false, false), { icon: '➜', disabled: !!moveErr, ...(moveErr ? { hint: moveErr } : ewd ? { hint: ewd } : {}) }));
           // No Double Time while CX, wounded, or in the MPh that took the CX counter off (SK1 3.3).
           const dtErr = plain(session.check({ type: 'move.start', units, doubleTime: true }));
+          // Each unit announces its own Double Time (SK1 3.3): the stack moves together, only the units named Double Timing.
+          const dtSome = (dtUnits: PieceId[]) => {
+            const why = haltedMove ?? moveErr ?? plain(session.check({ type: 'move.start', units, doubleTime: true, dtUnits }));
+            const label = (u: PieceId) => pieceLabel(env, state.pieces[u]).replace(/^\S+ /, '');
+            const named = dtUnits.length === 1 ? `only ${label(dtUnits[0]!)}` : `all but ${label(units.find((u) => !dtUnits.includes(u))!)}`;
+            return action(named, () => run({ type: 'move.start', units, doubleTime: true, dtUnits }, true), {
+              disabled: !!why,
+              hint: why ?? ewdHint(`${dtUnits.map(label).join(', ')} ${dtUnits.length > 1 ? 'Double Time and become' : 'Double Times and becomes'} CX (+2 MF); the rest move with their own MF (SK1 3.3)`),
+            });
+          };
+          const dtSomeItems = units.length > 1 ? [...units.map((u) => dtSome([u])), ...(units.length > 2 ? units.map((u) => dtSome(units.filter((x) => x !== u))) : [])] : [];
           items.push(
-            group('Move as…', [
-              action('Double Time (CX)', () => start(true, false), { disabled: !!haltedMove || (!!dtErr && !moveErr), hint: haltedMove ?? (dtErr && !moveErr ? dtErr : 'Extra MF; the units become CX') }),
-              action('Assault Move', () => start(false, true), { disabled: !!haltedMove, hint: haltedMove ?? 'One hex only; no Defensive First Fire bonus against it' }),
+            group(t('screen.infantryMove.moveAs'), [
+              action(t('screen.infantryMove.doubleTime'), () => start(true, false), { disabled: !!haltedMove || (!!dtErr && !moveErr), hint: haltedMove ?? (dtErr && !moveErr ? dtErr : ewdHint(t('screen.infantryMove.doubleTimeHint'))) }),
+              ...(dtSomeItems.length ? [group('Double Time some…', dtSomeItems, { icon: '»', hint: 'Only some of the stack Double Time; the stack moves at the MF of its slowest unit (SK1 3.3)' })] : []),
+              action(t('screen.infantryMove.assault'), () => start(false, true), { disabled: !!haltedMove, hint: haltedMove ?? ewdHint(t('screen.infantryMove.assaultHint')) }),
               // Full ASL Dash (ASLRB A4.63): start the move, then pick the end hex beyond the road.
               ...(fullAslRules
                 ? (() => {
                     const road = statics.map.neighbors(hex).some((h) => (statics.map.hex(h)?.features ?? []).some((f) => f === 'road' || f.startsWith('road:')));
-                    const why = haltedMove ?? moveErr ?? (road ? null : 'No road hex beside this stack (ASLRB A4.63)');
-                    return [action('Dash…', () => { start(false, false); setMode('dash'); }, { disabled: !!why, hint: why ?? 'Across the road to a Location on its far side, both two-hex entries within the MF: then click an amber end hex. First Fire at the stack in the road is Area Fire, ordnance +2 (Case J), for each firer to which both ends are non-Open Ground (ASLRB A4.63)' })];
+                    const why = haltedMove ?? moveErr ?? (road ? null : t('screen.infantryMove.dashNoRoad'));
+                    return [action(t('screen.infantryMove.dash'), () => { start(false, false); setMode('dash'); }, { disabled: !!why, hint: why ?? ewdHint(t('screen.infantryMove.dashHint')) })];
                   })()
                 : []),
             ], { icon: '⚑' }),
@@ -5644,17 +6510,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   group(
                     pieceLabel(env, state.pieces[u]).replace(/^\S+ /, ''),
                     Array.from({ length: czHere.length + 1 }, (_, n) =>
-                      entry(n === 0 ? 'with its own new "?"' : `with ${n} "?"`, [u, ...czHere.slice(0, n)], n === 0 ? 'It moves off under a newly created "?" (A12.11); the stack keeps its "?"' : `It takes ${n} of the stack's "?" and its own new one is added (A12.11)`),
+                      entry(n === 0 ? t('screen.split.ownNew') : t('screen.split.withN', { n }), [u, ...czHere.slice(0, n)], n === 0 ? t('screen.split.ownNewHint') : t('screen.split.withNHint', { n })),
                     ),
-                    { hint: 'Split this unit off the concealed stack (A12.11)' },
+                    { hint: t('screen.split.unitHint') },
                   ),
                 )
-              : Array.from({ length: czHere.length - 1 }, (_, k) => entry(`${k + 1} "?"`, czHere.slice(0, k + 1), `A Dummy stack of ${k + 1} "?" moves off; ${czHere.length - k - 1} stay${k === 0 ? ' and it gets its own new "?"' : ''} (A12.11; Q&A: 3 into 2 + 2)`));
-            items.push(group('Split off…', children, { icon: '⑂', hint: 'Part of this concealed stack moves; each part keeps a "?" (A12.11)' }));
+              : Array.from({ length: czHere.length - 1 }, (_, k) => entry(t('screen.split.dummies', { n: k + 1 }), czHere.slice(0, k + 1), t(k === 0 ? 'screen.split.dummiesFirstHint' : 'screen.split.dummiesHint', { n: k + 1, stay: czHere.length - k - 1 })));
+            items.push(group(t('screen.split.group'), children, { icon: '⑂', hint: t('screen.split.groupHint') }));
             // A Dummy stack moves "as if it contains a real unit" (A12.11): it may claim a leader's bonus.
             if (!real.length) {
               const why = plain(session.check({ type: 'move.start', units }));
-              items.push(action('Move as with a leader (6 MF)', () => run({ type: 'move.start', units, czLeader: true } as never, true), { icon: '★', disabled: !!why, hint: why ?? 'A Dummy stack moves as if it held a real unit, leader bonus included (A12.11); the enemy sees MF spent, never MF left (A12.16)' }));
+              items.push(action(t('screen.split.asLeader'), () => run({ type: 'move.start', units, czLeader: true } as never, true), { icon: '★', disabled: !!why, hint: why ?? t('screen.split.asLeaderHint') }));
             }
           }
           if (own.length > 1) items.push(selectAll);
@@ -5663,7 +6529,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           // the Drop that frees them (SK4 4.0: dropped before expending MF, the Gun was never possessed this phase).
           const stuck = Object.values(state.pieces).filter((p) => p.side === owner && p.loc.kind === 'hex' && p.loc.hex === hex && !p.tags['moved'] && !isVehiclePiece(p.id) && swHeldBy(state, p.id).some((w) => gunDef(env, w)));
           const why = stuck.length ? plain(session.check({ type: 'move.start', units: stuck.map((p) => p.id) })) : null;
-          if (why) items.push(action('Move', () => {}, { icon: '➜', disabled: true, hint: why }));
+          if (why) items.push(action(t('screen.infantryMove.move'), () => {}, { icon: '➜', disabled: true, hint: why }));
         }
       } else {
         const movers = ms.units.map((u) => state.pieces[u]!);
@@ -5673,7 +6539,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         // Another stack of ours here: it can start only once the moving one has finished (one stack moves at a time).
         const idle = own.filter((id) => !ms.units.includes(id) && !isVehiclePiece(id) && !state.pieces[id]!.tags['moved']);
         const elsewhere = ms.hex !== hex;
-        const there = ms.hex ? ` in ${hexLabel(ms.hex)}` : '';
+        const thereHex = ms.hex ? hexLabel(ms.hex) : null;
+        // A hex the moving stack would step into: its wheel offers the step itself (a click makes it too), greyed with the
+        // engine's reason where it may not, so a right-click on the destination never offers only End move and Cancel move.
+        const into = moveIntoEntry(env, ms, hex, stepTarget(ms, hex), legal, (a) => plain(session.check(a as never)));
+        if (ms.manhandle) items.push(...pushWheelItems(hex));
+        else if (into) items.push(action(into.label, () => run({ type: 'move.step', to: hex }, true), { icon: '➜', ...(into.disabled ? { disabled: true } : {}), hint: into.hint }));
+        // Full ASL: a shellhole hex entered for the Open Ground cost instead, with FFMO there (ASLRB B2.4, B1.13).
+        const og = into && !ms.manhandle && fullAslRules ? shellholeOgEntry(env, ms, hex, stepTarget(ms, hex), legal, (a) => plain(session.check(a as never))) : null;
+        if (og) items.push(action(og.label, () => run({ type: 'move.step', to: hex, openGround: true }, true), { icon: '➜', ...(og.disabled ? { disabled: true } : {}), hint: og.hint }));
         // Full ASL: beneath the foxhole or trench of the stack's hex, or out of it, for a MF of its own (ASLRB B27.4).
         const se = !elsewhere && fullAslRules ? stackEntrenchment(env, ms) : null;
         if (se) {
@@ -5681,67 +6555,76 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const whyEnt = plain(session.check({ type: 'move.entrenchment', beneath }));
           const name = entrenchmentName(se.counter);
           items.push(
-            action(beneath ? `Into the ${name} (${se.mf} MF)` : `Out of the ${name} (${se.mf} MF)`, () => run({ type: 'move.entrenchment', beneath }, true), {
+            action(t(beneath ? 'screen.entrenchMove.into' : 'screen.entrenchMove.outOf', { name, mf: se.mf }), () => run({ type: 'move.entrenchment', beneath }, true), {
               icon: beneath ? '⌂' : '⬆',
               disabled: !!whyEnt,
-              hint: whyEnt ?? (beneath ? `A separate MF the DEFENDER may fire at first (ASLRB A8.12); beneath: +2 TEM, no FFMO (B27.3, B27.42)${se.mf === 0 ? '. Free while the counter is hidden (A12.33)' : ''}` : `A separate MF the DEFENDER may fire at (ASLRB A8.12, B27.4); on top the hex TEM applies and FFMO in Open Ground`),
+              hint: whyEnt ?? (beneath ? (se.mf === 0 ? t('screen.entrenchMove.intoFreeHint') : t('screen.entrenchMove.intoHint')) : t('screen.entrenchMove.outOfHint')),
             }),
           );
         }
         // Full ASL: open A-T mines in the stack's hex, removed by a MF of Infantry at the end of the MPh (ASLRB B28.53).
         if (!elsewhere && fullAslRules && !ms.vehicle && ms.hex && removeMinesIllegal(env) !== `No A-T mines in full view in ${ms.hex} (ASLRB B28.53)`) {
           const why = plain(removeMinesIllegal(env));
-          items.push(action('Remove the A-T mines (1 MF; gone at the end of the MPh)', () => run({ type: 'move.removeMines' }, true), { icon: '✂', disabled: !!why, hint: why ?? 'Infantry not pinned or broken by then remove them at the end of the MPh (ASLRB B28.53)' }));
+          items.push(action(t('screen.infantryMove.removeMines'), () => run({ type: 'move.removeMines' }, true), { icon: '✂', disabled: !!why, hint: why ?? t('screen.infantryMove.removeMinesHint') }));
         }
         // Full ASL: units on top of the Wire of the stack's hex get beneath it by a Wire Exit dr each (ASLRB B26.4).
         const sw = !elsewhere && fullAslRules ? stackWire(env, ms) : null;
         if (sw && sw.onTop.length) {
           items.push(
-            action('Get beneath the Wire (Wire Exit dr)', () => run({ type: 'move.wire' }, true), {
+            action(t('screen.infantryMove.wire'), () => run({ type: 'move.wire' }, true), {
               icon: '⌇',
               disabled: !!sw.refusal,
-              hint: sw.refusal ?? `Each unit on top rolls one die and spends that many MF to get beneath (no leadership DRM); a dr above its MF left hangs it up on top for this MPh. The DEFENDER sees the dr before he fires (ASLRB B26.4)`,
+              hint: sw.refusal ?? t('screen.infantryMove.wireHint'),
             }),
           );
         }
         // Full ASL: Double Time declared during the move (ASLRB A4.5 EXC), and a Dash across the road (A4.63).
         if (!elsewhere && fullAslRules && !ms.vehicle) {
           const dts = lateDoubleTimeEntries(env);
-          const dtItem = (d: (typeof dts)[number]) => action(d.label, () => run({ type: 'move.doubleTime', units: d.units }, true), { icon: '»', disabled: !!d.disabled, hint: d.disabled ?? 'One MF more, and a CX counter at once (its IPC one lower) for the rest of the move (ASLRB A4.5)' });
+          const dtItem = (d: (typeof dts)[number]) => action(d.label, () => run({ type: 'move.doubleTime', units: d.units }, true), { icon: '»', disabled: !!d.disabled, hint: d.disabled ?? t('screen.infantryMove.lateDoubleTimeHint') });
           if (dts.length === 1) items.push(dtItem(dts[0]!));
-          else if (dts.length) items.push(group('Double Time now…', dts.map(dtItem), { icon: '»' }));
+          else if (dts.length) items.push(group(t('screen.infantryMove.lateDoubleTime'), dts.map(dtItem), { icon: '»' }));
           const de = dashEntry(env);
           if (de) items.push(action(de.label, () => setMode(mode === 'dash' ? 'normal' : 'dash'), { icon: '⇢', active: mode === 'dash', disabled: !!de.disabled, hint: de.disabled ?? de.hint }));
           // Searching (ASLRB A12.152): one MF more where the stack stands, its last act; greyed with the engine's reason.
           const se = searchEntry(env, plain(session.check({ type: 'move.search' })));
           if (se) items.push(action(se.label, () => run({ type: 'move.search' }), { icon: '⌕', disabled: !!se.disabled, hint: se.disabled ?? se.hint }));
         }
+        // Full ASL: board a friendly vehicle with a Passenger capacity in the stack's Location for one MF (ASLRB D6.4).
+        if (!elsewhere && fullAslRules && !ms.vehicle) {
+          for (const v of vehiclesIn(hex).filter((p) => p.side === owner && !!moverDef(env, p)?.pp)) {
+            const why = plain(session.check({ type: 'move.board', vehicle: v.id }));
+            items.push(action(t('screen.passengers.board', { vehicle: pieceLabel(env, v).replace(/^\S+ /, '') }), () => run({ type: 'move.board', vehicle: v.id }, true), { icon: '⤒', disabled: !!why, hint: why ?? t('screen.passengers.boardHint') }));
+          }
+        }
         // A move the rules forbid to end yet (full ASL: a berserk charge, ASLRB A15.431) keeps its entry, greyed with the reason.
         const endWhy = plain(session.check({ type: 'move.end' }));
         const endOpts = (hint?: string) => ({ icon: '■', ...(endWhy ? { disabled: true, hint: endWhy } : hint ? { hint } : {}) });
         if (elsewhere && idle.length) {
-          items.push(action('Move', () => {}, { icon: '➜', disabled: true, hint: `${names(ms.units)}${there} ${ms.units.length > 1 ? 'are' : 'is'} still moving: end that move first` }));
-          items.push(action(`End move${there}`, () => run({ type: 'move.end' }), endOpts(`${names(ms.units)} stop; then this stack can move`)));
+          items.push(action(t('screen.infantryMove.move'), () => {}, { icon: '➜', disabled: true, hint: thereHex ? t('screen.infantryMove.stillMovingIn', { units: names(ms.units), hex: thereHex, count: ms.units.length }) : t('screen.infantryMove.stillMoving', { units: names(ms.units), count: ms.units.length }) }));
+          items.push(action(thereHex ? t('screen.infantryMove.endMoveIn', { hex: thereHex }) : t('screen.move.end'), () => run({ type: 'move.end' }), endOpts(t('screen.infantryMove.endOthersHint', { units: names(ms.units) }))));
           // A DC is Set before its unit moves, with no stack moving (ASLRB A23.7): greyed here with the engine's reason.
           items.push(...setDcItems(hex));
         } else if (ticked.length && ticked.length < ms.units.length) {
           const rest = ms.units.filter((u) => !ticked.includes(u));
-          items.push(action(`Stop ${names(ticked)} here`, () => run({ type: 'move.stopUnits', units: ticked }), { icon: '■', hint: `End their movement for this phase; the rest (${names(rest)}) keep moving` }));
-          items.push(action(`Go on with ${names(ticked)} first`, () => run({ type: 'move.split', units: rest }), { icon: '➜', hint: `${names(rest)} wait here and move next, keeping their remaining MF` }));
-          items.push(action('End move (this group)', () => run({ type: 'move.end' }), endOpts()));
+          items.push(action(t('screen.infantryMove.stopTicked', { units: names(ticked) }), () => run({ type: 'move.stopUnits', units: ticked }), { icon: '■', hint: t('screen.infantryMove.stopTickedHint', { rest: names(rest) }) }));
+          items.push(action(t('screen.infantryMove.goOnWith', { units: names(ticked) }), () => run({ type: 'move.split', units: rest }), { icon: '➜', hint: t('screen.infantryMove.goOnWithHint', { rest: names(rest) }) }));
+          items.push(action(t('screen.infantryMove.endGroup'), () => run({ type: 'move.end' }), endOpts()));
         } else {
-          items.push(action('End move', () => run({ type: 'move.end' }), endOpts(resumedNow ? `${names(ms.units)} stop here for this phase with the MF they have left; click a hex instead to move them on` : undefined)));
+          // Ended before it enters, an offboard stack stays offboard for the phase: the hint says so.
+          const offboardStop = !ms.hex && ms.off ? `${names(ms.units)} stay offboard and may not enter this phase; Cancel move instead keeps them free to move later` : undefined;
+          items.push(action(t('screen.move.end'), () => run({ type: 'move.end' }), endOpts(resumedNow ? t('screen.infantryMove.endResumedHint', { units: names(ms.units) }) : offboardStop)));
           if (ms.units.length > 1)
             items.push(
-              group('Stop here…', ms.units.map((u) => action(pieceLabel(env, state.pieces[u]), () => run({ type: 'move.stopUnits', units: [u] }))), {
+              group(t('screen.infantryMove.stopHere'), ms.units.map((u) => action(pieceLabel(env, state.pieces[u]), () => run({ type: 'move.stopUnits', units: [u] }))), {
                 icon: '■',
-                hint: 'End one unit’s movement for this phase; the rest keep moving',
+                hint: t('screen.infantryMove.stopHereHint'),
               }),
             );
         }
         // Until the stack spends MF it has not moved: the choice can be taken back (offered only while it can).
         if (session.check({ type: 'move.cancel' }) === null)
-          items.push(action(`Cancel move${elsewhere ? there : ''}`, () => run({ type: 'move.cancel' }), { icon: '↶', hint: `No MF spent yet: ${names(ms.units)} may still move later this phase` }));
+          items.push(action(elsewhere && thereHex ? t('screen.infantryMove.cancelIn', { hex: thereHex }) : t('screen.move.cancel'), () => cancelMove(), { icon: '↶', hint: t('screen.infantryMove.cancelHint', { units: names(ms.units) }) }));
         // Full ASL: up or down the stairs of this building hex for one MF (ASLRB B23.4), a new Location where the
         // defender may fire at the stack (A8.12).
         // Full ASL: into or out of the pillbox of this hex, one MF of its own (ASLRB B30.4, B30.33); a bunker's trench (B30.8).
@@ -5753,20 +6636,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const why = plain(session.check({ type: 'move.step', to }));
           const cost = why ? pillboxMf(env, pbHere, owner!) : env.query('move.stepCost', { ms, to }, 1);
           items.push(
-            action(inside ? `Out of the pillbox (${cost} MF)` : `Into the pillbox (${cost} MF)`, () => run({ type: 'move.step', to }, true), {
+            action(t(inside ? 'screen.pillboxMove.out' : 'screen.pillboxMove.into', { mf: cost }), () => run({ type: 'move.step', to }, true), {
               icon: inside ? '⬆' : '⌂',
               disabled: !!why,
               hint:
                 why ??
                 (inside
-                  ? 'A MF of its own, onto the ground of the hex, where the DEFENDER may fire at the stack (ASLRB B30.4, B30.33)'
-                  : `A MF of its own after any First Fire at the hex (ASLRB B30.4 EX, B30.33); inside: the pillbox's CA or NCA Defense Modification, LOS out only through its Covered Arc (B30.112, B30.113, B30.2)${cost === 0 ? '. Free while it is hidden (A12.33)' : ''}`),
+                  ? t('screen.pillboxMove.outHint')
+                  : cost === 0 ? t('screen.pillboxMove.intoFreeHint') : t('screen.pillboxMove.intoHint')),
             }),
           );
           // The bunker's own trench (B30.8): from the bunker straight beneath it.
           if (inside && bunkerTrenches(env, ms.hex).includes(ms.hex)) {
             const whyT = plain(session.check({ type: 'move.step', to: ms.hex, beneath: true }));
-            items.push(action(`Into the trench (${env.query('move.stepCost', { ms, to: ms.hex, beneath: true }, 1)} MF)`, () => run({ type: 'move.step', to: ms.hex!, beneath: true }, true), { icon: '⌂', disabled: !!whyT, hint: whyT ?? 'From the bunker beneath the trench of its hex, as if the bunker were a trench: the pillbox MF, no trench MF (ASLRB B30.8)' }));
+            items.push(action(t('screen.pillboxMove.trench', { mf: env.query('move.stepCost', { ms, to: ms.hex, beneath: true }, 1) }), () => run({ type: 'move.step', to: ms.hex!, beneath: true }, true), { icon: '⌂', disabled: !!whyT, hint: whyT ?? t('screen.pillboxMove.trenchHint') }));
           }
         }
         if (!elsewhere && ms.hex)
@@ -5775,9 +6658,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const up = levelOfLoc(to) > (ms.level ?? 0);
             const cost = env.query('move.stepCost', { ms, to }, 1);
             items.push(
-              action(levelOfLoc(to) ? `Level ${levelOfLoc(to)} · ${cost} MF` : `Ground · ${cost} MF`, () => run({ type: 'move.step', to }, true), {
+              action(levelOfLoc(to) ? t('screen.stairs.level', { level: levelOfLoc(to), mf: cost }) : t('screen.stairs.ground', { mf: cost }), () => run({ type: 'move.step', to }, true), {
                 icon: up ? '▲' : '▼',
-                hint: `${up ? 'Up' : 'Down'} the stairs of ${hexLabel(ms.hex)} (ASLRB B23.4); the defender may fire at the stack there`,
+                hint: t(up ? 'screen.stairs.upHint' : 'screen.stairs.downHint', { hex: hexLabel(ms.hex) }),
               }),
             );
           }
@@ -5786,12 +6669,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         for (const a of legal.filter((x) => x.type === 'move.step' && ((isCaveLoc(x['to'] as string) && hexOfLoc(x['to'] as string) === hex && hex !== ms.hex) || (!elsewhere && x['to'] === connection)))) {
           const to = a['to'] as string;
           const cost = env.query('move.stepCost', { ms, to }, 1);
-          items.push(action(`Into ${locName(to)} · ${to === connection ? 'all MF' : `${cost} MF`}`, () => run({ type: 'move.step', to }, true), { icon: '◒', hint: to === connection ? 'Out of sight, secretly recorded; entering it is the unit’s sole action this phase (S70 SSR 2)' : 'Under the Cave counter: +2 TEM, no LOS to the hills (S70 SSR 2)' }));
-          if (isCaveLoc(to) && legal.some((x) => x.type === 'move.step' && x['to'] === hex)) items.push(action(`Onto the hill · ${env.query('move.stepCost', { ms, to: hex }, 1)} MF`, () => run({ type: 'move.step', to: hex }, true), { icon: '▲', hint: `Into ${hexLabel(hex)} itself, above the Cave` }));
+          items.push(action(to === connection ? t('screen.connection.into', { loc: locName(to) }) : t('screen.caveMove.into', { loc: locName(to), mf: cost }), () => run({ type: 'move.step', to }, true), { icon: '◒', hint: to === connection ? t('screen.caveMove.connectionHint') : t('screen.caveMove.intoHint') }));
+          if (isCaveLoc(to) && legal.some((x) => x.type === 'move.step' && x['to'] === hex)) items.push(action(t('screen.caveMove.hill', { mf: env.query('move.stepCost', { ms, to: hex }, 1) }), () => run({ type: 'move.step', to: hex }, true), { icon: '▲', hint: t('screen.caveMove.hillHint', { hex: hexLabel(hex) }) }));
         }
         const exits = legal.filter((a) => a.type === 'move.exit' && ms.units.includes(a['unit'] as string) && hexOfId(state, a['unit'] as string) === hex);
         if (exits.length)
-          items.push(group('Exit the map', exits.map((a) => action(pieceLabel(env, state.pieces[a['unit'] as string]), () => run(a))), { icon: '⇥', hint: 'Leave the map for exit VP' }));
+          items.push(group(t('screen.vehicleMove.exit'), exits.map((a) => action(pieceLabel(env, state.pieces[a['unit'] as string]), () => run(a))), { icon: '⇥', hint: t('screen.infantryMove.exitHint') }));
         if (movers.some((p) => defOf(env, p).kind !== 'leader')) {
           // Shown, but greyed out once every mover with a Smoke exponent has tried (SK1 3.3: once per unit per MPh).
           // Not offered at all to a stack without a Smoke exponent (a half-squad, most leaders, some squads).
@@ -5800,20 +6683,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           for (const g of grenadeEntries(env, ms, { fullAsl: fullAslRules, plan: smokePlan, next: smokeNext }))
             items.push(
               action(g.label, () => {
-                if (mode === 'smoke' && smokeKind === g.kind) setMode('normal');
+                if (grenadeEntryLeaves(mode === 'smoke', smokeKind, g.kind, smokePlan)) setMode('normal');
                 else {
                   setSmokeKind(g.kind);
                   setSmokeNext(null);
                   setMode('smoke');
                 }
-              }, { icon: '☁', active: mode === 'smoke' && smokeKind === g.kind, disabled: g.disabled, hint: g.hint }),
+              }, { icon: '☁', active: mode === 'smoke' && smokeKind === g.kind && !smokePlan.length, disabled: g.disabled, hint: g.hint }),
             );
         }
         if (movers.flatMap((u) => swHeldBy(state, u.id)).some((s) => (defOf(env, s) as { type?: string }).type === 'DC')) {
           // Greyed with the reason once no adjacent hex will take it (its MF spent on Smoke, say).
           const dcNow = dcTargets();
-          const dcWhy = dcNow.hexes.length || mode === 'dc' ? null : (plain(dcNow.why) ?? 'No adjacent hex the DC may be placed in');
-          items.push(action('Place DC…', () => setMode(mode === 'dc' ? 'normal' : 'dc'), { icon: '✸', active: mode === 'dc', disabled: !!dcWhy, hint: dcWhy ?? 'Then click an amber hex: an adjacent hex, enemy-held ones included. Placing costs the MF entering it would, spent in this hex, so place it before the stack\'s MF run out or it ends its move (SK1 4.3; an enemy AFV there is the target: a PAATC first, SK4 4.3)' }));
+          const dcWhy = dcNow.hexes.length || mode === 'dc' ? null : (plain(dcNow.why) ?? t('screen.placeDc.none'));
+          items.push(action(t('screen.placeDc.label'), () => setMode(mode === 'dc' ? 'normal' : 'dc'), { icon: '✸', active: mode === 'dc', disabled: !!dcWhy, hint: dcWhy ?? t('screen.placeDc.hint') }));
         }
         if (ms.hex) {
           // Recovery (and so capture of an enemy weapon, SK1 5.5 / ASLRB A21.1) by a moving unit of the player's choosing
@@ -5829,26 +6712,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       for (const loc of locationsOf(env, hex)) {
         const ownHere = personnelAt(env, loc, owner);
         if (!ownHere.length) continue;
-        const where = levelOfLoc(loc) ? ` (level ${levelOfLoc(loc)})` : '';
+        const where = levelOfLoc(loc) ? t('screen.locTask.where', { level: levelOfLoc(loc) }) : '';
         if (phase === 'PFPh' && owner === state.attacker) {
           const n = fireNumbers(env, loc);
           const { leaders, smcs, mmcs } = kindlers(env, loc, owner);
-          const possible = (leaders.length && mmcs.length) || smcs.length;
-          const why = !n
-            ? `${terrainOf(env, loc).name} is not Burnable Terrain (ASLRB B25.1)`
-            : blazeAt(env, loc)
-              ? 'The Location is already ablaze'
-              : !possible
-                ? mmcs.length
-                  ? 'Only a unit stacked with a Good Order leader may Kindle, or a SMC alone (ASLRB B25.11)'
-                  : 'No unpinned Good Order Infantry here that has not fired this phase'
-                : plain(session.check({ type: 'fire.kindle', loc, attempts: mmcs.length && leaders.length ? mmcs.map((m) => ({ unit: m.id, director: leaders[0]!.id })) : [{ unit: smcs[0]!.id }] }));
+          const why = kindleRefusal(env, loc, owner, (a) => plain(session.check(a as never)));
           items.push(
-            action(`Kindle…${where}`, () => setKindle({ loc, picks: leaders.length ? mmcs.map((m) => m.id) : [], self: leaders.length || !smcs.length ? null : smcs[0]!.id }), {
+            action(t('screen.kindle.label', { where }), () => setKindle({ loc, picks: leaders.length ? mmcs.map((m) => m.id) : [], self: leaders.length || !smcs.length ? null : smcs[0]!.id }), {
               icon: '🔥',
               disabled: !!why,
               active: kindle?.loc === loc,
-              hint: why ?? `Try to start a Flame in the ${terrainOf(env, loc).name}: Kindle # ${n!.kindle}; every attempt here is predesignated at once (ASLRB B25.11)`,
+              hint: why ?? t('screen.kindle.hint', { terrain: terrainOf(env, loc).name, n: n!.kindle }),
             }),
           );
           // Mopping Up (ASLRB A12.153): each MMC here in a multi-hex or multi-level building, greyed with the engine's reason;
@@ -5861,8 +6735,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               .filter((x): x is { p: Piece; e: NonNullable<ReturnType<typeof mopUpEntry>> } => !!x.e);
             const mk = (x: (typeof entries)[number], label: string) =>
               action(label, () => (x.e.withMore ? setMopWith([x.p.id]) : run({ type: 'mopUp.declare', units: [x.p.id] })), { icon: '⌂', disabled: !!x.e.disabled, active: !!mopWith?.includes(x.p.id), hint: x.e.disabled ?? x.e.hint });
-            if (entries.length === 1) items.push(mk(entries[0]!, `${entries[0]!.e.label}${where}`));
-            else if (entries.length > 1) items.push(group(`Mop Up…${where}`, entries.map((x) => mk(x, `${pieceLabel(env, x.p).replace(/^\S+ /, '')}: ${x.e.label}`)), { icon: '⌂', hint: 'Choose the MMC that declares (ASLRB A12.153)' }));
+            if (entries.length === 1) items.push(mk(entries[0]!, t('screen.locTask.labelWhere', { label: entries[0]!.e.label, where })));
+            else if (entries.length > 1) items.push(group(t('screen.mopUp.group', { where }), entries.map((x) => mk(x, t('screen.mopUp.unitEntry', { unit: pieceLabel(env, x.p).replace(/^\S+ /, ''), label: x.e.label }))), { icon: '⌂', hint: t('screen.mopUp.groupHint') }));
           }
           // Entrenching (ASLRB B27.11): a foxhole dug by any unbroken MMC here that has attempted nothing yet, at ground level.
           if (!levelOfLoc(loc)) {
@@ -5870,14 +6744,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const { mmcs, leaders } = entrenchers(env, loc, owner);
             const ent = entrenchmentKnownTo(env, hex, owner);
             const probe = mmcs.length ? plain(session.check({ type: 'entrench.attempt', loc, attempts: mmcs.slice(0, 1).map((m) => ({ unit: m.id, ...(leaders[0] ? { director: leaders[0].id } : {}) })) })) : null;
-            const whyEnt = hexWhy ?? (mmcs.length ? probe : ownHere.some((p) => isEntrenched(p)) ? `Already beneath the ${ent ? entrenchmentName(ent) : 'entrenchment'} (ASLRB B27.11)` : 'No unpinned Good Order MMC here that has not fired or been given a task this phase (ASLRB B27.11)');
+            const whyEnt = hexWhy ?? (mmcs.length ? probe : ownHere.some((p) => isEntrenched(p)) ? (ent ? t('screen.entrench.alreadyBeneath', { name: entrenchmentName(ent) }) : t('screen.entrench.alreadyEntrenched')) : t('screen.entrench.noMmc'));
             const dig = mmcs[0] ? entrenchDrm(env, loc, mmcs[0].id, leaders[0]?.id) : null;
+            const drms = dig?.drm ? dig.explain.join(', ') : null;
             items.push(
-              action('Entrench…', () => setEntrench({ loc, picks: mmcs.map((m) => m.id), director: leaders[0]?.id ?? null }), {
+              action(t('screen.entrench.label'), () => setEntrench({ loc, picks: mmcs.map((m) => m.id), director: leaders[0]?.id ?? null }), {
                 icon: '⛏',
                 disabled: !!whyEnt,
                 active: entrench?.loc === loc,
-                hint: whyEnt ?? `Each squad or HS ticked makes its own DR: a foxhole 1S on a Final DR ≤ 5${dig?.drm ? ` (${dig.explain.join(', ')})` : ''}${ent ? `, growing the ${entrenchmentName(ent)} here by one size` : ''}; every participant is TI for the Player Turn (ASLRB B27.11, A4.8)`,
+                hint: whyEnt ?? (ent
+                  ? (drms ? t('screen.entrench.hintDrmGrow', { drms, name: entrenchmentName(ent) }) : t('screen.entrench.hintGrow', { name: entrenchmentName(ent) }))
+                  : (drms ? t('screen.entrench.hintDrm', { drms }) : t('screen.entrench.hint'))),
               }),
             );
           }
@@ -5902,18 +6779,23 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const idsHere = new Set(unitsHere.map((p) => p.id));
       // A leader with several broken units here may rally them all at once, or one at a time: a broken leader rallied
       // first may then rally the others himself in the same RPh (ASLRB A10.71, Q&A), so broken leaders head the list.
-      const allBy = legal.filter((a) => a.type === 'rally.rallyAll' && idsHere.has(a['leader'] as string));
+      // Full ASL: a Commissar's own entries come first ("Rally all (Commissar)", a broken one's "Self-Rally (must)"), in place
+      // of the generic ones for him (ASLRB A25.221, A25.222).
+      const commissarItems = owner && fullAslRules ? commissarRallyEntries(env, owner, unitsHere, legal, (a) => plain(session.check(a as never))) : [];
+      const isCommissarHere = (id: string) => fullAslRules && isCommissarCounter(env, state.pieces[id]);
+      const allBy = legal.filter((a) => a.type === 'rally.rallyAll' && idsHere.has(a['leader'] as string) && !isCommissarRallyAll(env, a));
       const isLeaderUnit = (a: (typeof legal)[number]) => defOf(env, state.pieces[a['unit'] as string]!).kind === 'leader';
       const rallies = legal
-        .filter((a) => (a.type === 'rally.selfRally' || a.type === 'rally.rally') && idsHere.has(a['unit'] as string))
+        .filter((a) => (a.type === 'rally.selfRally' || a.type === 'rally.rally') && idsHere.has(a['unit'] as string) && !(a.type === 'rally.selfRally' && isCommissarHere(a['unit'] as string)))
         .sort((a, b) => Number(isLeaderUnit(b)) - Number(isLeaderUnit(a)));
       const rallyItems = [
-        ...allBy.map((a) => action(`${pieceLabel(env, state.pieces[a['leader'] as string])} rallies all`, () => run(a))),
+        ...commissarItems.map((e) => action(e.label, () => (e.action ? run(e.action) : undefined), { disabled: !!e.disabled, hint: e.hint })),
+        ...allBy.map((a) => action(t('screen.rallyWheel.rallyAll', { leader: pieceLabel(env, state.pieces[a['leader'] as string]) }), () => run(a))),
         ...rallies.map((a) =>
           action(
             a.type === 'rally.selfRally'
-              ? `Self-rally ${rallyName(a['unit'] as string, false)}`
-              : `${pieceLabel(env, state.pieces[a['leader'] as string])} rallies ${rallyName(a['unit'] as string, false)}`,
+              ? t('screen.rallyWheel.selfRally', { unit: rallyName(a['unit'] as string, false) })
+              : t('screen.rallyWheel.rally', { leader: pieceLabel(env, state.pieces[a['leader'] as string]), unit: rallyName(a['unit'] as string, false) }),
             () => run(a),
           ),
         ),
@@ -5928,18 +6810,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 (leader, unit) => plain(session.check({ type: 'rally.rally', leader, unit })),
               ),
             ).map((r) =>
-              action(`${pieceLabel(env, state.pieces[r.leader])} rallies ${r.units.length === 1 ? rallyName(r.units[0]!, false) : `${r.units.length} broken units`}`, () => {}, { disabled: true, hint: r.reason }),
+              action(r.units.length === 1 ? t('screen.rallyWheel.rally', { leader: pieceLabel(env, state.pieces[r.leader]), unit: rallyName(r.units[0]!, false) }) : t('screen.rallyWheel.rallyBroken', { leader: pieceLabel(env, state.pieces[r.leader]), n: r.units.length }), () => {}, { disabled: true, hint: r.reason }),
             )
           : []),
         // A broken unit with no rally on offer: greyed, with why (only the ATTACKER self-rallies a MMC, one per RPh; SK1 3.1 e).
         ...(owner
-          ? selfRallyRefusals(env, owner, unitsHere, (unit) => rallies.some((a) => a['unit'] === unit), (unit) => plain(session.check({ type: 'rally.selfRally', unit }))).map((r) =>
-              action(`Self-rally ${rallyName(r.unit, false)}`, () => {}, { disabled: true, hint: r.reason }),
+          ? selfRallyRefusals(env, owner, unitsHere.filter((u) => !isCommissarHere(u.id)), (unit) => rallies.some((a) => a['unit'] === unit), (unit) => plain(session.check({ type: 'rally.selfRally', unit }))).map((r) =>
+              action(t('screen.rallyWheel.selfRally', { unit: rallyName(r.unit, false) }), () => {}, { disabled: true, hint: r.reason }),
             )
           : []),
       ];
       if (rallyItems.length === 1) items.push({ ...rallyItems[0]!, icon: '♥' } as WheelItem);
-      else if (rallyItems.length > 1) items.push(group('Rally', rallyItems, { icon: '♥' }));
+      else if (rallyItems.length > 1) items.push(group(t('screen.rallyWheel.group'), rallyItems, { icon: '♥' }));
       // Recovery by the unit the player picks (Good Order, not yet acted this RPh; a MMC for a Gun), or the one unit ticked here.
       const holders = unitsHere.filter((p) => p.side === owner && !isWeaponDef(defOf(env, p)));
       const ticked = holders.filter((p) => selected.has(p.id));
@@ -5948,18 +6830,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       // U.S. Marine Corps (SK4 8.4): a 7-6-8 deploys by NTC; two 3-4-8 with a leader recombine.
       if (!fullAslRules) {
         for (const a of legal.filter((x) => x.type === 'rally.deploy' && idsHere.has(x['unit'] as string)))
-          items.push(action(`Deploy ${pieceLabel(env, state.pieces[a['unit'] as string]).replace(/^\S+ /, '')} (NTC)`, () => run(a), { icon: '⇉', hint: 'Pass a Normal Task Check to split the squad into two 3-4-8 half-squads: its sole Rally Phase action (SK4 8.4)' }));
+          items.push(action(t('screen.usmc.deploy', { unit: pieceLabel(env, state.pieces[a['unit'] as string]).replace(/^\S+ /, '') }), () => run(a), { icon: '⇉', hint: t('screen.usmc.deployHint') }));
         for (const a of legal.filter((x) => x.type === 'rally.recombine' && (x['units'] as string[]).every((u) => idsHere.has(u))))
-          items.push(action(`Recombine into a 7-6-8 (${pieceLabel(env, state.pieces[a['leader'] as string]).replace(/^\S+ /, '')})`, () => run(a), { icon: '⇇', hint: 'Two Good Order 3-4-8 half-squads with a Good Order leader become a 7-6-8: their sole Rally Phase action (SK4 8.4.1)' }));
+          items.push(action(t('screen.usmc.recombine', { leader: pieceLabel(env, state.pieces[a['leader'] as string]).replace(/^\S+ /, '') }), () => run(a), { icon: '⇇', hint: t('screen.usmc.recombineHint') }));
       } else items.push(...aslDeployItems(unitsHere, owner!));
       // DM (SK1 3.1 g): "Remove DM" (or "Keep DM", to take that back) on every broken unit here under DM.
-      const dms = dmChoices(env, owner!, unitsHere).map((c) => ({ ...dmItem(c), label: `${c.label}: ${pieceLabel(env, state.pieces[c.unit])}` }));
+      const dms = dmChoices(env, owner!, unitsHere).map((c) => ({ ...dmItem(c), label: t('screen.dm.entry', { label: c.label, unit: twinName(state.pieces[c.unit]!, false) }) }));
       if (dms.length === 1) items.push(dms[0]!);
-      else if (dms.length > 1) items.push(group('DM…', dms, { icon: '⚐' }));
+      else if (dms.length > 1) items.push(group(t('screen.dm.group'), dms, { icon: '⚐' }));
       const deployHere = unitsHere.filter((p) => p.side === owner && p.defId === 'am.768' && !fullAslRules);
       if (deployHere.length && !legal.some((x) => x.type === 'rally.deploy' && idsHere.has(x['unit'] as string))) {
         const why = plain(session.check({ type: 'rally.deploy', unit: deployHere[0]!.id }));
-        if (why && !/Only in the/.test(why)) items.push(action('Deploy (NTC)', () => {}, { icon: '⇉', disabled: true, hint: why }));
+        if (why && !/Only in the/.test(why)) items.push(action(t('screen.usmc.deployNtc'), () => {}, { icon: '⇉', disabled: true, hint: why }));
       }
     }
 
@@ -5967,48 +6849,73 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const inGroup = own.some((id) => selected.has(id));
       // The declared group aimed at this hex: the FT and MOL entries are offered from it, with or without a preview.
       const hexDecl = wheelDecl({ fireDecision: isFireDecision, declared, selected: selected.size, lined: !!gunShot || !!pfShot }, buildDecl, firstFireAt(hex) ?? hex);
+      // Full ASL: another Human Wave Location whose Impulse-end window is still to come (ASLRB D14.32): turn to it first.
+      if (decision.kind === 'firstFire' && fullAslRules && humanWaveState(env)?.dff) {
+        const w = hwWindowEntry(env, hex, legal);
+        if (w) items.push(action(w.label, () => (w.action ? run(w.action, true) : undefined), { icon: '✦', disabled: !!w.disabled, hint: w.hint }));
+      }
       // Another Banzai hex whose Impulse-end window is still to come (SK4 8.1.8.6): fire there first.
       const banzaiNext = decision.kind === 'firstFire' && banzaiWindowsPending(env).includes(hex);
       if (banzaiNext && declared && !pfShot) {
-        items.push(action('Fire at this hex', () => toBanzaiWindow(hex, gunShot ? 'gun' : 'fire'), { icon: '✦', hint: `Banzai Impulse over: the defender may fire at any Banzai hex (SK4 8.1.8.6). ${hexLabel(ms?.hex ?? '')} comes up again after this one` }));
+        items.push(action(t('screen.fireWheel.atHex'), () => toBanzaiWindow(hex, gunShot ? 'gun' : 'fire'), { icon: '✦', hint: t('screen.fireWheel.banzaiHint', { hex: hexLabel(ms?.hex ?? '') }) }));
       } else if (banzaiNext && !declared) {
-        items.push(action('Fire at this Banzai hex now', () => toBanzaiWindow(hex, null), { icon: '✦', hint: `Turn to this Banzai hex first, then pick the firers; ${hexLabel(ms?.hex ?? '')} comes up again after it (SK4 8.1.8.6)` }));
+        items.push(action(t('screen.fireWheel.banzaiNow'), () => toBanzaiWindow(hex, null), { icon: '✦', hint: t('screen.fireWheel.banzaiNowHint', { hex: hexLabel(ms?.hex ?? '') }) }));
         items.push(...previewItems(hex, selected.size === 0));
       } else if (enemyHere && declared && pfShot) {
         const { drm, notes } = pfCheckDrm(env, pfShot.unit, pfShot.targetType === 'VTT');
-        const pfHint = `PF check: needs ${pfCheckNeedText(drm, notes)}, a final 1-3: then To Hit ${[10, 8, 6, 4].slice(0, pfMaxRange(env) + 1).map((th, r) => `${th} at ${r}`).join(', ')}; HEAT To Kill 31, or 16 FP on one unit in a building; an original 6 pins`;
+        const pfHint = t('screen.pf.hint', { need: pfCheckNeedText(drm, notes), toHit: [10, 8, 6, 4].slice(0, pfMaxRange(env) + 1).map((th, r) => t('screen.pf.toHitAt', { th, range: r })).join(', ') });
         // Full ASL: several enemy vehicles in the hex: one entry per vehicle, the PF aims at the one named (ASLRB A5.2).
         const named = pfShot.targetType === 'VTT' ? vehicleTargets(shownEnv, hex, owner!) : [];
         for (const v of named.length > 1 ? named : [null]) {
           const pf = { ...pfShot, target: hex, ...(v ? { targetUnit: v.id } : {}) };
           const why = plain(pfIllegal(env, owner!, pf, decision.kind === 'firstFire' ? 'first' : FIRE_MODE[phase]!, decision.kind === 'firstFire' ? ms?.units : undefined));
-          items.push(action(v ? `Fire Panzerfaust at the ${v.label}` : 'Fire Panzerfaust at this hex', () => firePf(hex, v?.id), { icon: '✦', disabled: !!why, hint: why ?? pfHint }));
+          items.push(action(v ? t('screen.pf.fireAtVehicle', { vehicle: v.label }) : t('screen.pf.fireAtHex'), () => firePf(hex, v?.id), { icon: '✦', disabled: !!why, hint: why ?? pfHint }));
         }
-        items.push(action('Cancel Panzerfaust', () => { setPfShot(null); setDeclared(false); setSelected(new Set()); }, { icon: '✕' }));
-      } else if ((enemyHere || gunShot?.targetType === 'ATT') && declared && gunShot) {
-        const turn = caChangeFor(env, gunShot.gun, hex);
+        items.push(action(t('screen.pf.cancel'), () => { setPfShot(null); setDeclared(false); setSelected(new Set()); }, { icon: '✕' }));
+      } else if (declared && gunShot?.targetType === 'CAN') {
+        // Canister (full ASL, ASLRB C8.4): each vertex this hex is part of, fired from the wheel or picked for the composer.
+        for (const a of canisterNow.filter((x) => x.hexes.includes(hex))) {
+          const turn = a.shot.ca !== undefined;
+          items.push(action(t(turn ? 'screen.canister.turnFire' : 'screen.canister.fire', { vertex: a.label }), () => fireGunAt(hexOfLoc(a.shot.target), undefined, a.shot), { icon: '✦', disabled: !!a.why, hint: a.why ?? t('screen.canister.fireHint') }));
+          if (!a.why)
+            items.push(action(t('screen.canister.preview', { vertex: a.label }), () => { setGunShot({ ...gunShot, canister: a.shot }); setTarget(hexOfLoc(a.shot.target)); }, { icon: '◎', active: gunShot.canister?.target === a.shot.target && gunShot.canister.canister?.corner === a.shot.canister?.corner }));
+        }
+        if (!canisterNow.some((x) => x.hexes.includes(hex))) items.push(action(t('screen.canister.none'), () => {}, { icon: '✦', disabled: true, hint: t('screen.canister.noneHint') }));
+      } else if ((enemyHere || gunShot?.targetType === 'ATT' || (fullAslRules && gunShot?.targetType === 'ITT')) && declared && gunShot) {
+        const turn = caChangeFor(env, gunShot.gun, hex, gunSmcHelper());
         // Full ASL: several enemy vehicles in the hex: the Vehicle Target Type shot names one (ASLRB A5.2); a miss by less
         // than the vehicles there may still hit another (A5.132).
         const named = gunShot.targetType === 'VTT' ? vehicleTargets(shownEnv, hex, owner!) : [];
         if (named.length > 1)
           for (const v of named) {
-            items.push(action(`${turn !== null ? 'Turn the Gun and fire' : 'Fire'} at the ${v.label}`, () => fireGunAt(hex, v.id), { icon: '✦', hint: `Roll To Hit against the ${v.label}; a miss by less than ${named.length} may still hit another vehicle in the hex (ASLRB A5.132)` }));
-            items.push(action(`Preview shot at the ${v.label}`, () => { setGunShot({ ...gunShot, targetUnit: v.id }); setTarget(hex); }, { icon: '◎', active: target === hex && gunShot.targetUnit === v.id, hint: 'Show the To Hit number and DRM in the panel first' }));
+            items.push(action(t(turn !== null ? 'screen.gunShot.turnFireAtVehicle' : 'screen.gunShot.fireAtVehicle', { vehicle: v.label }), () => fireGunAt(hex, v.id), { icon: '✦', hint: t('screen.gunShot.atVehicleHint', { vehicle: v.label, n: named.length }) }));
+            items.push(action(t('screen.gunShot.previewVehicle', { vehicle: v.label }), () => { setGunShot({ ...gunShot, targetUnit: v.id }); setTarget(hex); }, { icon: '◎', active: target === hex && gunShot.targetUnit === v.id, hint: t('screen.gunShot.previewHint') }));
           }
         else {
-          items.push(action(turn !== null ? 'Turn the Gun and fire at this hex' : 'Fire at this hex', () => fireGunAt(hex), { icon: '✦', hint: turn !== null ? 'The target is outside the Covered Arc: the Gun turns first (To Hit DRM)' : 'Roll To Hit against this hex' }));
-          items.push(action('Preview shot', () => setTarget(hex), { icon: '◎', active: target === hex, hint: 'Show the To Hit number and DRM in the panel first' }));
+          const hints = gunShotHints(gunShot.targetType, turn !== null);
+          // A standing Cave and its hill are two Locations, each a target of its own (S70 SSR 2): the Cave even with no
+          // enemy seen in it, since an HE KIA there eliminates it. The hill is offered to an Area Target Type shot or
+          // when enemy units are seen on it.
+          const cave = caveFireTarget(env, hex, []);
+          const seenAt = cave ? enemyLocsIn(hex) : [];
+          const aims = cave ? [hex, cave].filter((l) => l === cave || gunShot.targetType === 'ATT' || seenAt.includes(l)) : [hex];
+          for (const l of aims) {
+            const where = cave ? (l === cave ? locName(cave) : 'the hill') : 'this hex';
+            const caveHint = l === cave ? ` (${caves?.rule ?? 'SSR'}: any HE KIA eliminates the Cave and its contents)` : '';
+            items.push(action(turn !== null ? `Turn the Gun and fire at ${where}` : `Fire at ${where}`, () => fireGunAt(l), { icon: '✦', hint: hints.fire + caveHint }));
+            items.push(action(cave ? `Preview shot at ${where}` : t('screen.gunShot.preview'), () => setTarget(l), { icon: '◎', active: target === l, hint: hints.preview }));
+          }
         }
       } else if (declared && !enemyHere && !gunShot && !pfShot && maybePillbox) {
         items.push(possiblePillboxItem());
         if (decision.kind === 'phase' && (phase === 'PFPh' || phase === 'DFPh' || phase === 'AFPh') && blindFireOffered(shownEnv, hex, owner))
-          items.push(action('Fire at this hex (no enemy seen)', () => fireAt(hex), { icon: '✦', hint: 'Area Fire at a hex where you see no enemy: anything hidden there is attacked at half FP and revealed if affected (SK4 6.4); otherwise the fire is spent' }));
+          items.push(action(t('screen.fireWheel.blind'), () => fireAt(hex), { icon: '✦', hint: t('screen.fireWheel.blindHint') }));
       } else if (declared && !enemyHere && decision.kind === 'phase' && (phase === 'PFPh' || phase === 'DFPh' || phase === 'AFPh') && (blindFireOffered(shownEnv, hex, owner) || !!caveFireTarget(env, hex, []))) {
         // Blind fire at a hex where no enemy is seen: a hidden unit there is attacked as Area Fire and revealed if
         // affected (SK4 6.4; ASLRB A12.13 "reveal the unit if affected"). Offered at every such hex alike, so it tells
         // nothing about what may be hidden. Not at a hex holding the firer's own units: nothing hidden can be there.
         if (blindFireOffered(shownEnv, hex, owner))
-          items.push(action('Fire at this hex (no enemy seen)', () => fireAt(hex), { icon: '✦', hint: 'Area Fire at a hex where you see no enemy: anything hidden there is attacked at half FP and revealed if affected (SK4 6.4); otherwise the fire is spent' }));
+          items.push(action(t('screen.fireWheel.blind'), () => fireAt(hex), { icon: '✦', hint: t('screen.fireWheel.blindHint') }));
         items.push(...caveFireItems(hex, []));
       } else if (enemyHere && declared) {
         // Full ASL: a hex with enemy units on more than one level is fired at one Location at a time (ASLRB A2.8, A7.3).
@@ -6024,12 +6931,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             ? { disabled: true, hint: why }
             : fullAslRules
               ? { hint: ftAfvHint(shownEnv, hexDecl!.sw[0]!, v) }
-              : { hint: 'Predesignate the AFV: a To Kill roll on the HE & Flame table (TK 8, ½ at 2 hexes, +1 CE, +2 Open-Topped), armor ignored; at or below the TK it is destroyed (ASLRB C7.5), otherwise a CE crew takes a Collateral Attack (SK4 4.2, 7.12)' };
+              : { hint: t('screen.fireWheel.ftAfvHint') };
         };
         if (loneFt && ftOnlyAfvs)
           for (const v of unitsHere.filter((p) => p.side !== owner && vehicleDef(env, p) && !p.tags['wreck']))
-            items.push(action(`Flamethrower at ${pieceLabel(env, v).replace(/^\S+ /, '')}`, () => fireAt(hex, v.id), { icon: '🔥', ...ftAfvEntry(hex, v.id) }));
-        const hexHint = loneFt && ftOnlyAfvs ? 'An IFT attack on the hex: it never harms a Buttoned Up AFV, only a CE crew (SK4 4.2, 7.7)' : 'Resolve the declared fire against this hex';
+            items.push(action(t('screen.fireWheel.ftAt', { vehicle: pieceLabel(env, v).replace(/^\S+ /, '') }), () => fireAt(hex, v.id), { icon: '🔥', ...ftAfvEntry(hex, v.id) }));
+        const hexHint = loneFt && ftOnlyAfvs ? t('screen.fireWheel.ftHexHint') : t('screen.fireWheel.atHexHint');
         // Defensive First Fire: greyed with the engine's reason when the declaration may not stand (a unit using FPF must fire its
         // usable MG up to its capability, ASLRB A8.31, A7.353).
         const dffWhy = (at: HexId) => (decision.kind === 'firstFire' && owner && ms ? fireRefusal({ ...buildDecl(at) }, firstFireTargetsAt(env, ms, at)) : null);
@@ -6038,10 +6945,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (enemyLocs.length < 2) {
           const at = firstFireAt(hex) ?? enemyLocs[0] ?? hex;
           const why = dffWhy(at) ?? ftWhy(at);
-          items.push(action(isPillboxLoc(at) ? `Fire at the pillbox${enemyNames(at) ? '' : ' (contents unknown)'}` : 'Fire at this hex', () => fireAt(at), { icon: '✦', ...(why ? { disabled: true, hint: why } : { hint: isPillboxLoc(at) ? 'Affects only the pillbox (ASLRB B30.34)' : hexHint }) }));
+          items.push(action(isPillboxLoc(at) ? (enemyNames(at) ? t('screen.fireWheel.atPillbox') : t('screen.fireWheel.atPillboxUnknown')) : t('screen.fireWheel.atHex'), () => fireAt(at), { icon: '✦', ...(why ? { disabled: true, hint: why } : { hint: isPillboxLoc(at) ? t('screen.fireWheel.pillboxHint') : hexHint }) }));
         } else
           for (const l of enemyLocs)
-            items.push(action(isPillboxLoc(l) ? `Fire at the pillbox${enemyNames(l) ? `: ${enemyNames(l)}` : ' (contents unknown)'}` : `Fire at ${locName(l)}: ${enemyNames(l)}`, () => fireAt(l), { icon: '✦', hint: isPillboxLoc(l) ? 'Affects only the pillbox (ASLRB B30.34)' : locName(l) === 'outside the pillbox' ? 'Affects only units outside the pillbox (ASLRB B30.34)' : `Resolve the declared fire against ${hexLabel(l)} only` }));
+            items.push(action(isPillboxLoc(l) ? (enemyNames(l) ? t('screen.fireWheel.atPillboxUnits', { units: enemyNames(l) }) : t('screen.fireWheel.atPillboxUnknown')) : t('screen.fireWheel.atLoc', { loc: locName(l), units: enemyNames(l) }), () => fireAt(l), { icon: '✦', hint: isPillboxLoc(l) ? t('screen.fireWheel.pillboxHint') : locName(l) === t('screen.loc.outsidePillbox') ? t('screen.fireWheel.outsidePillboxHint') : t('screen.fireWheel.atLocHint', { hex: hexLabel(l) }) }));
         items.push(...caveFireItems(hex, enemyLocs));
         items.push(...mgItems(enemyLocs.length < 2 ? [firstFireAt(hex) ?? enemyLocs[0] ?? hex] : enemyLocs));
         items.push(...snapItems(hex));
@@ -6049,7 +6956,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (maybePillbox && !enemyLocs.some(isPillboxLoc)) items.push(possiblePillboxItem());
         if (loneFt && !ftOnlyAfvs)
           for (const v of unitsHere.filter((p) => p.side !== owner && vehicleDef(env, p) && !p.tags['wreck']))
-            items.push(action(`Flamethrower at ${pieceLabel(env, v).replace(/^\S+ /, '')}`, () => fireAt(hex, v.id), { icon: '🔥', ...ftAfvEntry(hex, v.id) }));
+            items.push(action(t('screen.fireWheel.ftAt', { vehicle: pieceLabel(env, v).replace(/^\S+ /, '') }), () => fireAt(hex, v.id), { icon: '🔥', ...ftAfvEntry(hex, v.id) }));
         // Full ASL Molotov Cocktails (ASLRB A22.611, A22.612): "Fire with a MOL" and "MOL at <AFV>", greyed with the engine's
         // reason; one possible thrower throws at once, several are chosen by their handles on the map.
         if (fullAslRules && owner && hexDecl)
@@ -6106,10 +7013,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       if (!declared && owner && pfCap(env, owner) !== null) {
         const pfMode = decision.kind === 'firstFire' ? 'first' : FIRE_MODE[phase];
         for (const u of unitsHere.filter((p) => p.side === owner && !vehicleDef(env, p) && ['squad', 'hs', 'crew', 'leader'].includes(defOf(env, p).kind) && defOf(env, p).nationality === 'ge')) {
-          const why = pfMode ? plain(pfUnitIllegal(env, owner, u.id, pfMode)) : 'Not a fire phase';
+          const why = pfMode ? plain(pfUnitIllegal(env, owner, u.id, pfMode)) : t('screen.pfWay.notFirePhase');
           const uname = pieceLabel(env, u).replace(/^\S+ /, '');
           // From inside a building a PF takes the Backblast or the +2 To Hit DRM; not from a PTO hut (SK4 4.4.3, 8.2.1).
-          const inBuilding = backblastFrom(env, hex);
+          // Full ASL: by the unit's own Location (an upper level, a pillbox or a cave: the Desperation attack only, ASLRB C13.8, C13.81).
+          const inBuilding = backblastFrom(env, locOf(env.state, u) ?? hex);
+          const noPlusTwo = inBuilding === 'desperation' ? t('screen.pfWay.desperationOnly') : inBuilding === 'choice' && fullAslRules && isPinned(u) ? t('screen.pfWay.pinnedBackblast') : null;
           const line = (targetType: 'VTT' | 'ITT', backblast?: boolean, director?: PieceId) => () => {
             setSelectedHex(hex);
             setSelected(new Set([u.id]));
@@ -6121,24 +7030,24 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           type Way = readonly [string, 'VTT' | 'ITT', boolean | undefined];
           const ways: readonly Way[] = [
             ...(inBuilding
-              ? [['At a vehicle · +2 To Hit (no Backblast)', 'VTT', false] as Way, ['At a vehicle · take the Backblast', 'VTT', true] as Way]
-              : [['At a vehicle', 'VTT', undefined] as Way]),
+              ? [[t('screen.pfWay.vehicleNoBackblast'), 'VTT', false] as Way, [t('screen.pfWay.vehicleBackblast'), 'VTT', true] as Way]
+              : [[t('screen.pfWay.vehicle'), 'VTT', undefined] as Way]),
             ...(inBuilding
-              ? [['At Infantry in a building or a Gun · +2 To Hit', 'ITT', false] as Way, ['At Infantry in a building or a Gun · Backblast', 'ITT', true] as Way]
-              : [['At Infantry in a building or a Gun', 'ITT', undefined] as Way]),
+              ? [[t('screen.pfWay.infantryNoBackblast'), 'ITT', false] as Way, [t('screen.pfWay.infantryBackblast'), 'ITT', true] as Way]
+              : [[t('screen.pfWay.infantry'), 'ITT', undefined] as Way]),
           ];
           // Each way again directed by each leader beside the firer (SK4 4.4; ASLRB A7.531), greyed with the reason when he may not.
-          const pfLeaders = leadersHere(hex);
+          const pfLeaders = leadersHere(hex).filter((l) => mayDirect(env, l));
           const opts = ways.flatMap(([label, type, bb]) => [
-            action(label, line(type, bb)),
+            action(label, line(type, bb), bb === false && noPlusTwo ? { disabled: true, hint: noPlusTwo } : {}),
             ...pfLeaders.map((l) => {
               const lwhy = plain(swDirectorIllegal(env, l.id, owner, hex, u.id));
-              return action(`${label} · directed by ${pieceLabel(env, l).replace(/^\S+ /, '')}`, line(type, bb, l.id), lwhy ? { disabled: true, hint: lwhy } : { hint: 'His leadership DRM modifies the To Hit DR; he directs no other fire this phase' });
+              return action(t('screen.pfWay.directed', { label, leader: pieceLabel(env, l).replace(/^\S+ /, '') }), line(type, bb, l.id), lwhy ? { disabled: true, hint: lwhy } : { hint: t('screen.pfWay.directedHint') });
             }),
           ]);
           const left = (pfCap(env, owner) ?? 0) - pfUsed(env, owner);
-          if (why) items.push(action(`Panzerfaust: ${uname}`, () => {}, { icon: '✦', disabled: true, hint: why }));
-          else items.push(group(`Panzerfaust: ${uname}…`, opts, { icon: '✦', hint: `${left} PF shot${left === 1 ? '' : 's'} left this scenario; a PF check dr ≤ 3 first (SK4 4.4.2), then pick the target hex` }));
+          if (why) items.push(action(t('screen.pfWay.unit', { unit: uname }), () => {}, { icon: '✦', disabled: true, hint: why }));
+          else items.push(group(t('screen.pfWay.unitGroup', { unit: uname }), opts, { icon: '✦', hint: t('screen.pfWay.left', { count: left, rule: ruleCite('pfCheck', fullAslRules) }) }));
         }
       }
       // Guns here that can shoot: each by target type, and as Intensive Fire once it has lost ROF.
@@ -6146,59 +7055,94 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         for (const g of gunsFireable(hex)) {
           // An Infantry MG fires as ordnance only at an AFV (SK4 4.1): its entry says so.
           const mgShot = !ordnanceOf(env, g);
-          const name = pieceLabel(env, g).replace(/^\S+ /, '') + (mgShot ? ' at a vehicle' : '');
+          const swName = pieceLabel(env, g).replace(/^\S+ /, '');
+          const name = mgShot ? t('screen.gunFire.atVehicle', { name: swName }) : swName;
           // Every Target Type × ammunition the counter allows; the ones the Gun cannot use now say why.
           const mode = decision.kind === 'firstFire' ? gunFirstFireMode(env, { weapon: g.id, target: ms?.hex ?? '', targetType: 'ITT' }) : FIRE_MODE[phase]!;
           // In Final Fire a Gun fires under its manning crew's First Fire marker too (SK4 3.3.3): Intensive Fire only.
           const fired = !!(mode === 'final' && !vehicleDef(env, g) ? finalFireMarker(env, g) : g.tags['fire']);
           // An ordnance SW lists each shot again directed by each leader beside it (SK4 4.4, 4.5), as Fire does for Infantry.
-          const opts = directedShotOptions(env, g.id, shotOptions(env, g.id, mode)).map((t) =>
-            action(t.label, () => declareGun(g.id, t.type, fired && t.type !== 'IFE', t.ammo, t.backblast, t.director), { hint: t.hint, ...(t.available ? {} : { disabled: true }) }),
+          // Full ASL: a mortar's shots again Spotted by its Spotter (ASLRB C9.3), each of those directed too.
+          // Full ASL: in Defensive First Fire at a moving vehicle, the VTT shots again credited one MP each (ASLRB C6.17).
+          // Each Vehicle shot greyed with the C6.17 reason once the Gun's earlier shots there have used the vehicle's MP.
+          const opts = directedShotOptions(env, g.id, spottedShotOptions(env, g.id, mode, caseJShotLimits(env, g.id, mode, splitShotOptions(env, g.id, mode, shotOptions(env, g.id, mode)), fired))).map((t) =>
+            action(t.label, () => declareGun(g.id, t.type, fired && t.type !== 'IFE', t.ammo, t.backblast, t.director, undefined, undefined, t.deliberateImmobilization, t.spotter, t.mpSplit), { hint: t.hint, ...(t.available ? {} : { disabled: true }) }),
           );
           // A single way to fire (a light Mortar's HE on the Area Target Type) needs no menu of one: the entry fires it.
           const fireMenu = (label: string, choices: WheelItem[], hint: string): WheelItem => {
             const only = choices.length === 1 ? choices[0]! : null;
             // A MG's one shot is already named by its entry ("Fire LMG at a vehicle").
-            return only?.kind === 'action' ? { ...only, label: mgShot ? label : `${label} · ${only.label}`, icon: '✦', hint: only.hint ?? hint } : group(`${label}…`, choices, { icon: '✦', hint });
+            return only?.kind === 'action' ? { ...only, label: mgShot ? label : t('screen.gunFire.menuOne', { label, shot: only.label }), icon: '✦', hint: only.hint ?? hint } : group(t('screen.gunFire.menu', { label }), choices, { icon: '✦', hint });
           };
           // A weapon that cannot fire at all now (a Mortar or Gun that moved, in the AFPh; malfunctioned; its crew broken):
           // the entry is greyed with the reason, rather than leading through the shot to a refusal.
           // A turreted MA whose turret Rear MG fired this phase (ASLRB D1.82) is greyed the same way, as is a Recalled AFV's
           // in the PFPh (SK4 7.10: it must head for its edge in the MPh).
-          const cannot = owner ? plain(ordnanceWeaponIllegal(env, g.id, mode, owner) ?? (vehicleDef(env, g) ? (maRmgRefusal(env, g.id) ?? recallPrepRefusal(env, g)) : null)) : null;
+          // In Defensive First Fire, also a weapon that has used every attack the moving stack's MF there allow (a Mortar that
+          // kept ROF on the stack's only MF there, offered again as the stack ends its move: SK1 3.3.1; ASLRB A8.1).
+          const cannot = owner
+            ? plain(ordnanceWeaponIllegal(env, g.id, mode, owner) ?? (vehicleDef(env, g) ? (maRmgRefusal(env, g.id) ?? recallPrepRefusal(env, g)) : null) ?? (decision.kind === 'firstFire' ? ordnanceShotLimit(env, g.id) : null))
+            : null;
           // Intensive Fire is a Gun's or vehicle's (SK4 3.2.4); a SW that has fired (BAZ, PSK, PIAT, ATR, Light Mortar) is
           // done for the phase, and its holder's own FP is offered by the stack's Fire (SK4 4.4 LATW To Hit Example).
           const holder = g.loc.kind === 'held' ? state.pieces[g.loc.by] : undefined;
-          const ownFp = holder && !fireMarker(holder) && !holder.tags['ownFpForfeit'] ? 'the unit holding it may still fire its own FP' : 'the unit holding it has fired its own FP this phase too';
-          const swName = name.replace(/ at a vehicle$/, '');
+          const ownFp = !!holder && !fireMarker(holder) && !holder.tags['ownFpForfeit'];
           const swDone =
             fired && !!shotWeaponOf(env, g)?.light
               ? g.tags['fire']
-                ? `The ${swName} has fired this phase (a SW cannot use Intensive Fire); ${ownFp}`
-                : `The unit holding the ${swName} is marked First Fire, and the ${swName} with it (SK4 3.3.3); a SW cannot use Intensive Fire`
+                ? t(ownFp ? 'screen.gunFire.swFiredOwnFp' : 'screen.gunFire.swFiredOwnFpToo', { sw: swName })
+                : t('screen.gunFire.swHolderFirstFire', { sw: swName, rule: ruleCite('swHolderFirstFire', fullAslRules) })
               : null;
           // IFE fires again like a MG, never as Intensive Fire (SK4 6.8; ASLRB C2.29): an entry of its own.
           const ife = shotOptions(env, g.id, mode).find((t) => t.type === 'IFE');
-          const ifeAgain = (label: string, hint: string): WheelItem[] =>
-            ife ? [action(`${name}: ${ife.label} ${label}`, () => declareGun(g.id, 'IFE'), { icon: '✦', hint: ife.available ? hint : ife.hint, ...(ife.available ? {} : { disabled: true }) })] : [];
-          if (cannot || swDone) items.push(action(`Fire ${name}`, () => {}, { icon: '✦', disabled: true, hint: (cannot ?? swDone)! }));
+          const ifeAgain = (key: 'screen.gunFire.ifeAdjacent' | 'screen.gunFire.ifeFpf' | 'screen.gunFire.ifeSff', hint: string): WheelItem[] =>
+            ife ? [action(t(key, { name, ife: ife.label }), () => declareGun(g.id, 'IFE', false, undefined, undefined, undefined, smcAgain.find((w) => w.kind === 'pair')?.helpers), { icon: '✦', hint: ife.available ? hint : ife.hint, ...(ife.available ? {} : { disabled: true }) })] : [];
+          const smcWays = owner && !fired && !swDone ? smcGunWays(env, g.id, mode, owner, cannot) : [];
+          // A SMC's Gun that has fired is fired again as Intensive Fire the way it was fired: by the same two SMC, or by the
+          // hero as a hero; a mortar fired as a light mortar is a SW and has none (ASLRB A21.13, A15.23, C9.2).
+          const smcAgain = owner && fired && !swDone ? smcGunWays(env, g.id, mode, owner, cannot) : [];
+          const intensiveEntries = (label: string, hint: string): WheelItem[] =>
+            smcAgain.length
+              ? smcAgain.map((w) =>
+                  w.kind === 'light'
+                    ? action(`${label} ${w.label.replace(/^Fire /, '')}`, () => {}, { icon: '✦', disabled: true, hint: 'A mortar fired as a light mortar is a SW: no Intensive Fire (ASLRB A21.13, C9.2)' })
+                    : w.disabled
+                      ? action(`${label} ${w.label.replace(/^Fire /, '')}`, () => {}, { icon: '✦', disabled: true, hint: w.hint })
+                      : fireMenu(`${label} ${w.label.replace(/^Fire /, '')}`, smcWayChoices(g.id, w, mode, true), hint),
+                )
+              : [fireMenu(label, opts.filter((o) => !/IFE/.test(o.label)), hint)];
+          if ((cannot || swDone) && !smcWays.length) items.push(action(t('screen.gunFire.fire', { name }), () => {}, { icon: '✦', disabled: true, hint: (cannot ?? swDone)! }));
+          // "No IF" on the counter (a Gun's, or an AFV's MA: the IS-2, KV-2): the entry stays, disabled, with the reason.
+          else if (fired && !g.tags['intensive'] && decision.kind !== 'firstFire' && phase !== 'AFPh' && shotWeaponOf(env, g)?.noIntensive)
+            items.push(action(t('screen.gunFire.intensive', { name }), () => {}, { icon: '✦', disabled: true, hint: t(fullAslRules ? 'screen.gunFire.noIntensiveAsl' : 'screen.gunFire.noIntensive') }));
           else if (fired && !g.tags['intensive'] && decision.kind !== 'firstFire' && phase !== 'AFPh')
             items.push(
-              fireMenu(
-                `Intensive Fire: ${name}`,
-                opts.filter((o) => !/IFE/.test(o.label)),
-                g.tags['fire'] ? 'One more shot after losing ROF: +2 To Hit, B# -2 (SK4 3.2.4)' : 'Its crew is marked First Fire: one shot as Intensive Fire at an adjacent hex, +2 To Hit, B# -2 (SK4 3.2.4, 3.3.3)',
+              ...intensiveEntries(
+                t('screen.gunFire.intensive', { name }),
+                g.tags['fire']
+                  ? t(fullAslRules ? 'screen.gunFire.intensiveHintAsl' : 'screen.gunFire.intensiveHint')
+                  : t(fullAslRules ? 'screen.gunFire.intensiveCrewHintAsl' : 'screen.gunFire.intensiveCrewHint'),
               ),
-              ...(phase === 'DFPh' && finalFireMarker(env, g) === 'first' ? ifeAgain('at an adjacent unit', 'Marked First Fire: its IFE fires at an adjacent unit at half FP (doubled for PBF), B# -2 (SK4 3.3.3, 6.8)') : []),
+              ...(phase === 'DFPh' && finalFireMarker(env, g) === 'first' ? ifeAgain('screen.gunFire.ifeAdjacent', t('screen.gunFire.ifeAdjacentHint', { rule: ruleCite('ifeFinal', fullAslRules) })) : []),
             );
           else if (fired && decision.kind === 'firstFire') {
-            items.push(fireMenu(`${name} again (Intensive)`, opts.filter((o) => !/IFE/.test(o.label)), 'A Gun marked First Fire fires again only as Intensive Fire (SK4 3.3.3)'));
+            items.push(...intensiveEntries(t('screen.gunFire.againIntensive', { name }), t('screen.gunFire.againIntensiveHint', { rule: ruleCite('gunAgainIntensive', fullAslRules) })));
             items.push(
               ...(gunFirstFireMode(env, { weapon: g.id, target: ms?.hex ?? '', targetType: 'IFE' }) === 'fpf'
-                ? ifeAgain('as FPF', 'Final Protective Fire like a MG: half FP (doubled for PBF), B# -2; then its crew takes a NMC on the original DR (SK4 3.3.1, 6.8)')
-                : ifeAgain('as Subsequent First Fire', 'Subsequent First Fire like a MG: half FP, B# -2; not Intensive Fire (SK4 6.8)')),
+                ? ifeAgain('screen.gunFire.ifeFpf', t('screen.gunFire.ifeFpfHint', { rule: ruleCite('ifeFpf', fullAslRules) }))
+                : ifeAgain('screen.gunFire.ifeSff', t('screen.gunFire.ifeSffHint', { rule: ruleCite('ifeSff', fullAslRules) }))),
             );
-          } else if (!fired) items.push(fireMenu(`Fire ${name}`, opts, 'Choose how the Gun fires, then pick the target'));
+          } else if (!fired && smcWays.length)
+            // A SMC possessing a crew-served weapon (ASLRB A21.13, C9.2): with a second SMC as a non-qualified MMC (no leader
+            // directs it), or alone a mortar <= 82mm as a light mortar; each greyed with the engine's reason when it may not.
+            for (const w of smcWays) {
+              if (w.disabled) {
+                items.push(action(w.label, () => {}, { icon: '✦', disabled: true, hint: w.hint }));
+                continue;
+              }
+              items.push(fireMenu(w.label, smcWayChoices(g.id, w, mode, false), w.hint));
+            }
+          else if (!fired) items.push(fireMenu(t('screen.gunFire.fire', { name }), opts, fireMenuHint(env, g.id)));
         }
       // Infantry sharing the moving vehicle's hex: CC Reaction Fire (SK4 3.3.4).
       if (decision.kind === 'firstFire' && ms?.vehicle && ms.hex === hex)
@@ -6209,12 +7153,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const d = defOf(env, u);
           const ccv = d.kind === 'squad' ? 5 : d.kind === 'crew' ? 4 : d.kind === 'hs' ? 3 : 2;
           items.push(
-            action(`${uname}: CC Reaction Fire${marker ? ` (${marker === 'first' ? 'Subsequent First Fire' : 'Final Protective Fire'})` : ''}`, () => run({ type: 'reactionFire', unit: u.id }), {
+            action(marker ? t(marker === 'first' ? 'screen.reaction.labelSff' : 'screen.reaction.labelFpf', { unit: uname }) : t('screen.reaction.label', { unit: uname }), () => run({ type: 'reactionFire', unit: u.id }), {
               icon: '⚔',
               disabled: !!err,
-              hint: err ?? `${d.kind === 'leader' ? '' : 'PAATC first (DR ≤ morale), then '}CCV ${ccv}${marker ? ' −1 (already fired)' : ''}: DR < CCV destroys the vehicle, = Immobilizes; +2 while it is Non-Stopped, −1 if CE${marker === 'final' ? '; FPF: a NMC on the DR' : ''}`,
+              hint: err ?? t(d.kind === 'leader' ? (marker === 'final' ? 'screen.reaction.hintLeaderFpf' : 'screen.reaction.hintLeader') : marker === 'final' ? 'screen.reaction.hintFpf' : 'screen.reaction.hint', { ccv: marker ? t('screen.reaction.ccvFired', { ccv }) : ccv }),
             }),
           );
+          // Full ASL: the same attack after an ATMM Check (ASLRB C13.7, D7.21), German Infantry only; greyed with the engine's reason.
+          if (fullAslRules && d.nationality === 'ge') {
+            const aerr = plain(session.check({ type: 'reactionFire', unit: u.id, atmm: [u.id] }));
+            items.push(action(t('screen.reaction.atmmLabel', { unit: uname }), () => run({ type: 'reactionFire', unit: u.id, atmm: [u.id] }), { icon: '🧲', disabled: !!aerr, hint: aerr ?? t('screen.reaction.atmmHint') }));
+          }
         }
       // A SMC combining with a MMC in one CC Reaction Fire attack: +1 CCV and his leadership DRM (SK4 3.3.4, 3.8).
       if (decision.kind === 'firstFire' && ms?.vehicle && ms.hex === hex) {
@@ -6227,14 +7176,24 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const fired = !!u.tags['fire'] || !!l.tags['fire'];
             const lead = (defOf(env, l) as { leadership?: number }).leadership ?? 0;
             items.push(
-              action(`${pieceLabel(env, u).replace(/^\S+ /, '')} with ${pieceLabel(env, l).replace(/^\S+ /, '')}: CC Reaction Fire`, () => run({ type: 'reactionFire', unit: u.id, with: l.id }), {
+              action(t('screen.reaction.withLabel', { unit: pieceLabel(env, u).replace(/^\S+ /, ''), leader: pieceLabel(env, l).replace(/^\S+ /, '') }), () => run({ type: 'reactionFire', unit: u.id, with: l.id }), {
                 icon: '⚔',
                 disabled: !!err,
                 hint:
                   err ??
-                  `One attack together: PAATC first for the ${d.kind}, then CCV ${ccv} (+1 for the leader)${fired ? ' −1 (already fired)' : ''}${lead < 0 ? `, ${lead} leadership` : ''}: DR < CCV destroys the vehicle, = Immobilizes; +2 while it is Non-Stopped, −1 if CE. Both are marked as having fired (SK4 3.3.4, 3.8)`,
+                  t(lead < 0 ? 'screen.reaction.withHintLead' : 'screen.reaction.withHint', { kind: t(REACTION_KIND[d.kind as keyof typeof REACTION_KIND] ?? 'screen.reaction.kindSquad'), ccv: fired ? t('screen.reaction.ccvLeaderFired', { ccv }) : t('screen.reaction.ccvLeader', { ccv }), lead }),
               }),
             );
+            if (fullAslRules && d.nationality === 'ge') {
+              const aerr = plain(session.check({ type: 'reactionFire', unit: u.id, with: l.id, atmm: [u.id] }));
+              items.push(
+                action(t('screen.reaction.withAtmmLabel', { unit: pieceLabel(env, u).replace(/^\S+ /, ''), leader: pieceLabel(env, l).replace(/^\S+ /, '') }), () => run({ type: 'reactionFire', unit: u.id, with: l.id, atmm: [u.id] }), {
+                  icon: '🧲',
+                  disabled: !!aerr,
+                  hint: aerr ?? t('screen.reaction.atmmHint'),
+                }),
+              );
+            }
           }
       }
       // Full ASL Street Fighting CC Reaction Fire (ASLRB A11.8, D7.211): Infantry on the ground level of a building beside the
@@ -6245,10 +7204,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const err = plain(session.check({ type: 'reactionFire.street', unit: u.id }));
           const uname = pieceLabel(env, u).replace(/^\S+ /, '');
           items.push(
-            action(`${uname}: Street Fight in ${hexLabel(hexOfLoc(ms.hex))} (A11.8)`, () => run({ type: 'reactionFire.street', unit: u.id }), {
+            action(t('screen.street.label', { unit: uname, hex: hexLabel(hexOfLoc(ms.hex)) }), () => run({ type: 'reactionFire.street', unit: u.id }), {
               icon: '⚔',
               disabled: !!err,
-              hint: err ?? `CC Reaction Fire on the ${veh ? pieceLabel(env, veh).replace(/^\S+ /, '') : 'vehicle'}: ${defOf(env, u).kind === 'leader' ? '' : 'PAATC first, then '}a CC attack on it at -1 Street Fighting Ambush (+2 while it is Non-Stopped); the vehicle attacks nothing back, and the unit comes back to ${hexLabel(hex)} (ASLRB A11.8, D7.211)`,
+              hint: err ?? t(defOf(env, u).kind === 'leader' ? 'screen.street.hintLeader' : 'screen.street.hint', { vehicle: veh ? pieceLabel(env, veh).replace(/^\S+ /, '') : t('screen.street.vehicle'), hex: hexLabel(hex) }),
             }),
           );
         }
@@ -6259,12 +7218,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const pile = unitsHere.filter((p) => p.side === owner && vehicleDef(env, p) && !p.tags['wreck']).length > 1;
           const mErr = plain(session.check({ type: 'defMotion', vehicle: v.id }));
           const mpSeen = env.query('vehicle.motionMp', { vehicle: v.id }, 0);
-          items.push(action(vehicleEntry(v, pile, 'Motion attempt'), () => run({ type: 'defMotion', vehicle: v.id }), { icon: '➜', disabled: !!mErr, hint: mErr ?? `dr ≤ ${mpSeen} (the MP/MF the mover has spent in this vehicle's LOS); success puts it in Motion${v.tags['motion'] ? '' : ' (no fire marker needed)'} and it may then change its VCA/TCA freely` }));
+          items.push(action(vehicleEntry(v, pile, t('screen.defVehicle.motion')), () => run({ type: 'defMotion', vehicle: v.id }), { icon: '➜', disabled: !!mErr, hint: mErr ?? t(v.tags['motion'] ? 'screen.defVehicle.motionHintInMotion' : 'screen.defVehicle.motionHint', { mp: mpSeen }) }));
           const vd = vehicleDef(env, v)!;
           const dDisp = smokeDispenser(env, vd);
           if (dDisp && dDisp.kind !== 'sM') {
             const sErr = plain(session.check({ type: 'defSmoke', vehicle: v.id }));
-            items.push(action(vehicleEntry(v, pile, `smoke dispenser (${dDisp.kind}${dDisp.n})`), () => run({ type: 'defSmoke', vehicle: v.id }), { icon: '☁', disabled: !!sErr, hint: sErr ?? 'Dispersed Smoke in its own hex on a DR ≤ its number (+1 BU); not a weapon, it may still fire' }));
+            items.push(action(vehicleEntry(v, pile, t('screen.defVehicle.smoke', { kind: dDisp.kind, n: dDisp.n })), () => run({ type: 'defSmoke', vehicle: v.id }), { icon: '☁', disabled: !!sErr, hint: sErr ?? t('screen.defVehicle.smokeHint') }));
           }
         }
       // The end-of-phase turn without MP (SK4 3.3.2): hull and turret each pick a hexspine on the map; the vehicle then fires
@@ -6274,10 +7233,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const pile = unitsHere.filter((p) => p.side === owner && vehicleDef(env, p) && !p.tags['wreck']).length > 1;
           const vca = Number(v.tags['vca'] ?? 0);
           const tca = Number(v.tags['ca'] ?? vca);
-          const after = phase === 'PFPh' ? 'it fires no more this phase and does not move this Player Turn (ASLRB C3.22)' : 'it fires no more this phase';
+          const after = phase === 'PFPh' ? t('screen.vehicleTurn.afterPfph') : t('screen.vehicleTurn.after');
           const turretOn = vehicleDef(env, v)!.turret !== 'NT';
-          const parts: { what: string; key: 'vca' | 'tca'; current: number; icon: string }[] = [{ what: 'Vehicle Covered Arc', key: 'vca', current: vca, icon: '◠' }];
-          if (turretOn) parts.push({ what: 'Turret Covered Arc', key: 'tca', current: tca, icon: '◎' });
+          const parts: { what: string; key: 'vca' | 'tca'; current: number; icon: string }[] = [{ what: t('screen.ca.vehicle'), key: 'vca', current: vca, icon: '◠' }];
+          if (turretOn) parts.push({ what: t('screen.ca.turret'), key: 'tca', current: tca, icon: '◎' });
           // Hull, turret, and hull and turret: one wheel entry that opens onto them (`turnEntries`).
           const turns: { part: string; item: WheelItem }[] = [];
           for (const part of parts) {
@@ -6285,11 +7244,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const open = [0, 1, 2, 3, 4, 5].some((s) => s !== part.current && !session.check(act(s)));
             const why = open ? null : plain(session.check(act((part.current + 1) % 6)));
             turns.push({
-              part: part.key === 'vca' ? 'hull' : 'turret',
-              item: action(vehicleEntry(v, pile, turnWithoutFiringLabel(part.key === 'vca' ? 'turn hull' : 'turn turret')), () => setRing({ hex, piece: v.id, what: part.what, current: part.current, note: `no MP; ${after}`, action: (spine) => (spine === part.current ? null : act(spine)) }), {
+              part: part.key === 'vca' ? t('screen.vehicleTurn.partHull') : t('screen.vehicleTurn.partTurret'),
+              item: action(vehicleEntry(v, pile, turnWithoutFiringLabel(part.key === 'vca' ? t('screen.vehicleTurn.turnHull') : t('screen.vehicleTurn.turnTurret'))), () => setRing({ hex, piece: v.id, what: part.what, current: part.current, note: t('screen.vehicleTurn.note', { after }), action: (spine) => (spine === part.current ? null : act(spine)) }), {
                 icon: part.icon,
                 disabled: !open,
-                hint: why ?? `Turn without MP at the end of the phase, instead of firing (SK4 3.3.2); ${after}. Pick a hexspine on the map.${turnAndFireHint(gunsFireable(hex).some((w) => w.id === v.id) ? fireEntryFor(v) : null)}`,
+                hint: why ?? `${t('screen.vehicleTurn.hint', { after, rule: vehicleTurnRule(fullAslRules) })}${turnAndFireHint(gunsFireable(hex).some((w) => w.id === v.id) ? fireEntryFor(v) : null, fullAslRules)}`,
               }),
             });
           }
@@ -6307,30 +7266,30 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             const open = turretOk && [0, 1, 2, 3, 4, 5].some((s) => s !== vca && hullOk(s));
             const why = open ? null : plain(session.check({ type: 'vehicle.face', vehicle: v.id, vca: (vca + 1) % 6 })) ?? plain(session.check({ type: 'vehicle.face', vehicle: v.id, tca: (tca + 1) % 6 }));
             turns.push({
-              part: 'hull and turret',
-              item: action(vehicleEntry(v, pile, turnWithoutFiringLabel('turn hull and turret')), () =>
+              part: t('screen.vehicleTurn.partBoth'),
+              item: action(vehicleEntry(v, pile, turnWithoutFiringLabel(t('screen.vehicleTurn.turnBoth'))), () =>
                 setRing({
                   hex,
                   piece: v.id,
-                  what: 'Vehicle Covered Arc',
+                  what: t('screen.ca.vehicle'),
                   current: vca,
-                  note: 'pick the hull first',
+                  note: t('screen.vehicleTurn.hullFirst'),
                   action: (spine) => (spine === vca ? null : { type: 'vehicle.face', vehicle: v.id, vca: spine }),
                   then: (hullSpine) => {
                     const riding = (tca + hullSpine - vca + 6) % 6;
-                    return { hex, piece: v.id, what: 'Turret Covered Arc', turret: true, current: riding, note: `no MP; ${after}`, action: (spine) => (hullSpine === vca && spine === tca ? null : both(hullSpine, spine)) };
+                    return { hex, piece: v.id, what: t('screen.ca.turret'), turret: true, current: riding, note: t('screen.vehicleTurn.note', { after }), action: (spine) => (hullSpine === vca && spine === tca ? null : both(hullSpine, spine)) };
                   },
                 }), {
                 icon: '◎',
                 disabled: !open,
-                hint: why ?? `Turn the hull and the turret together without MP at the end of the phase, instead of firing (SK4 3.3.2); ${after}. Pick the hull's hexspine, then the turret's.`,
+                hint: why ?? t('screen.vehicleTurn.bothHint', { after, rule: vehicleTurnRule(fullAslRules) }),
               }),
             });
           }
-          items.push(...turnEntries(turns, vehicleEntry(v, pile, 'turn without firing'), after));
+          items.push(...turnEntries(turns, vehicleEntry(v, pile, t('screen.vehicleTurn.withoutFiring')), after, fullAslRules));
           // A smoke dispenser is used only in a Movement Phase (SK4 7.5): greyed here with the reason.
           const disp = smokeDispenser(env, vehicleDef(env, v)!);
-          if (disp) items.push(action(vehicleEntry(v, pile, `smoke dispenser (${disp.kind}${disp.n})`), () => {}, { icon: '☁', disabled: true, hint: SMOKE_DISPENSER_MPH_ONLY }));
+          if (disp) items.push(action(vehicleEntry(v, pile, t('screen.defVehicle.smoke', { kind: disp.kind, n: disp.n })), () => {}, { icon: '☁', disabled: true, hint: t(SMOKE_DISPENSER_MPH_ONLY, { rule: ruleCite('smokeUse', fullAslRules) }) }));
         }
       // A vehicle's machine guns fire together, on the IFT (SK4 7.8).
       if (!declared)
@@ -6341,40 +7300,53 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           // AAMG) stays on the menu, greyed with the reason.
           for (const w of vehicleMgsUnfired(v)) {
             const why = vehicleMgUnavailable(env, w.id);
-            if (why) items.push(action(vehicleEntry(v, pile, `fire ${mgLabel([w])}`), () => {}, { icon: '✦', disabled: true, hint: why }));
+            if (why) items.push(action(vehicleEntry(v, pile, t('screen.vehicleFire.mg', { mg: mgLabel([w]) })), () => {}, { icon: '✦', disabled: true, hint: why }));
           }
           if (!mgs.length) continue;
+          // A Stunned or Shocked crew fires nothing this Player Turn (SK4 7.10): every entry greyed, with the reason.
+          const crew = plain(vehicleCrewFireRefusal(v));
           const err = plain(env.query('fire.illegal', { decl: { units: [], sw: mgs.map((w) => w.id), target: hex }, mode: decision.kind === 'firstFire' ? 'first' : FIRE_MODE[phase]!, side: owner }, null));
           // The vehicle's own hex stands in for a target here: only what stops the MGs at any target greys the entry out
           // (it read "Cannot fire into own hex", which disabled the entry for every vehicle).
-          const arcErr = err && !/Covered Arc|Unknown target|own hex/.test(err) ? err : null;
-          items.push(action(vehicleEntry(v, pile, `fire MGs (${mgLabel(mgs)})`), () => declareFire(hex, mgs.map((w) => w.id), ''), { icon: '✦', disabled: !!arcErr, hint: arcErr ?? 'BMG through the hull arc, CMG through the turret arc, AAMG only CE; then pick the target. A target outside the arc turns the turret (or, for the BMG alone, the hull at the NT DRM) first (SK4 7.8)' }));
+          const arcErr = crew ?? (err && !/Covered Arc|Unknown target|own hex/.test(err) ? err : null);
+          items.push(action(vehicleEntry(v, pile, t('screen.vehicleFire.mgs', { mgs: mgLabel(mgs) })), () => declareFire(hex, mgs.map((w) => w.id), ''), { icon: '✦', disabled: !!arcErr, hint: arcErr ?? t('screen.vehicleFire.mgsHint', { rule: ruleCite('vehicleMgs', fullAslRules) }) }));
           // The MA's IFE adds to the MGs' FP in one attack; at one target they must fire together (SK4 7.8).
           const ife = vehicleIfe(env, v);
           if (ife && !v.tags['fire'] && !v.tags['malf'] && !v.tags['maDisabled']) {
             const ma = vehicleDef(env, v)!.ma!;
             const all = [v.id, ...mgs.map((w) => w.id)];
             const ifeErr = plain(env.query('fire.illegal', { decl: { units: [], sw: all, target: hex }, mode: decision.kind === 'firstFire' ? 'first' : FIRE_MODE[phase]!, side: owner }, null));
-            const ifeArcErr = ifeErr && !/Covered Arc|Unknown target|outside|own hex/.test(ifeErr) ? ifeErr : null;
+            const ifeArcErr = crew ?? (ifeErr && !/Covered Arc|Unknown target|outside|own hex/.test(ifeErr) ? ifeErr : null);
             items.push(
-              action(vehicleEntry(v, pile, `fire MA IFE + MGs (${ma.caliber}${ma.barrel ?? ''} IFE ${ife.ife} + ${mgLabel(mgs)})`), () => declareFire(hex, all, ''), {
+              action(vehicleEntry(v, pile, t('screen.vehicleFire.ife', { ma: `${ma.caliber}${ma.barrel ?? ''}`, ife: ife.ife, mgs: mgLabel(mgs) })), () => declareFire(hex, all, ''), {
                 icon: '✦',
                 disabled: !!ifeArcErr,
-                hint: ifeArcErr ?? 'One attack on the IFT with the FP added together; the target must lie in the Covered Arc of the MA and every MG. Then pick the target',
+                hint: ifeArcErr ?? t('screen.vehicleFire.ifeHint'),
               }),
             );
           }
           if (mgs.length > 1)
-            items.push(group(vehicleEntry(v, pile, 'fire one MG…'), mgs.map((w) => action(mgLabel([w]), () => declareFire(hex, [w.id], ''))), { icon: '✦' }));
+            items.push(
+              crew
+                ? action(vehicleEntry(v, pile, t('screen.vehicleFire.oneMg')), () => {}, { icon: '✦', disabled: true, hint: crew })
+                : group(vehicleEntry(v, pile, t('screen.vehicleFire.oneMg')), mgs.map((w) => action(mgLabel([w]), () => declareFire(hex, [w.id], ''))), { icon: '✦' }),
+            );
         }
       if (own.length && !declared) {
         // Declare fire with the units here (the ticked ones, or the whole stack), led by a leader or not.
-        const label = `Fire${units.length < own.length ? ` (${units.length})` : ''}`;
+        const label = units.length < own.length ? t('screen.fireWheel.fireN', { n: units.length }) : t('screen.fireWheel.fire');
         // A hero counter is no leader and directs nothing (ASLRB A15.2): he fires as a unit of the stack.
         const leaders = fireLeaders(env, leadersHere(hex), units, own).filter((l) => mayDirect(env, l));
         // Units waiting offboard "may not perform any action while offboard except move during the MPh" (SK4 3.3).
-        const offboard = units.some((id) => state.pieces[id]?.loc.kind === 'offboard') ? OFFBOARD_NO_FIRE : null;
-        const halted = offboard ?? plain(actionIllegal(env, units)) ?? leaderSwBarred(env, units, decision.kind === 'firstFire' ? 'first' : FIRE_MODE[phase]!);
+        const offboard = units.some((id) => state.pieces[id]?.loc.kind === 'offboard') ? t(OFFBOARD_NO_FIRE) : null;
+        // A hero who has used a SW this phase has forfeited his own FP (ASLRB A15.23): alone (or with others who may not fire
+        // either) the entry is greyed with that reason; beside others he is left out of their attack (`chosenDecl`).
+        // A Stunned or Shocked vehicle fires nothing (SK4 7.10): picked alone (or with others that may not fire either), greyed.
+        const crewBarred = units.length && units.every((id) => { const p = state.pieces[id]; return !!p && !!vehicleDef(env, p) && !!vehicleCrewFireRefusal(p); }) ? plain(vehicleCrewFireRefusal(state.pieces[units[0]!]!)) : null;
+        // Full ASL: a crew that (un)limbered a Gun this Player Turn fires nothing in it (ASLRB C10.21): picked alone (or with
+        // others barred too), the entry is greyed with the reason.
+        const limberBarred = fullAslRules && units.length && units.every((id) => !!limberFireBar(env, id)) ? plain(limberFireBar(env, units[0]!)) : null;
+        const halted = offboard ?? crewBarred ?? limberBarred ?? plain(actionIllegal(env, units)) ?? leaderSwBarred(env, units, decision.kind === 'firstFire' ? 'first' : FIRE_MODE[phase]!) ?? ownFpForfeitBarred(env, units);
         const fireMode: FireMode = decision.kind === 'firstFire' ? 'first' : FIRE_MODE[phase]!;
         // Full ASL: a heroic leader directs with his leadership or fires with his heroic -1, never both (ASLRB A15.21): two
         // entries, each greyed with the engine's reason.
@@ -6383,6 +7355,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           const ways = heroicFireWays(env, l, firers, {
             mode: fireMode,
             rofShot: isRofShot(env, { units: firers, sw: units.filter((id) => state.pieces[id] && defOf(env, state.pieces[id]).kind === 'sw') }),
+            parts: [...firers, ...units.filter((id) => state.pieces[id] && defOf(env, state.pieces[id]).kind === 'sw')],
             probe: (ids) => {
               const why = plain(env.query('fire.illegal', { decl: { units: ids, sw: [], target: hex }, mode: fireMode, side: owner }, null));
               // The stack's own hex stands in for the target: only what bars him at any target greys the entry.
@@ -6399,22 +7372,22 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         if (halted) items.push(action(label, () => {}, { icon: '✦', disabled: true, hint: halted }));
         else if (leaders.length)
           items.push(
-            group(label, [action('No leader', () => declareFire(hex, units, '')), ...leaders.flatMap(leaderWays)], {
+            group(label, [action(t('screen.fireWheel.noLeader'), () => declareFire(hex, units, '')), ...leaders.flatMap(leaderWays)], {
               icon: '✦',
-              hint: 'Mark these units as firing, then pick the target',
+              hint: t('screen.fireWheel.fireHint'),
             }),
           );
-        else items.push(action(label, () => declareFire(hex, units, ''), { icon: '✦', hint: 'Mark these units as firing, then pick the target' }));
+        else items.push(action(label, () => declareFire(hex, units, ''), { icon: '✦', hint: t('screen.fireWheel.fireHint') }));
         // A weapon that kept its ROF fires again alone, and a leader who directed it may direct it again (SK4 1.2.3 "to
         // direct ROF ... attacks"); with its holder's own FP added it is a new attack, which he may not. So the ROF shot is
         // offered on its own whenever the selection holds more than those weapons.
         const rofSws = rofRepeat(env, units);
         if (!halted && rofSws) {
-          const rofLabel = `Fire ${rofSws.map((id) => pieceLabel(env, state.pieces[id]).replace(/^\S+ /, '')).join(' + ')} again (ROF)`;
+          const rofLabel = t('screen.fireWheel.rofAgain', { weapons: rofSws.map((id) => pieceLabel(env, state.pieces[id]).replace(/^\S+ /, '')).join(' + ') });
           const rofLeaders = fireLeaders(env, leadersHere(hex), rofSws, own).filter((l) => mayDirect(env, l));
-          const hint = 'The weapon alone, on the Rate of Fire it kept; a leader who directed it may direct it again (SK4 1.2.3)';
+          const hint = t('screen.fireWheel.rofHint');
           if (rofLeaders.length)
-            items.push(group(rofLabel, [action('No leader', () => declareFire(hex, rofSws, '')), ...rofLeaders.map((l) => directBy(l, rofSws, () => declareFire(hex, rofSws, l.id)))], { icon: '✦', hint }));
+            items.push(group(rofLabel, [action(t('screen.fireWheel.noLeader'), () => declareFire(hex, rofSws, '')), ...rofLeaders.map((l) => directBy(l, rofSws, () => declareFire(hex, rofSws, l.id)))], { icon: '✦', hint }));
           else items.push(action(rofLabel, () => declareFire(hex, rofSws, ''), { icon: '✦', hint }));
         }
       }
@@ -6424,12 +7397,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const fts = Object.values(state.pieces).filter((p) => p.loc.kind === 'held' && own.includes(p.loc.by) && (defOf(env, p) as { type?: string }).type === 'FT');
         for (const ft of fts) {
           const holder = state.pieces[(ft.loc as { by: PieceId }).by]!;
-          const why = holder.tags['pinned'] === true ? 'A pinned unit cannot fire a FT (SK1 4.2)' : plain(actionIllegal(env, [holder.id]));
+          // The rules judge the FT alone in this phase's mode (a FT that has fired this Player Turn, one with no SFF/FPF);
+          // the stack's own hex stands in for the target, so only what stops it at any target greys the entry out (a
+          // First Fire FT may still Final Fire at an adjacent hex, ASLRB A8.4).
+          const ftErr = plain(env.query('fire.illegal', { decl: { units: [], sw: [ft.id], target: hex }, mode: decision.kind === 'firstFire' ? 'first' : FIRE_MODE[phase]!, side: owner }, null));
+          const anyTarget = ftErr && !/own hex|Unknown target|adjacent hex|not ADJACENT|out of range|LOS/.test(ftErr) ? ftErr : null;
+          const why = holder.tags['pinned'] === true ? t('screen.fireWheel.ftPinned') : (plain(actionIllegal(env, [holder.id])) ?? anyTarget);
           items.push(
-            action(fts.length > 1 ? `Fire flamethrower (${pieceLabel(env, holder).replace(/^\S+ /, '')})` : 'Fire flamethrower', () => declareFire(hex, [ft.id], ''), {
+            action(fts.length > 1 ? t('screen.fireWheel.ftBy', { unit: pieceLabel(env, holder).replace(/^\S+ /, '') }) : t('screen.fireWheel.ft'), () => declareFire(hex, [ft.id], ''), {
               icon: '🔥',
               disabled: !!why,
-              hint: why ?? 'The FT fires alone, with no Fire Group and no leader (SK1 4.2): pick the target, 24 FP at 1 hex or 12 at 2',
+              hint: why ?? t('screen.fireWheel.ftHint'),
             }),
           );
         }
@@ -6442,11 +7420,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const blocked = addToGroupBlocked(env, selected, own);
         // A directed Fire Group needs a directing leader in every hex (SK1 3.2): adding a stack
         // means naming its leader too, or giving up the direction.
-        if (blocked) items.push(action('Add to fire group', add, { icon: '＋', disabled: true, hint: blocked }));
+        if (blocked) items.push(action(t('screen.fireWheel.addToGroup'), add, { icon: '＋', disabled: true, hint: blocked }));
         else if (leaders.length)
           items.push(
             group(
-              'Add to fire group',
+              t('screen.fireWheel.addToGroup'),
               [
                 ...leaders.map((l) =>
                   directBy(l, [...selected, ...own], () => {
@@ -6454,41 +7432,44 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     setDirectors((d) => [...d, l.id]);
                   }),
                 ),
-                action('No leader (undirected)', () => {
+                action(t('screen.fireWheel.noLeaderUndirected'), () => {
                   add();
                   setDirectors([]);
                 }),
               ],
-              { icon: '＋', hint: 'Fire together with the declared units (adjacent hexes only)' },
+              { icon: '＋', hint: t('screen.fireWheel.addToGroupHint') },
             ),
           );
         else
           items.push(
-            action('Add to fire group', add, {
+            action(t('screen.fireWheel.addToGroup'), add, {
               icon: '＋',
-              hint: directors.length ? 'No leader here: a directed fire group needs one in every hex' : 'Fire together with the declared units (adjacent hexes only)',
+              hint: directors.length ? t('screen.fireWheel.addNoLeaderHint') : t('screen.fireWheel.addToGroupHint'),
             }),
           );
       } else if (own.length && inGroup) {
-        items.push(action('Cancel fire', () => { setDeclared(false); setTarget(null); setGunShot(null); }, { icon: '✕', hint: 'Take the fire marker back off' }));
+        items.push(action(t('screen.fireWheel.cancel'), () => { setDeclared(false); setTarget(null); setGunShot(null); }, { icon: '✕', hint: t('screen.fireWheel.cancelHint') }));
       }
-      if (gunShot && gunHexOf(env, gunShot.gun) === hex) items.push(action('Cancel Gun shot', () => { setDeclared(false); setTarget(null); setGunShot(null); setSelected(new Set()); }, { icon: '✕' }));
+      if (gunShot && gunHexOf(env, gunShot.gun) === hex) items.push(action(t('screen.fireWheel.cancelGun'), () => { setDeclared(false); setTarget(null); setGunShot(null); setSelected(new Set()); }, { icon: '✕' }));
       // A Gun that will not fire may turn to a new Covered Arc at the end of its own fire phase (SK4 3.2.4): doing so ends
       // its fire and its crew's this phase. To turn and shoot, the player picks the target through Fire (case 8 DRM).
       if (decision.kind === 'phase' && !declared)
         for (const g of gunsFireable(hex).filter((w) => gunDef(env, w))) {
           const why = plain(env.query('gun.canChangeCa', { gun: g.id }, null));
-          const label = turnWithoutFiringLabel(`Turn ${pieceLabel(env, g).replace(/^\S+ /, '')}`);
+          const label = turnWithoutFiringLabel(t('screen.gunTurn.turn', { gun: pieceLabel(env, g).replace(/^\S+ /, '') }));
           if (why) items.push(action(label, () => {}, { icon: '◠', disabled: true, hint: why }));
           else
             items.push(
               action(
                 label,
-                () => setRing({ hex, piece: g.id, what: 'Covered Arc', current: coveredArc(g), note: 'without firing: ends the Gun and crew\'s fire this phase, and they cannot move this Player Turn', action: (spine) => (spine === coveredArc(g) ? null : { type: 'gun.changeCa', gun: g.id, ca: spine }) }),
-                { icon: '◠', hint: `Covered Arc: ${spineLabel(env, hex, coveredArc(g))} · turn without firing: the Gun and crew are done firing this phase and cannot move this Player Turn (SK4 3.2.4).${turnAndFireHint(fireEntryFor(g))}` },
+                () => setRing({ hex, piece: g.id, what: t('screen.ca.gun'), current: coveredArc(g), note: t('screen.gunTurn.note'), action: (spine) => (spine === coveredArc(g) ? null : { type: 'gun.changeCa', gun: g.id, ca: spine }) }),
+                { icon: '◠', hint: `${t(fullAslRules ? 'screen.gunTurn.hintFull' : 'screen.gunTurn.hint', { spine: spineLabel(env, hex, coveredArc(g)) })}${turnAndFireHint(fireEntryFor(g), fullAslRules)}` },
               ),
             );
         }
+      // Full ASL: a crew limbers or unlimbers its Gun in its own fire phase (ASLRB C10.2).
+      if (fullAslRules && decision.kind === 'phase' && !declared && owner && (phase === 'PFPh' || phase === 'DFPh' || phase === 'AFPh'))
+        for (const e of limberEntries(env, personnelInHex(env, hex, owner), towCheck)) items.push(towItem(e, hex, '⚙'));
       if (canPass) items.push(action(passLabel, passFirstFire, { icon: '—', hint: passHint }));
     }
     if (decision.kind === 'motionFacing' && turnable && hex === turnable.hex) {
@@ -6496,51 +7477,58 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const tv = turnable.v;
       const vca = Number(tv.tags['vca'] ?? 0);
       const tca = Number(tv.tags['ca'] ?? vca);
-      items.push(action('Turn hull toward…', () => setRing({ hex, piece: tv.id, what: 'Vehicle Covered Arc', current: vca, note: turnable.hullHint, action: (spine) => (spine === vca ? null : turnable.turn(spine)) }), { icon: '◠', hint: `VCA: ${spineLabel(env, hex, vca)} · pick a hexspine on the map (Q/E)` }));
+      items.push(action(t('screen.vehicle.turnHull'), () => setRing({ hex, piece: tv.id, what: t('screen.ca.vehicle'), current: vca, note: turnable.hullHint, action: (spine) => (spine === vca ? null : turnable.turn(spine)) }), { icon: '◠', hint: t('screen.motionFacing.vcaHint', { spine: spineLabel(env, hex, vca) }) }));
       if (vehicleDef(env, tv)!.turret !== 'NT')
-        items.push(action('Point turret toward…', () => setRing({ hex, piece: tv.id, what: 'Turret Covered Arc', turret: true, current: tca, note: turnable.turretHint, action: (spine) => (spine === tca ? null : turnable.turret(spine)) }), { icon: '◎', hint: `TCA: ${spineLabel(env, hex, tca)} · pick a hexspine on the map (A/D)` }));
+        items.push(action(t('screen.vehicle.pointTurret'), () => setRing({ hex, piece: tv.id, what: t('screen.ca.turret'), turret: true, current: tca, note: turnable.turretHint, action: (spine) => (spine === tca ? null : turnable.turret(spine)) }), { icon: '◎', hint: t('screen.motionFacing.tcaHint', { spine: spineLabel(env, hex, tca) }) }));
     }
-    if (facingDone) items.push(action('Done turning', facingDone, { icon: '✓', hint: 'Keep this facing and go back to Defensive First Fire' }));
+    if (facingDone) items.push(action(t('screen.motionFacing.done'), facingDone, { icon: '✓', hint: t('screen.motionFacing.doneHint') }));
 
     if (decision.kind === 'phase' && phase === 'RtPh' && routing) {
       // A rout under way: the next hexes it may enter, and stopping where it is when that is legal.
       // The next hexes are clicked on the map (amber), never picked from a list.
-      if (canStopRout) items.push(action('Stop here', () => run({ type: 'rout.stop', unit: routing.unit }), { icon: '⌂', hint: 'End the rout in this building or woods hex' }));
+      if (canStopRout) items.push(action(t('screen.routWheel.stopHere'), () => run({ type: 'rout.stop', unit: routing.unit }), { icon: '⌂', hint: t('screen.routWheel.stopHereHint') }));
       // Full ASL: its destination re-figured (ASLRB A10.51): the new one to designate, the shelters it may not choose greyed.
       if (hexOfId(state, routing.unit) === hex)
         for (const d of destinationEntries(env, routing.unit)) items.push(action(d.label, () => designateRout(routing.unit, d.to), { icon: '⚑', disabled: d.disabled, hint: d.hint }));
       // Full ASL: a squad Reduced to a HS by a minefield attack routs on by default, or ends its rout here (ASLRB B28.413).
       if (legal.some((a) => a.type === 'rout.endHere' && a['unit'] === routing.unit))
-        items.push(action('End rout here', () => run({ type: 'rout.endHere', unit: routing.unit }), { icon: '⏹', hint: 'Reduced to a HS by the minefield: it may continue its rout or end it here (ASLRB B28.413)' }));
+        items.push(action(t('screen.routWheel.endHere'), () => run({ type: 'rout.endHere', unit: routing.unit }), { icon: '⏹', hint: t('screen.routWheel.endHereHint') }));
       // Full ASL: on top of the Wire, the Wire Exit dr comes before any step (ASLRB B26.41).
       if (legal.some((a) => a.type === 'rout.wire' && a['unit'] === routing.unit))
-        items.push(action('Wire Exit dr (get beneath the Wire)', () => run({ type: 'rout.wire', unit: routing.unit }), { icon: '⌇', hint: 'One die: that many rout MF to get beneath; above the MF left, hung up on top (ASLRB B26.41)' }));
+        items.push(action(t('screen.routWheel.wire'), () => run({ type: 'rout.wire', unit: routing.unit }), { icon: '⌇', hint: t('screen.routWheel.wireHint') }));
       items.push(...routStairs(routing.unit));
       // Right-clicked on one of the amber hexes: that step, as a click on it would take (the road-or-woods choice too).
-      if (routStepTo(routing.unit, hex)) items.push(...(woodsRoadRout(routing.unit, hex) ?? [action(`Rout into ${hexLabel(hex)}`, () => routStep(routing.unit, hex), { icon: '➜', hint: 'The rout goes on into this hex' })]));
+      if (routStepTo(routing.unit, hex)) items.push(...(woodsRoadRout(routing.unit, hex) ?? [action(t('screen.routWheel.into', { hex: hexLabel(hex) }), () => routStep(routing.unit, hex), { icon: '➜', hint: t('screen.routWheel.intoHint') })]));
       // On the routing unit itself, with nowhere to stop: say what is left to do rather than "nothing to do".
       else if (hexOfId(state, routing.unit) === hex && !canStopRout)
         items.push(
-          action('Rout on… click an amber hex', () => {}, {
+          action(t('screen.routWheel.routOn'), () => {}, {
             icon: '➜',
             disabled: true,
-            hint: routStopWhy ?? `It has not reached a building or woods hex it may end in (${routEndNames}marked ROUT END): the amber hexes are where it may go next`,
+            hint: routStopWhy ?? (routEndNames ? t('screen.routWheel.notReachedEnds', { ends: routEndNames }) : t('screen.routWheel.notReached')),
           }),
         );
       // Other broken units here wait for this rout to end: say so, and where the router must still go (SK1 3.6).
       for (const b of unitsHere.filter((p) => p.side === owner && p.id !== routing.unit && p.tags['broken'] && !routInfo(p.id)?.done && !routing.escort.includes(p.id))) {
         const why = routWaitHint(env, b.id);
-        if (why) items.push(action(`Rout ${pieceLabel(env, b).replace(/^\S+ /, '')}`, () => {}, { icon: '➜', disabled: true, hint: why }));
+        if (why) items.push(action(t('screen.routWheel.rout', { unit: pieceLabel(env, b).replace(/^\S+ /, '') }), () => {}, { icon: '➜', disabled: true, hint: why }));
       }
     } else if (decision.kind === 'phase' && phase === 'RtPh') {
+      // Full ASL: a broken Passenger may stay aboard, or rout beneath its Stopped vehicle (ASLRB D6.1, D5.311).
+      if (fullAslRules)
+        for (const v of vehiclesIn(hex))
+          for (const p of passengersOf(env, v.id).filter((x) => x.side === owner && x.tags['broken'])) {
+            const why = plain(session.check({ type: 'pass.routBeneath', unit: p.id }));
+            items.push(action(t('screen.passengers.routBeneath', { unit: pieceLabel(env, p).replace(/^\S+ /, '') }), () => run({ type: 'pass.routBeneath', unit: p.id }), { icon: '⤓', disabled: !!why, hint: why ?? t('screen.passengers.routBeneathHint') }));
+          }
       const broken = unitsHere.filter((p) => p.side === owner && p.tags['broken']);
       for (const b of broken) {
         const r = routInfo(b.id);
         if (r?.done) continue;
-        const stay = action('Stay here', () => run({ type: 'rout.stay', unit: b.id }), {
+        const stay = action(t('screen.routWheel.stay'), () => run({ type: 'rout.stay', unit: b.id }), {
           icon: '⌂',
           disabled: !!r?.must,
-          hint: r?.must && r.reason ? `Must rout: ${routReason(r.reason)}` : b.loc.kind === 'hex' && b.loc.sub === 'pb' ? 'Not forced to rout: inside a pillbox (ASLRB B30.5); it may still be made DM' : 'Does not rout',
+          hint: r?.must && r.reason ? t('screen.routWheel.mustRout', { reason: routReason(r.reason) }) : b.loc.kind === 'hex' && b.loc.sub === 'pb' ? t('screen.routWheel.inPillbox') : t('screen.routWheel.noRout'),
         });
         // The rout is walked on the map, hex by hex: the entry selects the unit (with the Good Order
         // leader going along, SK1 3.6, when one is picked), the hexes it may enter light up amber, and a
@@ -6557,35 +7545,37 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           children.push(
             action(
               a['lowCrawl']
-                ? 'Low Crawl beneath the Wire'
+                ? t('screen.routWire.lowCrawl')
                 : (a['leaders'] as string[] | undefined)?.length
-                  ? `Wire Exit dr, then rout with ${(a['leaders'] as string[]).map((l) => pieceLabel(env, state.pieces[l]).replace(/^\S+ /, '')).join(', ')}`
-                  : 'Wire Exit dr, then rout',
+                  ? t('screen.routWire.withLeaders', { leaders: (a['leaders'] as string[]).map((l) => pieceLabel(env, state.pieces[l]).replace(/^\S+ /, '')).join(', ') })
+                  : t('screen.routWire.alone'),
               () => run({ type: 'rout.wire', unit: b.id, ...(a['lowCrawl'] ? { lowCrawl: true } : {}), ...(a['leaders'] ? { leaders: a['leaders'] } : {}) }),
               {
                 icon: '⌇',
                 hint: a['lowCrawl']
-                  ? 'The whole rout: the dr spent getting beneath the Wire, no further (ASLRB B26.4)'
-                  : `One die${(a['leaders'] as string[] | undefined)?.length ? ' each (the leader too, if on top)' : ''}: that many rout MF to get beneath, the rest to rout on; above the MF left, hung up on top${r?.must ? ' and eliminated for Failure to Rout' : ''} (ASLRB B26.41${(a['leaders'] as string[] | undefined)?.length ? '; the leader routs along, A10.711' : ''})`,
+                  ? t('screen.routWire.lowCrawlHint')
+                  : (a['leaders'] as string[] | undefined)?.length
+                    ? t(r?.must ? 'screen.routWire.leadersMustHint' : 'screen.routWire.leadersHint')
+                    : t(r?.must ? 'screen.routWire.mustHint' : 'screen.routWire.hint'),
               },
             ),
           );
         if (!canRout && !wireDr.length) {
           const why = routRefusals(b.id);
-          children.push(action('No hex to rout to', () => {}, { icon: '✖', disabled: true, hint: why.length ? why.join('; ') : 'No legal rout this phase' }));
+          children.push(action(t('screen.routWheel.noHex'), () => {}, { icon: '✖', disabled: true, hint: why.length ? why.join('; ') : t('screen.routWheel.noHexHint') }));
         }
         for (const d of dests) children.push(action(d.label, () => { setSelectedHex(hex); setSelected(new Set([b.id])); designateRout(b.id, d.to); }, { icon: '⚑', disabled: d.disabled, hint: d.hint }));
         if (canRout) {
           children.push(...routStairs(b.id));
-          children.push(action(escorts.length ? 'Rout alone… click a hex' : 'Rout… click a hex', pick([]), { icon: '➜', hint: 'Select it; the amber hexes are where it may go, click one' }));
+          children.push(action(escorts.length ? t('screen.routWheel.alone') : t('screen.routWheel.clickHex'), pick([]), { icon: '➜', hint: t('screen.routWheel.clickHexHint') }));
           for (const l of escorts) {
             // Full ASL: a leader carrying more than his IPC routs on fewer MF, and the two keep to them (ASLRB A10.711, A4.42).
             const escortMf = env.query('rout.escortMf', { leader: l }, null);
             const short = (escortMf ?? env.query('rout.mf', { unit: l }, 6)) < env.query('rout.mf', { unit: b.id }, 6);
             children.push(
-              action(`Rout with ${pieceLabel(env, state.pieces[l]).replace(/^\S+ /, '')}… click a hex`, pick([l]), {
+              action(t('screen.routWheel.withLeader', { leader: pieceLabel(env, state.pieces[l]).replace(/^\S+ /, '') }), pick([l]), {
                 icon: '➜',
-                hint: `The leader routs along: his DRM helps the Interdiction MC, but he dies if it fails${short ? (escortMf === null ? '; he is wounded, so the two rout only as far as his three MF reach (SK1 3.6)' : '; his SW (or a wound) cost him MF, and the two rout only as far as his MF reach (ASLRB A10.711, A4.42, A17.2)') : ''}`,
+                hint: short ? (escortMf === null ? t('screen.routWheel.withLeaderWoundedHint') : t('screen.routWheel.withLeaderShortHint')) : t('screen.routWheel.withLeaderHint'),
               }),
             );
           }
@@ -6593,18 +7583,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           for (const p of Object.values(state.pieces)) {
             if (p.side !== b.side || p.id === b.id || escorts.includes(p.id) || defOf(env, p).kind !== 'leader' || p.tags['broken'] || locOf(state, p) !== locOf(state, b)) continue;
             const why = env.query('rout.escortIllegal', { leader: p.id }, null);
-            if (why) children.push(action(`Rout with ${pieceLabel(env, p).replace(/^\S+ /, '')}`, () => {}, { icon: '➜', disabled: true, hint: why }));
+            if (why) children.push(action(t('screen.routWheel.withLeaderBarred', { leader: pieceLabel(env, p).replace(/^\S+ /, '') }), () => {}, { icon: '➜', disabled: true, hint: why }));
           }
         }
-        items.push(group(`${pieceLabel(env, b).replace(/^\S+ /, '')}${r?.must ? ' (must rout)' : ''}`, children, { icon: '☠', hint: r?.must && r.reason ? `Must rout: ${routReason(r.reason)}` : r?.cannot ? `Cannot rout: ${ROUT_BAR_TEXT[r.cannot]}` : 'May rout or stay' }));
+        items.push(group(r?.must ? t('screen.routWheel.mustRoutUnit', { unit: twinName(b) }) : twinName(b), children, { icon: '☠', hint: r?.must && r.reason ? t('screen.routWheel.mustRout', { reason: routReason(r.reason) }) : r?.cannot ? t('screen.routWheel.cannotRout', { why: ROUT_BAR_TEXT[r.cannot] }) : t('screen.routWheel.mayRout') }));
       }
       // The click-to-rout Low Crawl toggle, only where a broken unit here may Low Crawl now.
       if (broken.some((b) => legal.some((a) => a.type === 'rout.step' && a['unit'] === b.id && a['lowCrawl'])))
-        items.push(action('Low Crawl', () => setLowCrawl(!lowCrawl), { icon: '↓', active: lowCrawl, hint: 'Click-to-rout uses Low Crawl' }));
+        items.push(action(t('screen.routWheel.lowCrawl'), () => setLowCrawl(!lowCrawl), { icon: '↓', active: lowCrawl, hint: t('screen.routWheel.lowCrawlHint') }));
       // Full ASL: a Disrupted unit that routs never Low Crawls (ASLRB A19.12): the toggle greyed with why.
       else if (broken.some((b) => isDisrupted(b) && legal.some((a) => a.type === 'rout.step' && a['unit'] === b.id)))
-        items.push(action('Low Crawl', () => {}, { icon: '↓', disabled: true, hint: DISRUPTED_NO_LOW_CRAWL }));
-      if (broken.length) items.push({ ...selectAll, label: 'Select to rout', hint: 'Select the first broken unit here and a leader to go with it (SK1 3.6: units rout one at a time)' } as WheelItem);
+        items.push(action(t('screen.routWheel.lowCrawl'), () => {}, { icon: '↓', disabled: true, hint: DISRUPTED_NO_LOW_CRAWL }));
+      if (broken.length) items.push({ ...selectAll, label: t('screen.routWheel.select'), hint: t('screen.routWheel.selectHint') } as WheelItem);
     }
 
     // Full ASL Voluntary Break (ASLRB A10.41): the side's step at the start of its rout step. Each of its unbroken units here
@@ -6613,10 +7603,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       for (const p of unitsHere.filter((u) => u.side === owner && !u.tags['broken'] && (defOf(env, u).kind === 'leader' || defOf(env, u).kind === 'squad' || defOf(env, u).kind === 'hs' || defOf(env, u).kind === 'crew'))) {
         const why = plain(session.check({ type: 'rout.volBreak', unit: p.id }));
         items.push(
-          action(`Break voluntarily: ${pieceLabel(env, p).replace(/^\S+ /, '')}`, () => run({ type: 'rout.volBreak', unit: p.id }), {
+          action(t('screen.volBreak.label', { unit: twinName(p) }), () => run({ type: 'rout.volBreak', unit: p.id }), {
             icon: '⇣',
             disabled: !!why,
-            hint: why ?? 'It breaks now, under DM, so as to rout this RtPh; a leader so broken causes a LLTC (ASLRB A10.41, A10.62, A10.2)',
+            hint: why ?? t('screen.volBreak.hint'),
           }),
         );
       }
@@ -6627,8 +7617,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     if (surrender && surrender.hex === hex)
       for (const r of surrender.receivers.filter((x) => x.hex === hex)) {
         const a = { type: 'surrender.accept', to: r.unit, units: r.fit };
-        const why = r.fit.length ? plain(session.check(a)) : 'No room for any of them (ASLRB A20.51)';
-        items.push(action(`Take prisoner: ${r.text}`, () => run(a), { icon: '⛓', disabled: !!why, hint: why ?? 'Accept the surrender to this unit (ASLRB A20.21)' }));
+        const why = r.fit.length ? plain(session.check(a)) : t('screen.prisoner.noRoom');
+        items.push(action(t('screen.prisoner.take', { unit: r.text }), () => run(a), { icon: '⛓', disabled: !!why, hint: why ?? t('screen.prisoner.takeHint') }));
       }
     for (const en of prisonerEntries(env, decision, owner, hex)) {
       const why = plain(session.check(en.action));
@@ -6651,24 +7641,45 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const type = forfeit ? 'wa.forfeit' : 'wa.claim';
         const why = plain(session.check({ type, unit: p.id }));
         items.push(
-          action(`${forfeit ? 'Forfeit' : 'Claim'} Wall Advantage (${pieceLabel(env, p).replace(/^\S+ /, '')})`, () => run({ type, unit: p.id }), {
+          action(t(forfeit ? 'screen.wa.forfeit' : 'screen.wa.claim', { unit: pieceLabel(env, p).replace(/^\S+ /, '') }), () => run({ type, unit: p.id }), {
             icon: '▥',
             disabled: !!why,
-            hint: why ?? (forfeit ? 'Back to the in-hex TEM; the enemy across may then claim it (ASLRB B9.31, B9.322)' : 'The wall TEM vs fire across its hexside and no in-hex TEM; denies WA to the enemy across (ASLRB B9.31, B9.321)'),
+            hint: why ?? (forfeit ? t('screen.wa.forfeitHint') : t('screen.wa.claimHint')),
           }),
         );
       }
     }
     // Full ASL: designate Opportunity Firers in the PFPh (ASLRB A7.25); each refusal is the engine's reason.
     if (decision.kind === 'phase' && phase === 'PFPh' && fullAslRules) {
-      for (const e of oppEntries(env, owner, unitsHere, (x) => plain(session.check(x as never))))
+      const opps = oppEntries(env, owner, unitsHere, (x) => plain(session.check(x as never)));
+      if (opps.length === 1) {
+        const e = opps[0]!;
         items.push(action(e.label, () => run({ type: 'fire.opportunity', units: e.units }), { icon: '◎', disabled: e.disabled, hint: e.hint }));
+      } else if (opps.length > 1) {
+        items.push(
+          group(
+            t('game.opportunityFire.group'),
+            opps.map((e) => action(e.shortLabel, () => run({ type: 'fire.opportunity', units: e.units }), { icon: '◎', disabled: e.disabled, hint: e.hint })),
+            { icon: '◎', hint: t('game.opportunityFire.groupHint') },
+          ),
+        );
+      }
+    }
+    // Full ASL: designate a mortar's Spotter (ASLRB C9.3; ASOP 2.22A, 3.11A, 4.21D), greyed with the engine's reason in the PFPh
+    // and DFPh; in the MPh and Defensive First Fire only while it may be made. Several candidates: picked on the map.
+    if ((decision.kind === 'phase' || decision.kind === 'firstFire') && fullAslRules) {
+      const quiet = phase === 'MPh';
+      for (const e of spotterEntries(env, unitsHere, owner, phase)) {
+        if (quiet && e.disabled) continue;
+        const one = e.candidates.length === 1 ? e.candidates[0]! : null;
+        items.push(action(e.label, () => (one ? run({ type: 'spotter.designate', mortar: e.mortar, spotter: one.unit } as never) : setSpotterPick(e)), { icon: '◎', ...(e.disabled ? { disabled: true } : {}), hint: e.hint }));
+      }
     }
     // A stack none of whose units may advance keeps the entry, greyed, with the reason (manhandlers may not advance, SK4 6.5).
     if (decision.kind === 'phase' && phase === 'APh' && !units.length) {
       const stuck = unitsHere.filter((p) => p.side === owner && !isWeaponDef(defOf(env, p))).map((p) => p.id);
       const why = stuck.length ? statics.map.neighbors(hex).map((to) => plain(session.check({ type: 'advance', units: stuck, to }))).find((m) => m) : null;
-      if (why) items.push(action('Advance…', () => {}, { icon: '➜', disabled: true, hint: why }));
+      if (why) items.push(action(t('screen.advanceWheel.advance'), () => {}, { icon: '➜', disabled: true, hint: why }));
     }
     if (decision.kind === 'phase' && phase === 'APh' && units.length) {
       // Hexes are picked on the map, never from a list: the entry selects the units, the hexes they may
@@ -6679,7 +7690,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       const tos = advanceTos(legal, units);
       const targets = [...statics.map.neighbors(hex), ...offboard].map((h) => clickLoc(tos, h, hex)).filter((to) => session.check({ type: 'advance', units, to }) === null);
       if (targets.length)
-        items.push(action('Advance… click a hex', () => { setSelectedHex(hex); setSelected(new Set(units)); }, { icon: '➜', hint: `Select these units; the green hexes are where they may advance, click one${targets.some((t) => offboard.includes(t)) ? ' (the green hex beyond the map edge exits them)' : ''}` }));
+        items.push(action(t('screen.advanceWheel.clickHex'), () => { setSelectedHex(hex); setSelected(new Set(units)); }, { icon: '➜', hint: targets.some((to) => offboard.includes(to)) ? t('screen.advanceWheel.clickHexExitHint') : t('screen.advanceWheel.clickHexHint') }));
 
       // Full ASL: up or down the stairs of this hex, one Location (ASLRB A4.7, B23.422).
       const at = state.pieces[units[0]!] ? locOf(state, state.pieces[units[0]!]!) : null;
@@ -6690,21 +7701,22 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         // Full ASL: into the pillbox of this hex as its one Location, or out of it into this hex (B30.42, B30.44, B30.6).
         if (isPillboxLoc(to) || isPillboxLoc(at)) {
           const into = isPillboxLoc(to);
-          items.push(action(into ? 'Advance into the pillbox' : 'Advance out of the pillbox', () => run({ type: 'advance', units, to }), { icon: into ? '⌂' : '⬆', disabled: !!why, hint: why ?? (into ? 'Into the pillbox of this hex: one Location (ASLRB A4.7)' : 'Out of the pillbox, halting in its hex, even beside the enemy (ASLRB B30.6)') }));
+          items.push(action(into ? t('screen.advanceWheel.intoPillbox') : t('screen.advanceWheel.outOfPillbox'), () => run({ type: 'advance', units, to }), { icon: into ? '⌂' : '⬆', disabled: !!why, hint: why ?? (into ? t('screen.advanceWheel.intoPillboxHint') : t('screen.advanceWheel.outOfPillboxHint')) }));
           continue;
         }
         const up = levelOfLoc(to) > levelOfLoc(at);
-        items.push(action(up ? `Advance up to level ${levelOfLoc(to)}` : 'Advance down to the ground', () => run({ type: 'advance', units, to }), { icon: up ? '▲' : '▼', disabled: !!why, hint: why ?? 'Up or down the stairs of this hex: an advance of one Location (ASLRB A4.7, B23.422)' }));
+        // Down names the Location reached: from level 2 the stairs lead to level 1, not the ground.
+        items.push(action(up ? t('screen.advanceWheel.up', { level: levelOfLoc(to) }) : levelOfLoc(to) ? t('screen.advanceWheel.downTo', { level: levelOfLoc(to) }) : t('screen.advanceWheel.down'), () => run({ type: 'advance', units, to }), { icon: up ? '▲' : '▼', disabled: !!why, hint: why ?? t('screen.advanceWheel.stairsHint') }));
       }
       // Full ASL: from beneath a trench into the bunker of the next hex, along the trench (ASLRB B30.8).
       for (const to of at && fullAslRules ? adjacentLocs(env, at).filter((l) => isPillboxLoc(l) && hexOfLoc(l) !== hex) : []) {
         const why = plain(session.check({ type: 'advance', units, to }));
-        items.push(action(`Advance along the trench into the bunker in ${hexLabel(hexOfLoc(to))}`, () => run({ type: 'advance', units, to }), { icon: '⌂', disabled: !!why, hint: why ?? 'As if the bunker were a trench (ASLRB B30.8)' }));
+        items.push(action(t('screen.advanceWheel.bunker', { hex: hexLabel(hexOfLoc(to)) }), () => run({ type: 'advance', units, to }), { icon: '⌂', disabled: !!why, hint: why ?? t('screen.advanceWheel.bunkerHint') }));
       }
       // S70 caves: into an adjacent cave, or between a cave and the Connection Location (SSR 2).
       for (const to of at ? adjacentLocs(env, at).filter((l) => isCaveLoc(l) || l === connection) : []) {
         const why = plain(session.check({ type: 'advance', units, to }));
-        items.push(action(`Advance into ${locName(to)}`, () => run({ type: 'advance', units, to }), { icon: '◒', disabled: !!why, hint: why ?? (to === connection ? 'Out of sight, secretly recorded (S70 SSR 2)' : 'Under the Cave counter: +2 TEM (S70 SSR 2)') }));
+        items.push(action(t('screen.connection.advance', { loc: locName(to) }), () => run({ type: 'advance', units, to }), { icon: '◒', disabled: !!why, hint: why ?? (to === connection ? t('screen.advanceWheel.connectionHint') : t('screen.advanceWheel.caveHint')) }));
       }
       if (own.length > 1) items.push(selectAll);
     }
@@ -6720,27 +7732,30 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // The Close Combat itself (arranging leaders, declaring, the dice) happens in the overlay.
     if (decision.kind === 'ccHex') {
       const here = legal.find((x) => x['hex'] === hex);
-      if (here) items.push(action('Begin Close Combat', () => run(here), { icon: '⚔', hint: 'Fight this hex now; the others follow' }));
+      if (here) items.push(action(t('screen.ccWheel.begin'), () => run(here), { icon: '⚔', hint: t('screen.ccWheel.beginHint') }));
     }
+    // Full ASL: Gurkhas may make the CC Location's Close Combat Hand-to-Hand at their declaration (ASLRB A25.43, J2.31).
+    const hth = gurkhaHthEntry(env, decision, hex, legal);
+    if (hth) items.push(action(hth.label, () => (hth.action ? run(hth.action) : undefined), { icon: '⚔', disabled: !!hth.disabled, hint: hth.hint }));
 
     // Items carried by our units here: pass, drop, repair — each only as the rules allow.
     const carried = unitsHere.filter((p) => p.side === owner).flatMap((u) => swHeldBy(state, u.id)).filter((sw) => !isFixedWeapon(env, sw));
     if (carried.length) {
       const pass = carried.map((sw) => passItem(sw, unitsHere)).filter((x): x is WheelItem => x !== null);
-      if (pass.length) items.push(group('Pass item…', pass, { icon: '⇄', hint: 'Transfer a SW to another unit here (RPh/APh)' }));
+      if (pass.length) items.push(group(t('screen.sw.pass'), pass, { icon: '⇄', hint: t('screen.sw.passHint') }));
       const drops = carried.filter((sw) => session.check({ type: 'move.drop', sw: sw.id }) === null);
-      if (drops.length) items.push(group('Drop…', drops.map((sw) => action(pieceLabel(env, sw), () => run({ type: 'move.drop', sw: sw.id }, true))), { icon: '⤓' }));
+      if (drops.length) items.push(group(t('screen.sw.drop'), drops.map((sw) => action(pieceLabel(env, sw), () => run({ type: 'move.drop', sw: sw.id }, true))), { icon: '⤓' }));
       // A weapon that entered disassembled (S66 SSR 2): its MMC puts it together in the PFPh/DFPh, as a SW use.
       for (const sw of carried.filter((w) => w.tags['disassembled'] === true)) {
         const err = plain(session.check({ type: 'sw.assemble', sw: sw.id }));
-        items.push(action(`Assemble ${pieceLabel(env, sw).replace(/^\S+ /, '')}`, () => run({ type: 'sw.assemble', sw: sw.id }, true), { icon: '⚙', disabled: !!err, hint: err ?? 'Flip it to its functioning side: a use of a SW this phase; it fires from the next fire phase' }));
+        items.push(action(t('screen.sw.assemble', { sw: pieceLabel(env, sw).replace(/^\S+ /, '') }), () => run({ type: 'sw.assemble', sw: sw.id }, true), { icon: '⚙', disabled: !!err, hint: err ?? t('screen.sw.assembleHint') }));
       }
       const destroys = carried.filter((sw) => session.check({ type: 'sw.destroy', sw: sw.id }) === null);
       if (destroys.length)
         items.push(
-          group('Destroy…', destroys.map((sw) => action(pieceLabel(env, sw), () => run({ type: 'sw.destroy', sw: sw.id }, true))), {
+          group(t('screen.sw.destroy'), destroys.map((sw) => action(pieceLabel(env, sw), () => run({ type: 'sw.destroy', sw: sw.id }, true))), {
             icon: '✖',
-            hint: 'Wreck a SW or Gun so the enemy cannot use it; counts as using a weapon (SK1 4.0; Guns as SW, SK4 1.2.6)',
+            hint: t(fullAsl ? DESTROY_HINT_ASL : 'screen.sw.destroyHint'),
           }),
         );
     }
@@ -6752,9 +7767,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         const err = plain(session.check({ type: 'rally.repair', unit: (sw.loc as { by: string }).by, sw: sw.id }));
         return action(pieceLabel(env, sw), () => run({ type: 'rally.repair', unit: (sw.loc as { by: string }).by, sw: sw.id }, true), { disabled: !!err, hint: err ?? undefined });
       });
-    const vehicleRepairs = phase === 'RPh' ? unitsHere.filter((p) => p.side === owner && isVehiclePiece(p.id)).flatMap(vehicleRepairItems) : [];
+    const vehicleRepairs = phase === 'RPh' ? unitsHere.filter((p) => p.side === owner && isVehiclePiece(p.id)).flatMap((p) => vehicleRepairItems(p)) : [];
     const repairs = [...swRepairs, ...vehicleRepairs];
-    if (repairs.length) items.push(group('Repair…', repairs, { icon: '🔧' }));
+    if (repairs.length) items.push(group(t('screen.sw.repair'), repairs, { icon: '🔧' }));
 
     // Attacks a card gives the side against a hex (S35: a Sniper in the Russian DFPh, a Stuka in the German one).
     if (decision.kind === 'phase')
@@ -6767,12 +7782,24 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const oba = decision.kind === 'phase' && phase === 'PFPh' ? artilleryMissions(env, owner) : null;
     if (oba) {
       const spotters = artilleryObservers(env, owner, hex);
-      const label = `Call ${oba.label} fire (${oba.left} left)`;
-      const hint = `Contact on a dr ≤ ${scenario.ssr.find((r) => r.module === 'offboard-artillery' && (r.params as { side?: string } | undefined)?.side === owner)?.params?.['contact'] ?? '?'}; the salvo lands at the start of the AFPh, perhaps off target. The observer is marked Prep Fire. His LOS to the hex is checked when you call: without one, this phase's attempt is spent.`;
+      const label = t('screen.obaCall.label', { mission: oba.label, left: oba.left });
+      const hint = t('screen.obaCall.hint', { contact: String(scenario.ssr.find((r) => r.module === 'offboard-artillery' && (r.params as { side?: string } | undefined)?.side === owner)?.params?.['contact'] ?? '?') });
       const call = (observer: PieceId) => run({ type: 'ssr.oba', hex, observer }, true);
-      if (spotters.length === 1) items.push(action(`${label}: ${pieceLabel(env, spotters[0]!)} observes`, () => call(spotters[0]!.id), { icon: '✸', hint }));
-      else if (spotters.length > 1) items.push(group(label, spotters.map((l) => action(`${pieceLabel(env, l)} observes`, () => call(l.id), { hint })), { icon: '✸', hint }));
+      if (spotters.length === 1) items.push(action(t('screen.obaCall.oneObserver', { label, observer: pieceLabel(env, spotters[0]!) }), () => call(spotters[0]!.id), { icon: '✸', hint }));
+      else if (spotters.length > 1) items.push(group(label, spotters.map((l) => action(t('screen.obaCall.observer', { observer: pieceLabel(env, l) }), () => call(l.id), { hint })), { icon: '✸', hint }));
     }
+    // Full ASL Offboard Artillery (ASLRB C1.2, C1.22, C1.63): at the start of his PFPh, or of the DFPh, the side calls each
+    // battery whose Observer (or Offboard Observer) is in this hex; greyed with the reason once the start has passed.
+    if (decision.kind === 'phase' && decision.owner === owner) items.push(...obaContactItems(env, owner, hex, (a) => plain(session.check(a)), (a) => run(a, true)));
+    // The request sequence (ASLRB C1.3-C1.4, C1.33-C1.343): on the Observer's hex and on the battery's SR or FFE.
+    if (decision.kind === 'phase' && decision.owner === owner)
+      items.push(...obaMissionItems(env, owner, hex, (a) => plain(session.check(a)), (a) => run(a, true), (p) => obaLive.current?.pick(p), obaLive.current?.picking() ?? null, () => obaLive.current?.pick(null)));
+    // Night (ASLRB E1.931): a mortar's IR, its hex then its method chosen on the map.
+    if (decision.kind === 'phase' && decision.owner === owner) items.push(...irMortarItems(env, owner, hex, (p) => obaLive.current?.pick(p)));
+    // The Observation Plane's Sighting TC (E7.61): its edge hex, then its target, on the map.
+    if (decision.kind === 'phase' && decision.owner === owner) items.push(...planeSightItems(env, owner, hex, (p) => obaLive.current?.pick(p)));
+    // E7.61: its owner moves the plane along his Friendly Board Edge at will.
+    if (decision.kind === 'phase' && decision.owner === owner) items.push(...planeMoveItems(env, owner, hex, (p) => obaLive.current?.pick(p)));
     return items;
   }
 
@@ -6783,7 +7810,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       .filter((u) => u.side === owner && u.id !== holder && !isWeaponDef(defOf(env, u)))
       .map((u) => ({ u, err: plain(session.check({ type: 'rally.transfer', sw: sw.id, to: u.id })) }));
     const ok = options.filter((o) => o.err === null);
-    const label = `${pieceLabel(env, sw)}${holder ? ` (${pieceLabel(env, state.pieces[holder]).replace(/^\S+ /, '')})` : ''}`;
+    const label = holder ? t('screen.pass.held', { sw: pieceLabel(env, sw), holder: pieceLabel(env, state.pieces[holder]).replace(/^\S+ /, '') }) : pieceLabel(env, sw);
     if (ok.length === 0) {
       // Greyed with the reason when no unit here may take it in a phase a SW changes hands (a broken holder keeps it).
       const why = passRefusal(phase, decision?.kind, decision?.owner === owner, options.map((o) => o.err));
@@ -6792,7 +7819,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     // Each unit with what it already carries, so two alike squads can be told apart (one with an LMG, one with none).
     const to = (u: Piece) => {
       const has = swHeldBy(state, u.id).map((w) => pieceLabel(env, w).replace(/^\S+ /, ''));
-      return `to ${pieceLabel(env, u).replace(/^\S+ /, '')}${has.length ? ` (has ${has.join(', ')})` : ok.length > 1 ? ' (no SW)' : ''}`;
+      const unit = pieceLabel(env, u).replace(/^\S+ /, '');
+      return has.length ? t('screen.pass.toHas', { unit, has: has.join(', ') }) : ok.length > 1 ? t('screen.pass.toNoSw', { unit }) : t('screen.pass.to', { unit });
     };
     return group(label, ok.map((o) => action(to(o.u), () => run({ type: 'rally.transfer', sw: sw.id, to: o.u.id }, true))));
   }
@@ -6807,13 +7835,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const unitsHere = hex ? stackIn(shownEnv, hex).map((e) => e.piece) : [];
     const mine = p.side === owner;
     const d = defOf(env, p);
-    if (mine) items.push(action(selected.has(p.id) ? 'Deselect' : 'Select', () => togglePiece(p.id), { icon: selected.has(p.id) ? '☐' : '☑' }));
+    if (mine) items.push(action(selected.has(p.id) ? t('screen.chit.deselect') : t('screen.chit.select'), () => togglePiece(p.id), { icon: selected.has(p.id) ? '☐' : '☑' }));
+    // The second SMC to fire a lined-up SMC's Gun with him, of several who may (ASLRB A21.13): lit on the map once picked.
+    if (mine && gunShot && (gunShot.helpers?.length ?? 0) > 1 && gunShot.helpers!.includes(p.id)) {
+      const gunName = pieceLabel(env, state.pieces[gunShot.gun]!).replace(/^\S+ /, '');
+      items.push(action(`Fires the ${gunName} with him (Non-Qualified)`, () => setSelected((sel) => new Set([...[...sel].filter((x) => !gunShot.helpers!.includes(x)), p.id])), { icon: '✦', active: selected.has(p.id), hint: 'Two SMC fire a crew-served weapon as a non-qualified MMC (ASLRB A21.13)' }));
+    }
     if (mine && isWeaponDef(d) && p.loc.kind === 'held' && !isFixedWeapon(env, p)) {
       const by = p.loc.by;
       const pass = passItem(p, unitsHere);
-      if (pass) items.push({ ...pass, label: 'Pass to…', icon: '⇄' });
+      if (pass) items.push({ ...pass, label: t('screen.chit.passTo'), icon: '⇄' });
       const dropErr = plain(session.check({ type: 'move.drop', sw: p.id }));
-      items.push(action('Drop', () => run({ type: 'move.drop', sw: p.id }, true), { icon: '⤓', disabled: !!dropErr, hint: dropErr ?? 'Leave it in this hex' }));
+      items.push(action(t('screen.chit.drop'), () => run({ type: 'move.drop', sw: p.id }, true), { icon: '⤓', disabled: !!dropErr, hint: dropErr ?? t('screen.chit.dropHint') }));
       if ((phase === 'PFPh' || phase === 'DFPh') && fullAsl) {
         // Full ASL: dismantle/assemble (ASLRB A9.8) and deliberate malfunction (A9.73), each greyed with the engine's reason.
         for (const e of weaponEntries(env, p.id, pieceLabel(env, p).replace(/^\S+ /, ''), (a) => plain(session.check(a)))) {
@@ -6823,46 +7856,56 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       if (phase === 'PFPh' || phase === 'DFPh') {
         const destroyErr = plain(session.check({ type: 'sw.destroy', sw: p.id }));
         items.push(
-          action('Destroy', () => run({ type: 'sw.destroy', sw: p.id }, true), {
+          action(t('screen.chit.destroy'), () => run({ type: 'sw.destroy', sw: p.id }, true), {
             icon: '✖',
             disabled: !!destroyErr,
-            hint: destroyErr ?? 'Wreck it so the enemy cannot use it; counts as using a weapon (SK1 4.0; Guns as SW, SK4 1.2.6)',
+            hint: destroyErr ?? t(fullAsl ? DESTROY_HINT_ASL : 'screen.chit.destroyHint'),
           }),
         );
       }
       if (p.tags['malf'] && phase === 'RPh') {
         const err = plain(session.check({ type: 'rally.repair', unit: by, sw: p.id }));
-        items.push(action('Repair', () => run({ type: 'rally.repair', unit: by, sw: p.id }, true), { icon: '🔧', disabled: !!err, hint: err ?? undefined }));
+        items.push(action(t('screen.chit.repair'), () => run({ type: 'rally.repair', unit: by, sw: p.id }, true), { icon: '🔧', disabled: !!err, hint: err ?? undefined }));
       }
     }
     if (mine && !isWeaponDef(d)) {
       const held = swHeldBy(state, p.id);
       const passes = held.map((sw) => passItem(sw, unitsHere)).filter((x): x is WheelItem => x !== null);
-      if (passes.length) items.push(group('Pass item…', passes, { icon: '⇄' }));
+      if (passes.length) items.push(group(t('screen.sw.pass'), passes, { icon: '⇄' }));
       if (decision?.kind === 'phase' && phase === 'RPh') {
         const rallies = legal.filter((a) => (a.type === 'rally.selfRally' || a.type === 'rally.rally') && a['unit'] === p.id);
         for (const a of rallies)
-          items.push(action(a.type === 'rally.selfRally' ? 'Self-rally' : `Rallied by ${pieceLabel(env, state.pieces[a['leader'] as string]).replace(/^\S+ /, '')}`, () => run(a), { icon: '♥' }));
+          items.push(
+            // Full ASL: a broken Commissar must Self-Rally (ASLRB A25.221).
+            fullAslRules && a.type === 'rally.selfRally' && isCommissarCounter(env, p)
+              ? action(t('screen.chit.selfRallyMust'), () => run(a), { icon: '♥', hint: t('screen.chit.selfRallyMustHint') })
+              : action(a.type === 'rally.selfRally' ? t('screen.chit.selfRally') : t('screen.chit.ralliedBy', { leader: pieceLabel(env, state.pieces[a['leader'] as string]).replace(/^\S+ /, '') }), () => run(a), { icon: '♥' }),
+          );
         // A leader here who may not rally it (in Melee he is not in Good Order, SK1 3.1 f): greyed, with why.
         for (const r of rallyRefusals(env, owner, unitsHere.filter((u) => u.id === p.id || !!smc(env, u)), (leader) => rallies.some((a) => a['leader'] === leader), (leader, unit) => plain(session.check({ type: 'rally.rally', leader, unit }))))
-          items.push(action(`Rallied by ${pieceLabel(env, state.pieces[r.leader]).replace(/^\S+ /, '')}`, () => {}, { icon: '♥', disabled: true, hint: r.reason }));
+          items.push(action(t('screen.chit.ralliedBy', { leader: pieceLabel(env, state.pieces[r.leader]).replace(/^\S+ /, '') }), () => {}, { icon: '♥', disabled: true, hint: r.reason }));
         // No rally on offer for it: a greyed "Self-rally" with why (only the ATTACKER self-rallies a MMC, one per RPh; SK1 3.1 e).
         for (const r of selfRallyRefusals(env, owner, [p], () => rallies.length > 0, (unit) => plain(session.check({ type: 'rally.selfRally', unit }))))
-          items.push(action('Self-rally', () => {}, { icon: '♥', disabled: true, hint: r.reason }));
+          items.push(action(t('screen.chit.selfRally'), () => {}, { icon: '♥', disabled: true, hint: r.reason }));
         // DM (SK1 3.1 g): out of woods and buildings a broken unit keeps it unless its owner has it removed.
         for (const c of dmChoices(env, owner!, [p])) items.push(dmItem(c));
-        if (isVehiclePiece(p.id)) for (const it of vehicleRepairItems(p)) items.push({ ...it, label: it.label.replace(pieceLabel(env, p), 'Repair').trim() });
+        if (isVehiclePiece(p.id)) for (const it of vehicleRepairItems(p, true)) items.push(it);
+      }
+      // Full ASL Voluntary Break (ASLRB A10.41) on the unit's own counter, as on the hex's wheel, greyed with the reason.
+      if (decision?.kind === VOL_BREAK_DECISION && decision.owner === owner && !p.tags['broken'] && ['leader', 'squad', 'hs', 'crew'].includes(d.kind)) {
+        const why = plain(session.check({ type: 'rout.volBreak', unit: p.id }));
+        items.push(action(t('screen.chit.volBreak'), () => run({ type: 'rout.volBreak', unit: p.id }), { icon: '⇣', disabled: !!why, hint: why ?? t('screen.volBreak.hint') }));
       }
       if (decision?.kind === 'phase' && phase === 'RtPh' && p.tags['broken']) {
         const r = routInfo(p.id);
         // A unit that has routed (or stayed) is done for the phase: say so rather than offer a greyed choice with no reason.
-        if (r?.done) items.push(action('Routed this phase', () => {}, { icon: '⌂', disabled: true, hint: plain(endBlocked) ?? 'Done for this Rout Phase' }));
+        if (r?.done) items.push(action(t('screen.chit.routed'), () => {}, { icon: '⌂', disabled: true, hint: plain(endBlocked) ?? t('screen.chit.routedHint') }));
         else
           items.push(
-            action('Stays (no rout)', () => run({ type: 'rout.stay', unit: p.id }), {
+            action(t('screen.chit.stays'), () => run({ type: 'rout.stay', unit: p.id }), {
               icon: '⌂',
               disabled: !!r?.must || !!routing,
-              hint: r?.must && r.reason ? `Must rout: ${routReason(r.reason)}` : undefined,
+              hint: r?.must && r.reason ? t('screen.routWheel.mustRout', { reason: routReason(r.reason) }) : undefined,
             }),
           );
       }
@@ -6884,15 +7927,60 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       if (refused) return [action(pieceLabel(env, s), () => {}, { disabled: true, hint: refused })];
       if (picked) {
         const no = why(picked, s);
-        return [action(pieceLabel(env, s), () => run({ type, unit: picked.id, sw: s.id }, true), { disabled: !!no, hint: no ?? `by ${name(picked)}` })];
+        return [action(pieceLabel(env, s), () => run({ type, unit: picked.id, sw: s.id }, true), { disabled: !!no, hint: no ?? t('screen.recover.byHint', { unit: name(picked) }) })];
       }
       const by = units.map((u) => {
         const no = why(u, s);
-        return action(`By ${name(u)}`, () => run({ type, unit: u.id, sw: s.id }, true), { disabled: !!no, hint: no ?? undefined });
+        return action(t('screen.recover.by', { unit: name(u) }), () => run({ type, unit: u.id, sw: s.id }, true), { disabled: !!no, hint: no ?? undefined });
       });
-      return [units.length === 1 ? { ...by[0]!, label: pieceLabel(env, s) } : group(pieceLabel(env, s), by, { hint: 'Pick the unit to carry it' })];
+      return [units.length === 1 ? { ...by[0]!, label: pieceLabel(env, s) } : group(pieceLabel(env, s), by, { hint: t('screen.recover.pickHint') })];
     });
-    return entries.length ? group('Recover', entries, { icon: '⚙' }) : null;
+    return entries.length ? group(t('screen.recover.group'), entries, { icon: '⚙' }) : null;
+  }
+
+  /**
+   * Full ASL Human Wave entries on a hex's wheel in the side's MPh (ASLRB A25.23-A25.234, D14.31): "Human Wave…" on each
+   * unmoved Good Order Russian leader there (greyed with the engine's reason); with a draft open, "Declare Human Wave (n MMC,
+   * n hexes)" and "Cancel" on its leader's hex; during an Impulse, the HW Units' actions in their own hex and their drops.
+   */
+  function hwItems(hex: HexId, own: PieceId[]): WheelItem[] {
+    if (!owner || !fullAslRules) return [];
+    const out: WheelItem[] = [];
+    const entry = (e: { label: string; hint: string; action: Action | null; disabled: string | null }, icon: string, onPick?: () => void) =>
+      action(e.label, () => (onPick ? onPick() : e.action ? run(e.action, true) : undefined), { icon, disabled: !!e.disabled, hint: e.hint });
+    const st = humanWaveState(env);
+    if (hwDraft) {
+      if (own.includes(hwDraft.leader)) {
+        out.push(entry(hwDeclareEntry(env, owner, hwDraft), '⚑', () => {
+          const e = hwDeclareEntry(env, owner, hwDraft);
+          if (!e.action) return;
+          setHwDraft(null);
+          run(e.action, true);
+        }));
+        out.push(action(t('screen.hw.cancelDraft'), () => setHwDraft(null), { icon: '✕', hint: t('screen.hw.cancelDraftHint') }));
+      }
+      return out;
+    }
+    if (st) {
+      for (const u of st.units.filter((x) => own.includes(x)))
+        for (const e of hwUnitEntries(env, u, hex)) out.push(entry(e, e.action?.type === 'hw.drop' ? '⇣' : '⚑'));
+      return out;
+    }
+    for (const l of own) {
+      const p = state.pieces[l];
+      if (!p || !offersHumanWave(env, owner, p)) continue;
+      const e = hwOpenEntry(env, owner, l);
+      const name = pieceLabel(env, p).replace(/^\S+ /, '');
+      out.push(
+        action(own.filter((id) => state.pieces[id] && offersHumanWave(env, owner, state.pieces[id]!)).length > 1 ? t('screen.hw.openBy', { label: e.label, leader: name }) : e.label, () => {
+          // The leader's own hex starts ticked: the units there that may take part.
+          const start = toggleHwHex(env, owner, { leader: l, units: [l], target: null, grain: null }, hex);
+          setHwDraft(start && 'draft' in start ? start.draft : { leader: l, units: [l], target: null, grain: null });
+          setError(null);
+        }, { icon: '⚑', disabled: !!e.disabled, hint: e.hint }),
+      );
+    }
+    return out;
   }
 
   /**
@@ -6901,7 +7989,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
    */
   function aslDeployItems(unitsHere: Piece[], side: string): WheelItem[] {
     const send = (o: DeployOption) => {
-      if (o.askSplit) setDeploySplit({ unit: o.action['unit'] as string, leader: o.action['leader'] as string, second: o.action['second'] as string[] });
+      // The leader is absent for a Deployment that needs none (ASLRB A1.31 EXC); the Set DC record goes with the split (Q&A to A23.7).
+      if (o.askSplit) setDeploySplit({ unit: o.action['unit'] as string, ...(o.action['leader'] ? { leader: o.action['leader'] as string } : {}), second: o.action['second'] as string[], ...(o.action['dcKeep'] ? { dcKeep: o.action['dcKeep'] as string } : {}), ...(o.action['spotterKeep'] ? { spotterKeep: o.action['spotterKeep'] as string } : {}) });
       else run(o.action as never, true);
     };
     const entries = deployEntries(env, state, legal, (a) => plain(session.check(a as never)), unitsHere, side);
@@ -6913,7 +8002,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     };
     const deploys = entries.filter((e) => e.kind === 'deploy').map(item);
     const recombines = entries.filter((e) => e.kind === 'recombine').map(item);
-    return [...(deploys.length > 1 ? [group('Deploy…', deploys, { icon: '⇉' })] : deploys), ...(recombines.length > 1 ? [group('Recombine…', recombines, { icon: '⇇' })] : recombines)];
+    return [...(deploys.length > 1 ? [group(t('screen.deploy.group'), deploys, { icon: '⇉' })] : deploys), ...(recombines.length > 1 ? [group(t('screen.deploy.recombineGroup'), recombines, { icon: '⇇' })] : recombines)];
   }
 
   const togglePiece = (id: PieceId) =>
@@ -6935,11 +8024,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     const carriers = swCarriers(env, ids);
     const firers = ids.filter((id) => state.pieces[id] && !['leader', 'sw', 'gun'].includes(defOf(env, state.pieces[id]).kind) && !carriers.includes(id));
     const sws = ids.filter((id) => state.pieces[id] && defOf(env, state.pieces[id]).kind === 'sw');
-    const why = directorIllegal(env, l.id, fireModeFor({ units: firers, sw: [], target: '' }), firers, isRofShot(env, { units: firers, sw: sws }));
-    return action(`Directed by ${pieceLabel(env, l).replace(/^\S+ /, '')}`, run, why ? { disabled: true, hint: why } : {});
+    const why = directorIllegal(env, l.id, fireModeFor({ units: firers, sw: [], target: '' }), [...firers, ...sws], isRofShot(env, { units: firers, sw: sws }));
+    return action(t('screen.fireWheel.directedBy', { leader: pieceLabel(env, l).replace(/^\S+ /, '') }), run, why ? { disabled: true, hint: why } : {});
   };
 
-  const sections = useMemo(() => phaseSections(describeEvents(env, present.log, viewer).slice(-200)), [env, present.log, viewer]);
+  // A line names a unit out of sight now as the seat last saw it (full ASL: the last-seen book, A12.16).
+  const sections = useMemo(() => phaseSections(describeEvents(env, present.log, viewer, lastSeen?.pieces).slice(-200)), [env, present.log, viewer, lastSeen]);
   // The log reads oldest first, like the dice log, and follows the newest line: it stays pinned to the bottom unless
   // the player has scrolled up to read back, and pins again once they scroll down to the end.
   const logRef = useRef<HTMLElement | null>(null);
@@ -7083,17 +8173,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
 
   /** What an empty action wheel tells the player to do instead. */
   const wheelEmptyHint = state.result
-    ? 'The game is over.'
+    ? t('screen.wheelEmpty.over')
     : !decision
       ? undefined
       : resolving
-        ? 'The last results are still being shown.'
+        ? t('screen.wheelEmpty.resolving')
         : !owner
-          ? `Waiting for the ${sideName(decision.owner)}.`
+          ? t('screen.wheelEmpty.waiting', { side: sideName(decision.owner) })
           : decision.kind === 'phase'
             ? // A phase that cannot end yet (units still to rout) says what holds it up, naming the units.
-              (plain(endBlocked) ?? `When you are finished, ${endLabel} is in the top bar.`)
-            : 'Answer in the panel on the right.';
+              (plain(endBlocked) ?? t('screen.wheelEmpty.endPhase', { label: endLabel }))
+            : t('screen.wheelEmpty.answer');
 
   // The held Sniper toast and its card keep clear of the sequence they tell (ASLRB A14.2-A14.4): the tray moves to the other
   // side of the pane when the Sniper counters, the line, the target ring, the words or the choice handles lie under it.
@@ -7174,7 +8264,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           heat={ss?.heat ?? null}
         />
         {ss?.banner}
-        <ErrorBoundary what="the top bar" inline>
+        <ErrorBoundary what={t('screen.errorBoundary.topBar')} inline>
           <Hud
             length={gameTurns(env)}
             scenario={scenario}
@@ -7238,11 +8328,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 : decision?.kind === 'phase'
                 ? { label: endLabel, blocked: endBlocked, onClick: endPhase, attention: !!yourCall }
                 : decision?.kind === VOL_BREAK_DECISION && decision.owner === owner
-                ? { label: 'Done breaking', icon: '✓', blocked: null, onClick: () => run({ type: 'rout.volBreakDone' }), hint: 'End the Voluntary Break step: the routs begin (ASLRB A10.41)', attention: true }
+                ? { label: t('screen.volBreak.done'), icon: '✓', blocked: null, onClick: () => run({ type: 'rout.volBreakDone' }), hint: t('screen.volBreak.doneHint'), attention: true }
                 : canPass
                 ? { label: passLabel, icon: '—', blocked: null, onClick: passFirstFire, hint: passHint, attention: true }
                 : facingDone
-                ? { label: 'Done turning', icon: '✓', blocked: null, onClick: facingDone, hint: 'Keep this facing and go back to Defensive First Fire' }
+                ? { label: t('screen.motionFacing.done'), icon: '✓', blocked: null, onClick: facingDone, hint: t('screen.motionFacing.doneHint') }
                 : scatterUi.confirm ?? entryUi.confirm ?? turnsUi.confirm ?? lengthUi.confirm ?? stretchUi.confirm ?? confirmFortify ?? confirmSetup
             }
           />
@@ -7259,9 +8349,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         {hoverHex && (
           <div className="hex-readout">
             <b>{hexLabel(hoverHex)}</b>
-            {statics.map.hex(hoverHex)?.terrain ?? (statics.map.offboardHex(hoverHex) ? 'offboard' : '')}
+            {statics.map.hex(hoverHex)?.terrain ?? (statics.map.offboardHex(hoverHex) ? t('screen.readout.offboard') : '')}
             {statics.map.hex(hoverHex)?.features.length ? ` · ${statics.map.hex(hoverHex)!.features.join(', ')}` : ''}
-            {control[hoverHex] && <span className={`ctl side-${control[hoverHex]}`}> · {sideName(control[hoverHex])} control</span>}
+            {control[hoverHex] && <span className={`ctl side-${control[hoverHex]}`}> · {t('screen.readout.control', { side: sideName(control[hoverHex]) })}</span>}
             {routHover && <span className={`rout-why ${routHover.barred ? 'barred' : 'end'}`}>{routHover.text}</span>}
             {moveHover && <span className={`rout-why ${moveHover.barred ? 'barred' : 'end'}`}>{moveHover.text}</span>}
             {laneStepPills.map((t) => (
@@ -7297,9 +8387,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             }
           />
         )}
-        {wheel && <ActionWheel at={wheel.at} title={wheel.title ?? hexLabel(wheel.hex)} items={wheel.items ?? wheelItems(wheel.hex)} onClose={() => setWheel(null)} emptyHint={wheelEmptyHint} />}
+        {wheel && <ActionWheel at={wheel.at} title={wheel.title ?? hexLabel(wheel.hex)} items={plainWheel(wheel.items ?? wheelItems(wheel.hex))} onClose={() => setWheel(null)} emptyHint={wheelEmptyHint} />}
         {bypassPick && (
-          <div className="bypass-confirm" role="dialog" aria-label="Confirm Bypass">
+          <div className="bypass-confirm" role="dialog" aria-label={t('screen.bypassConfirm.label')}>
             <span>{bypassPick.text}</span>
             <button
               className="primary"
@@ -7308,22 +8398,22 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 setBypassPick(null);
               }}
             >
-              Bypass
+              {t('screen.bypassConfirm.bypass')}
             </button>
-            <button onClick={() => setBypassPick(null)}>Cancel</button>
+            <button onClick={() => setBypassPick(null)}>{t('screen.dialog.cancel')}</button>
           </div>
         )}
         {pointPick && !wheel && (
-          <div className="bypass-confirm" role="dialog" aria-label="Choose the point">
+          <div className="bypass-confirm" role="dialog" aria-label={t('screen.pointPick.label')}>
             <span>
-              {short(pointPick.hexes[pointPick.i]!)}: trace the LOS to the hex centre or a numbered corner (ASLRB A4.34)
+              {t('screen.pointPick.text', { hex: short(pointPick.hexes[pointPick.i]!) })}
             </span>
-            <button onClick={() => choosePoint(null)}>Hex centre</button>
-            <button onClick={() => setPointPick(null)}>Cancel</button>
+            <button onClick={() => choosePoint(null)}>{t('screen.pointPick.centre')}</button>
+            <button onClick={() => setPointPick(null)}>{t('screen.dialog.cancel')}</button>
           </div>
         )}
         {chitWheel && state.pieces[chitWheel.piece] && (
-          <ActionWheel at={chitWheel.at} title={pieceLabel(env, state.pieces[chitWheel.piece]).replace(/^\S+ /, '')} items={chitItems(state.pieces[chitWheel.piece]!)} onClose={closeChitWheel} emptyHint={wheelEmptyHint} />
+          <ActionWheel at={chitWheel.at} title={pieceLabel(env, state.pieces[chitWheel.piece]).replace(/^\S+ /, '')} items={plainWheel(chitItems(state.pieces[chitWheel.piece]!))} onClose={closeChitWheel} emptyHint={wheelEmptyHint} />
         )}
         {diceLog ? <DiceLog toasts={fx.history} limit={DICE_LOG_LIMIT} onClose={() => setDiceLog(false)} /> : <DiceTray toasts={fx.toasts} dock={trayDock} trayRef={trayRef} />}
         <CloseCombat
@@ -7367,9 +8457,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   canPass
                     ? { label: passLabel, onClick: passFirstFire, hint: passHint }
                     : facingDone
-                      ? { label: 'Done turning', onClick: facingDone, hint: 'Keep this facing and go back to Defensive First Fire' }
+                      ? { label: t('screen.motionFacing.done'), onClick: facingDone, hint: t('screen.motionFacing.doneHint') }
                       : decision?.kind === 'phase' && !endBlocked
-                        ? { label: endLabel, onClick: endPhase, hint: 'Finish your rallies and hand the turn back' }
+                        ? { label: endLabel, onClick: endPhase, hint: t('screen.yourCall.endHint') }
                         : null
                 }
                 onDismiss={() => setCallHiddenIn(phaseKey)}
@@ -7378,6 +8468,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           </>
         )}
         {fx.callout && <CalloutBanner callout={fx.callout} />}
+        {/* Full ASL Offboard Artillery (ASLRB C1): the battery card, the radio's DR and the Battery Access draw as they play. */}
+        {hasNight && <NightLayer env={shownEnv} paneRef={paneRef} level={fxLevel} plays={fx.oba} viewer={session.mySide !== undefined ? session.mySide : (decision?.owner ?? null)} toClient={hexToClient} />}
+        {hasOba && <ObaLayer env={shownEnv} paneRef={paneRef} level={fxLevel} plays={fx.oba} mySide={session.mySide ?? null} toClient={hexToClient} hooks={obaLive} preReg={preRegMine ? preRegHexesShown : undefined} recording={{ barrage: barrageShown, ...(barrageFor ? { barrageAt: barrageFor.hex } : {}), creep: creepShown, choose: mistakeMine ? mistakeHexes : creepCandidatesShown }} check={(a) => (decision?.kind === 'phase' && decision.owner === owner ? plain(session.check(a)) : t('screen.obaMission.notNow'))} run={(a) => run(a, true)} />}
+        {/* Development only: Offboard Artillery mock-ups (`?obaMock=<scene>`, `window.aslObaMock`). */}
+        {ObaMock && (
+          <Suspense fallback={null}>
+            <ObaMock env={env} paneRef={paneRef} />
+          </Suspense>
+        )}
         {/* The next phase is announced once a finished Close Combat's results are put away (Close, or the linger ends). */}
         {fx.wheel && !ccLingering && <PhaseWheel key={fx.wheel.id} cue={fx.wheel} phases={phases} sideName={sideName} level={fxLevel} onDone={fx.dismissWheel} />}
         {result && !reviewing && !ccShown && !resolving && (
@@ -7385,31 +8484,31 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         )}
         {settings && <SettingsPanel fx={fxLevel} onFx={setFxLevel} weatherFx={weatherFx} onWeatherFx={setWeatherFx} callStrip={callStrip} onCallStrip={setCallStrip} stackCard={stackCard} onStackCard={setStackCard} followAction={followAction} onFollowAction={setFollowAction} extra={<>{fullAslRules && czMySides.length > 0 && (
           <section>
-            <h3>Concealment</h3>
+            <h3>{t('screen.czSettings.title')}</h3>
             <div className="set-row toggle">
-              <span className="set-label">Ask each time</span>
+              <span className="set-label">{t('screen.czSettings.ask')}</span>
               <label className="switch">
-                <input type="checkbox" aria-label="Ask each time" checked={czMySides.every((sd) => czModeOf(sd) === 'ask')} onChange={(e) => czMySides.forEach((sd) => cz.setMode(sd, e.target.checked ? 'ask' : 'auto'))} />
+                <input type="checkbox" aria-label={t('screen.czSettings.ask')} checked={czMySides.every((sd) => czModeOf(sd) === 'ask')} onChange={(e) => czMySides.forEach((sd) => cz.setMode(sd, e.target.checked ? 'ask' : 'auto'))} />
                 <span className="knob" />
               </label>
             </div>
             <p className="muted small">
-              Off (&ldquo;Don&rsquo;t ask&rdquo;): your standing orders, set on each stack&rsquo;s wheel, answer the choices your &ldquo;?&rdquo; and hidden units face while the opponent waits, and your Sniper uses each effective dr rather than forfeit it to reposition (A14.2). On: you are asked, on the map. A Sniper Check after an enemy Sniper attack (A14.4) is asked in either mode; left unanswered, none is made. Either way the opponent waits the same few seconds, so the wait tells nothing (A12.1 footnote 18).
+              {t('screen.czSettings.askHelp')}
             </p>
             <div className="set-row toggle">
-              <span className="set-label">Roll for Search casualties</span>
+              <span className="set-label">{t('screen.czSettings.searchCasualty')}</span>
               <label className="switch">
-                <input type="checkbox" aria-label="Roll for Search casualties" checked={czMySides.every((sd) => cz.prefs(sd).orders?.[CZ_SIDE_KEY]?.searchCasualty ?? true)} onChange={(e) => czMySides.forEach((sd) => cz.setOrder(sd, CZ_SIDE_KEY, { searchCasualty: e.target.checked }))} />
+                <input type="checkbox" aria-label={t('screen.czSettings.searchCasualty')} checked={czMySides.every((sd) => cz.prefs(sd).orders?.[CZ_SIDE_KEY]?.searchCasualty ?? true)} onChange={(e) => czMySides.forEach((sd) => cz.setOrder(sd, CZ_SIDE_KEY, { searchCasualty: e.target.checked }))} />
                 <span className="knob" />
               </label>
             </div>
             <p className="muted small">
-              Your standing order when the enemy Searches or Mops Up where something entitles you to a Search Casualty dr: on, it is made; off, it is not (ASLRB A12.154 &ldquo;may&rdquo;). The window opens either way, so the opponent learns nothing from it.
+              {t('screen.czSettings.searchCasualtyHelp')}
             </p>
           </section>
         )}{settingsExtra}</>} onClose={() => setSettings(false)} />}
         {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
-        {charts && <ChartsDialog nationalities={scenario.sides.flatMap((s) => s.nationalities ?? [s.nationality])} onClose={() => setCharts(false)} />}
+        {charts && <ChartsDialog nationalities={scenario.sides.flatMap((s) => s.nationalities ?? [s.nationality])} fullAsl={scenario.ruleset === 'full-asl'} onClose={() => setCharts(false)} />}
         {prisonerAsk && (
           // Full ASL Massacre (ASLRB A20.4): its lasting consequences listed before it is done.
           <Modal title={prisonerAsk.confirm!.title} kicker={PHASE_NAME[phase] ?? phase}>
@@ -7418,10 +8517,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             ))}
             <div className="row">
               <button className="danger" onClick={() => { const a = prisonerAsk.action; setPrisonerAsk(null); run(a); }}>
-                Massacre
+                {t('screen.prisoner.massacre')}
               </button>{' '}
               <button className="ghost" onClick={() => setPrisonerAsk(null)}>
-                Cancel
+                {t('screen.dialog.cancel')}
               </button>
             </div>
           </Modal>
@@ -7437,10 +8536,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               ))}
               <div className="row">
                 <button className="primary" onClick={() => run({ type: 'integrity.regain', attempt: true })}>
-                  Attempt
+                  {t('screen.integrity.attempt')}
                 </button>{' '}
                 <button className="ghost" onClick={() => run({ type: 'integrity.regain', attempt: false })}>
-                  Decline
+                  {t('screen.integrity.decline')}
                 </button>
               </div>
             </Modal>
@@ -7448,9 +8547,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         })()}
         {wreckAsk && wreckLater !== state && (
           // Only one non-wrecked vehicle per side in a hex at the end of the MPh: the owner flips one (SK4 3.3.2).
-          <Modal title={`Two vehicles in ${hexLabel(wreckAsk.hex)}`} kicker={PHASE_NAME[phase] ?? phase}>
-            <p>Each side may have only one vehicle in a hex at the end of the Movement Phase. One of these must be flipped to its wreck side (SK4 3.3.2).</p>
-            {wreckAsk.canMoveOn && <p className="muted">Or move the one that has not moved yet out of the hex.</p>}
+          <Modal title={t('screen.wreckAsk.title', { hex: hexLabel(wreckAsk.hex) })} kicker={PHASE_NAME[phase] ?? phase}>
+            <p>{t('screen.wreckAsk.text')}</p>
+            {wreckAsk.canMoveOn && <p className="muted">{t('screen.wreckAsk.moveOnText')}</p>}
             <div className="buttons end">
               {wreckAsk.choices.map((id, _i, all) => {
                 const name = (v: PieceId) => pieceLabel(env, state.pieces[v]).replace(/^\S+ /, '');
@@ -7458,14 +8557,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 const twin = all.some((o) => o !== id && name(o) === name(id));
                 return (
                   <button key={id} className="danger" onClick={() => run({ type: 'vmove.wreck', vehicle: id }, true)}>
-                    Wreck {name(id)}
-                    {twin ? (state.pieces[id]?.tags['moved'] ? ' (moved this phase)' : ' (already there)') : ''}
+                    {twin ? t(state.pieces[id]?.tags['moved'] ? 'screen.wreckAsk.wreckMoved' : 'screen.wreckAsk.wreckThere', { vehicle: name(id) }) : t('screen.wreckAsk.wreck', { vehicle: name(id) })}
                   </button>
                 );
               })}
               {wreckAsk.canMoveOn && (
                 <button className="ghost" onClick={() => setWreckLater(state)}>
-                  Move one on
+                  {t('screen.wreckAsk.moveOn')}
                 </button>
               )}
             </div>
@@ -7473,8 +8571,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         )}
         {decision?.kind === BLAZE_ESCAPE_DECISION && decision.owner === owner && (
           // Units in a Blaze at the start of the RtPh (ASLRB B25.4): break and rout out, stay (and die at the phase's end), or move out when they cannot break.
-          <Modal title="Blaze: leave or stay?" kicker={PHASE_NAME[phase] ?? phase}>
-            <p>Infantry in a Blaze must leave by the end of this Rout Phase or be eliminated (ASLRB B25.4). Pinned units and units in Melee cannot leave.</p>
+          <Modal title={t('screen.blaze.title')} kicker={PHASE_NAME[phase] ?? phase}>
+            <p>{t('screen.blaze.text')}</p>
             <ul className="end-ask-units">
               {((decision.data?.['units'] as string[] | undefined) ?? []).map((id) => {
                 const p = state.pieces[id];
@@ -7484,19 +8582,19 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 return (
                   <li key={id}>
                     {pieceLabel(env, p)}
-                    <span className="muted"> · {hexLabel(hexOfLoc(at))}{levelOfLoc(at) ? ` level ${levelOfLoc(at)}` : ''} · Blaze</span>{' '}
+                    <span className="muted"> · {levelOfLoc(at) ? t('screen.blaze.atLevel', { hex: hexLabel(hexOfLoc(at)), level: levelOfLoc(at) }) : t('screen.blaze.at', { hex: hexLabel(hexOfLoc(at)) })}</span>{' '}
                     {canBreak && (
                       <button className="primary small" onClick={() => run({ type: 'blaze.break', unit: id })}>
-                        Break and rout out
+                        {t('screen.blaze.break')}
                       </button>
                     )}{' '}
                     {outs.map((a) => (
                       <button key={String(a['to'])} className="primary small" onClick={() => run(a)}>
-                        Move out to {hexLabel(hexOfLoc(String(a['to'])))}
+                        {t('screen.blaze.moveOut', { hex: hexLabel(hexOfLoc(String(a['to']))) })}
                       </button>
                     ))}{' '}
                     <button className="ghost small" onClick={() => run({ type: 'blaze.stay', unit: id })}>
-                      Stay (eliminated at the end of the RtPh)
+                      {t('screen.blaze.stay')}
                     </button>
                   </li>
                 );
@@ -7505,8 +8603,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           </Modal>
         )}
         {deploySplit && state.pieces[deploySplit.unit] && (
-          <Modal title={`Deploy ${pieceLabel(env, state.pieces[deploySplit.unit]).replace(/^\S+ /, '')}: share its weapons`} kicker="Rally Phase" onClose={() => setDeploySplit(null)}>
-            <p>A squad’s possessions are freely rearranged among its half-squads when it Deploys (ASLRB A1.31). Pick the half-squad each weapon goes with; this applies only if the NTC passes.</p>
+          <Modal title={t('screen.deploySplit.title', { unit: pieceLabel(env, state.pieces[deploySplit.unit]).replace(/^\S+ /, '') })} kicker={t('screen.deploySplit.kicker')} onClose={() => setDeploySplit(null)}>
+            <p>{t('screen.deploySplit.text')}</p>
             <ul className="end-ask-units">
               {swHeldBy(state, deploySplit.unit)
                 .sort((x, y) => (x.id < y.id ? -1 : 1))
@@ -7517,10 +8615,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     <li key={w.id}>
                       {pieceLabel(env, w)}{' '}
                       <button className={second ? 'ghost small' : 'primary small'} onClick={() => put(false)}>
-                        Half-squad 1
+                        {t('screen.deploySplit.first')}
                       </button>{' '}
                       <button className={second ? 'primary small' : 'ghost small'} onClick={() => put(true)}>
-                        Half-squad 2
+                        {t('screen.deploySplit.second')}
                       </button>
                     </li>
                   );
@@ -7533,20 +8631,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 onClick={() => {
                   const d = deploySplit;
                   setDeploySplit(null);
-                  run({ type: 'rally.deploy', unit: d.unit, leader: d.leader, second: d.second }, true);
+                  run({ type: 'rally.deploy', unit: d.unit, ...(d.leader ? { leader: d.leader } : {}), second: d.second, ...(d.dcKeep ? { dcKeep: d.dcKeep } : {}), ...(d.spotterKeep ? { spotterKeep: d.spotterKeep } : {}) } as never, true);
                 }}
               >
-                Roll the NTC
+                {t('screen.deploySplit.roll')}
               </button>
               <button className="ghost" onClick={() => setDeploySplit(null)}>
-                Cancel
+                {t('screen.dialog.cancel')}
               </button>
             </div>
           </Modal>
         )}
         {fortConfirm && (
-          <Modal title="Unused fortification counters" kicker="Setup" onClose={() => setFortConfirm(null)}>
-            <p>Confirming now forfeits what is still in the tray ({fortRule?.rule ?? 'SSR'}): counters not set up at the start of the scenario are not placed later.</p>
+          <Modal title={t('screen.fortConfirm.title')} kicker={t('screen.fortConfirm.kicker')} onClose={() => setFortConfirm(null)}>
+            <p>{t('screen.fortConfirm.text', { rule: fortRule?.rule ?? t('screen.setupHide.ssr') })}</p>
             <ul className="end-ask-units">
               {fortConfirm.map((l) => (
                 <li key={l}>{l}</li>
@@ -7554,25 +8652,25 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             </ul>
             <div className="buttons">
               <button className="primary" onClick={() => { setFortConfirm(null); sendSetup(); }}>
-                Confirm anyway
+                {t('screen.fortConfirm.confirm')}
               </button>
               <button className="ghost" onClick={() => setFortConfirm(null)}>
-                Back to the tray
+                {t('screen.fortConfirm.back')}
               </button>
             </div>
           </Modal>
         )}
         {routAsk && state.pieces[routAsk.unit] && (
-          <Modal title={`Rout into ${hexLabel(routAsk.to)}?`} kicker={PHASE_NAME[phase] ?? phase} onClose={() => setRoutAsk(null)}>
+          <Modal title={t('screen.routAsk.title', { hex: hexLabel(routAsk.to) })} kicker={PHASE_NAME[phase] ?? phase} onClose={() => setRoutAsk(null)}>
             <p className="warn">
-              {pieceLabel(env, state.pieces[routAsk.unit])} would end its rout in {hexLabel(routAsk.to)}: it could go no farther from there, and {hexLabel(routAsk.to)} is
-              beside {pieceLabel(env, state.pieces[routAsk.enemy])}
-              {state.pieces[routAsk.enemy]?.loc.kind === 'hex' ? ` in ${hexLabel((state.pieces[routAsk.enemy]!.loc as { hex: HexId }).hex)}` : ''}.
+              {state.pieces[routAsk.enemy]?.loc.kind === 'hex'
+                ? t('screen.routAsk.warnIn', { unit: pieceLabel(env, state.pieces[routAsk.unit]), hex: hexLabel(routAsk.to), enemy: pieceLabel(env, state.pieces[routAsk.enemy]), enemyHex: hexLabel((state.pieces[routAsk.enemy]!.loc as { hex: HexId }).hex) })
+                : t('screen.routAsk.warn', { unit: pieceLabel(env, state.pieces[routAsk.unit]), hex: hexLabel(routAsk.to), enemy: pieceLabel(env, state.pieces[routAsk.enemy]) })}
             </p>
-            <p>A broken unit that ends the Rout Phase adjacent to an unbroken Known Enemy Unit is eliminated for failure to rout (SK1 3.6).</p>
+            <p>{t('screen.routAsk.rule')}</p>
             <div className="buttons end">
               <button className="primary" autoFocus onClick={() => setRoutAsk(null)}>
-                Go back
+                {t('screen.dialog.goBack')}
               </button>
               <button
                 className="danger"
@@ -7583,7 +8681,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   if (err) setError(err);
                 }}
               >
-                Rout there and be eliminated
+                {t('screen.routAsk.confirm')}
               </button>
             </div>
           </Modal>
@@ -7598,7 +8696,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             <ul className="end-ask-units">
               {endAsk.units.map((id) => {
                 const p = state.pieces[id];
-                const at = p?.loc.kind === 'hex' ? hexLabel(p.loc.hex) : p?.loc.kind === 'offboard' ? 'off board' : '';
+                const at = p?.loc.kind === 'hex' ? hexLabel(p.loc.hex) : p?.loc.kind === 'offboard' ? t('screen.endAsk.offBoard') : '';
                 return (
                   <li key={id}>
                     {pieceLabel(env, p)}
@@ -7609,10 +8707,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             </ul>
             <div className="buttons end">
               <button className="primary" autoFocus onClick={() => setEndAsk(null)}>
-                Go back
+                {t('screen.dialog.goBack')}
               </button>
               <button className={endAsk.severe ? 'danger' : 'ghost'} onClick={() => { setEndAsk(null); run({ type: 'endPhase' }); }}>
-                {endLabel} anyway
+                {t('screen.endAsk.anyway', { label: endLabel })}
               </button>
             </div>
           </Modal>
@@ -7624,20 +8722,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       {aside}
 
       <aside className={`side ${sideCollapsed ? 'collapsed' : ''}`}>
-        <button className={`side-expand ${owner ? 'attention' : ''}`} onClick={() => setSideCollapsed(false)} title={owner ? 'Show the orders panel: the game waits on you' : 'Show the orders panel'} aria-label="Show the orders panel">
+        <button className={`side-expand ${owner ? 'attention' : ''}`} onClick={() => setSideCollapsed(false)} title={owner ? t('screen.side.showWaiting') : t('screen.side.show')} aria-label={t('screen.side.show')}>
           <span aria-hidden="true">‹</span>
-          <span className="side-expand-label">Orders</span>
+          <span className="side-expand-label">{t('screen.side.orders')}</span>
         </button>
         <div className="side-head">
-          <button className="ghost" onClick={onQuit}>← Lobby</button>
+          <button className="ghost" onClick={onQuit}>{t('screen.side.lobby')}</button>
           <span className="spacer" />
           {session.mySide === undefined && (
-            <button disabled={!session.canUndo} onClick={() => { session.undo(); reset(); }}>Undo</button>
+            <button disabled={!session.canUndo} onClick={() => { session.undo(); reset(); }}>{t('screen.side.undo')}</button>
           )}
           {session.askUndo && (
-            <button disabled={!session.canUndo} onClick={session.askUndo} title="Ask your opponent to take back your last action">Undo</button>
+            <button disabled={!session.canUndo} onClick={session.askUndo} title={t('screen.side.askUndo')}>{t('screen.side.undo')}</button>
           )}
-          <button className="ghost side-collapse" onClick={() => setSideCollapsed(true)} title="Hide the orders panel to give the map more room" aria-label="Hide the orders panel">
+          <button className="ghost side-collapse" onClick={() => setSideCollapsed(true)} title={t('screen.side.hideHint')} aria-label={t('screen.side.hide')}>
             ›
           </button>
         </div>
@@ -7645,7 +8743,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
 
         {result ? (
           <section className="panel result">
-            <h2>{result.winner ? `${sideName(result.winner)} win` : 'Draw'}</h2>
+            <h2>{result.winner ? t('screen.result.win', { side: sideName(result.winner) }) : t('screen.result.draw')}</h2>
             <p className="hint">{gameOver?.reason ?? result.reason}</p>
             {!!gameOver?.decidedBy.length && (
               <ul className="result-decided">
@@ -7657,26 +8755,26 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
           </section>
         ) : resolving ? (
           <section className="panel decision resolving">
-            <div className="who">Resolving</div>
-            <h2>The dice are rolling</h2>
-            <p className="hint">The board follows the rolls as they are revealed. Orders resume once the last one is shown.</p>
-            <button className="ghost small" onClick={fx.skip} title="Show the outcome now (the rolls stay in the dice log)">Skip to the outcome ▸</button>
+            <div className="who">{t('screen.resolving.who')}</div>
+            <h2>{t('screen.resolving.title')}</h2>
+            <p className="hint">{t('screen.resolving.hint')}</p>
+            <button className="ghost small" onClick={fx.skip} title={t('screen.resolving.skipHint')}>{t('screen.resolving.skip')}</button>
           </section>
         ) : waitingOn ? (
           <section className={`panel decision waiting side-${waitingOn}`}>
-            <div className="who">{sideName(waitingOn)} — {session.mySide === null ? 'their orders' : 'waiting for their orders'}</div>
-            <h2>{decisionTitle(decision!.kind, phase, fortOpen, decision!.data?.['ending'] === true && !banzaiState(env)?.dff, fortByLoc, appearing)}</h2>
+            <div className="who">{t(session.mySide === null ? 'screen.panel.theirOrders' : 'screen.panel.waitingOrders', { side: sideName(waitingOn) })}</div>
+            <h2>{(fullAslRules ? hwPanel(env, decision!.kind, session.mySide ?? null)?.title : undefined) ?? decisionTitle(decision!.kind, phase, fortOpen, decision!.data?.['ending'] === true && !banzaiState(env)?.dff, fortByLoc, appearing)}</h2>
             {theirPlacing ? (
               <>
                 <p className="hint">
-                  <b>{Object.keys(theirDraft).length}/{theirTodo.length}</b> placed so far. Their counters appear as they put them down, faded until they confirm.
+                  {tx('screen.panel.theirPlaced', { placed: <b>{Object.keys(theirDraft).length}/{theirTodo.length}</b> })}
                 </p>
                 <div className="composer">
                   <SetupTray
                     env={env}
                     readOnly
-                    title="Their units to place"
-                    hint="What they still have to put down. A counter they have placed is dimmed and shows its hex."
+                    title={t('screen.panel.theirTray')}
+                    hint={t('screen.panel.theirTrayHint')}
                     todo={theirTray}
                     groups={theirTrayGroups}
                     pending={theirTrayPending}
@@ -7691,27 +8789,33 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             ) : sniperChoice && !sniperChoice.mine ? (
               <p className="hint">{sniperChoice.note}</p>
             ) : decision?.kind === FORTIFY_DECISION && !fortOpen ? (
-              <p className="hint">They choose their fortified {fortByLoc ? 'Locations' : 'buildings'} before setting up their units. The choice is secret: nothing they pick is shown here, and a fortification is revealed only when it matters.</p>
+              <p className="hint">{fortByLoc ? t('screen.panel.theirFortifyLocations') : t('screen.panel.theirFortifyBuildings')}</p>
+            ) : fullAslRules && hwPanel(env, decision!.kind, session.mySide ?? null)?.text ? (
+              <p className="hint">{hwPanel(env, decision!.kind, session.mySide ?? null)!.text}</p>
             ) : (
-              <p className="hint">{session.mySide === null ? 'You are watching this match.' : 'The board updates as soon as they act.'}</p>
+              <p className="hint">{session.mySide === null ? t('screen.panel.watching') : t('screen.panel.theyAct')}</p>
             )}
           </section>
         ) : (
           decision && (
             <section className={`panel decision side-${decision.owner}`}>
-              <div className="who">{sideName(decision.owner)} — your orders</div>
-              <h2>{decisionTitle(decision.kind, phase, fortOpen, decision.data?.['ending'] === true && !banzaiState(env)?.dff, fortByLoc, appearing)}</h2>
+              <div className="who">{t('screen.panel.yourOrders', { side: sideName(decision.owner) })}</div>
+              <h2>{(fullAslRules ? hwPanel(env, decision.kind, decision.owner)?.title : undefined) ?? decisionTitle(decision.kind, phase, fortOpen, decision.data?.['ending'] === true && !banzaiState(env)?.dff, fortByLoc, appearing)}</h2>
               {error && <div className="error">{error}</div>}
               {sniperUi?.mine && <p className="hint wheel-hint">{sniperUi.note}</p>}
               {sniperChoice?.mine && <p className="hint wheel-hint">{sniperChoice.note}</p>}
+              {(() => {
+                const q = hardenQuestion(env, decision, decision.owner);
+                return q && <p className="hint wheel-hint">{hardenCauseText(env, q)} Accept or refuse on its wheel.</p>;
+              })()}
               {resumedNow && !goingOn && decision.kind === 'phase' && phase === 'MPh' && (
                 <p className="hint">
-                  Now moving: {resumedNow.units.map((u) => pieceLabel(env, state.pieces[u])).join(', ')} in {hexLabel(resumedNow.hex)}, who waited there when the stack split, with the MF they have left (SK1 3.3). Click a hex to move them on; End move stops them for this phase.
+                  {t('screen.panel.nowMoving', { units: resumedNow.units.map((u) => pieceLabel(env, state.pieces[u])).join(', '), hex: hexLabel(resumedNow.hex) })}
                 </p>
               )}
               {goingOn && ms?.hex && decision.kind === 'phase' && (
                 <p className="hint">
-                  Only {goingOn.map((u) => pieceLabel(env, state.pieces[u])).join(', ')} go on: the next step takes them, and {ms.units.filter((u) => !goingOn.includes(u)).map((u) => pieceLabel(env, state.pieces[u])).join(', ')} wait in {hexLabel(ms.hex)} to move next with their remaining MF (SK1 3.3). Tick every unit to keep the stack together.
+                  {t('screen.panel.goingOn', { units: goingOn.map((u) => pieceLabel(env, state.pieces[u])).join(', '), waiting: ms.units.filter((u) => !goingOn.includes(u)).map((u) => pieceLabel(env, state.pieces[u])).join(', '), hex: hexLabel(ms.hex) })}
                 </p>
               )}
 
@@ -7720,16 +8824,66 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               {turnsUi.panel}
               {lengthUi.panel}
               {stretchUi.panel}
+              {fullAslRules && hwDraft && decision.kind === 'phase' && phase === 'MPh' && owner && (() => {
+                // Full ASL: the Human Wave draft, read-only: the map takes the clicks, the leader's wheel declares (ASLRB A25.23).
+                const v = hwDraftView(env, owner, hwDraft);
+                const byHex = v.hexes.map((h) => ({ h, units: hwDraft.units.filter((u) => (state.pieces[u]?.loc as { hex?: string } | undefined)?.hex === h) }));
+                return (
+                  <div className="composer">
+                    <h3>{t('screen.hwDraft.title')}</h3>
+                    <p className="hint">
+                      {t('screen.hwDraft.hint', { leader: pieceLabel(env, state.pieces[hwDraft.leader]) })}
+                    </p>
+                    <ul className="pieces">
+                      {byHex.map(({ h, units }) => (
+                        <li key={h} className="piece">
+                          {hexLabel(h)}: {units.map((u) => pieceLabel(env, state.pieces[u]).replace(/^\S+ /, '')).join(', ')}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="hint">
+                      {t('screen.hwDraft.mmc', { mmc: v.mmcCount, count: v.hexes.length, average: v.hexes.length ? (v.mmcCount / v.hexes.length).toFixed(1) : '0' })} {hwDraft.target ? t('screen.hwDraft.target', { hex: hexLabel(hwDraft.target) }) : t('screen.hwDraft.noTarget')} {hwDraft.grain ? t('screen.hwDraft.grainChosen', { count: v.grains.length }) : v.grains.length ? t('screen.hwDraft.grainDrawn', { count: v.grains.length }) : t('screen.hwDraft.noGrain')}
+                    </p>
+                    {v.why && <p className="hint">{v.why}</p>}
+                  </div>
+                );
+              })()}
+              {fullAslRules && (() => {
+                // Full ASL: the Human Wave under way, read-only (ASLRB A25.23-A25.234).
+                const st = humanWaveState(env);
+                const units = hwPanelUnits(env, decision.owner);
+                if (!st || !units) return null;
+                const pending = hwPending(env);
+                const stepper = owner === st.side && !st.dff ? hwStepper(env, hwUnit) : null;
+                return (
+                  <div className="composer">
+                    <h3>{t('screen.hwImpulse.title', { n: st.impulse })}</h3>
+                    <p className="hint">
+                      {t('screen.hwImpulse.hint', { hex: hexLabel(st.target) })}
+                    </p>
+                    <p className="hint">
+                      {stepper ? t('screen.hwImpulse.progressNow', { done: units.length - pending.length, total: units.length, unit: pieceLabel(env, state.pieces[stepper]) }) : t('screen.hwImpulse.progress', { done: units.length - pending.length, total: units.length })}
+                    </p>
+                    <ul className="pieces">
+                      {units.map((u) => (
+                        <li key={u} className="piece">
+                          {pieceLabel(env, state.pieces[u])} <span className="muted small">{hexLabel((state.pieces[u]?.loc as { hex?: string } | undefined)?.hex ?? '')} · {t('screen.hwImpulse.mfLeft', { mf: (st.allowance[u] ?? 0) - (st.spent[u] ?? 0) })}{st.moved.includes(u) ? ` · ${t('screen.hwImpulse.done')}` : ''}{st.stays.includes(u) ? ` · ${t('screen.hwImpulse.stays')}` : ''}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
               {banzaiDraft && decision.kind === 'phase' && phase === 'MPh' && (() => {
                 // Checked as it is drawn up without the LOS to the target, which is checked when the charge is declared (A6.11).
-                const err = banzaiDraft.target ? plain(banzaiIllegal(env, owner!, banzaiDraft.leader, banzaiDraft.target, banzaiDraft.units, undefined, { skipLos: true })) : 'Click the enemy hex the charge goes for';
+                const err = banzaiDraft.target ? plain(banzaiIllegal(env, owner!, banzaiDraft.leader, banzaiDraft.target, banzaiDraft.units, undefined, { skipLos: true })) : t('screen.banzaiDraft.clickTarget');
                 const candidates = banzaiCandidates(env, owner!);
                 const toggle = (id: PieceId) => setBanzaiDraft({ ...banzaiDraft, units: banzaiDraft.units.includes(id) ? banzaiDraft.units.filter((u) => u !== id) : [...banzaiDraft.units, id] });
                 return (
                   <div className="composer">
-                    <h3>Banzai Charge</h3>
+                    <h3>{t('screen.banzaiDraft.title')}</h3>
                     <p className="hint">
-                      {pieceLabel(env, state.pieces[banzaiDraft.leader])} leads. Target: {banzaiDraft.target ? hexLabel(banzaiDraft.target) : 'click an enemy hex on the map'}. Tick the units that charge, or click their hexes on the map: a chain of adjacent, Good Order, unmoved Japanese Infantry. Only one of them needs to see the target within 8 hexes (SK4 8.1.8.6).
+                      {banzaiDraft.target ? t('screen.banzaiDraft.hint', { leader: pieceLabel(env, state.pieces[banzaiDraft.leader]), hex: hexLabel(banzaiDraft.target) }) : t('screen.banzaiDraft.hintNoTarget', { leader: pieceLabel(env, state.pieces[banzaiDraft.leader]) })}
                     </p>
                     <ul className="pieces">
                       {candidates.map((c) => (
@@ -7745,10 +8899,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     {err && <p className="hint">{err}</p>}
                     <div className="buttons">
                       <button className="ghost" onClick={() => setBanzaiDraft(null)}>
-                        Cancel
+                        {t('screen.dialog.cancel')}
                       </button>
                       <button className="primary" disabled={!!err} onClick={() => { const d = banzaiDraft; setBanzaiDraft(null); run({ type: 'banzai.declare', leader: d.leader, target: d.target!, units: d.units }, true); }}>
-                        Banzai!
+                        {t('screen.banzaiDraft.declare')}
                       </button>
                     </div>
                   </div>
@@ -7760,9 +8914,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 const stepper = banzaiUnit && bz.units.includes(banzaiUnit) && !bz.moved.includes(banzaiUnit) ? banzaiUnit : bz.units.find((u) => !bz.moved.includes(u) && banzaiSteps(env, u).length > 0);
                 return (
                   <div className="composer">
-                    <h3>Banzai Charge — Impulse {bz.impulse}</h3>
+                    <h3>{t('screen.banzaiImpulse.title', { n: bz.impulse })}</h3>
                     <p className="hint">
-                      Target {hexLabel(bz.target)}. Every unit moves one hex this Impulse (toward the target, into an enemy hex no farther from it, or next to it); a unit that has moved waits for the others, then the enemy may fire at each Banzai hex before the next Impulse. {bz.moved.length} of {bz.units.length} moved. Click a green hex to move {stepper ? pieceLabel(env, state.pieces[stepper]) : 'the next unit'}, or a Banzai hex to pick another unit.
+                      {stepper ? t('screen.banzaiImpulse.hint', { hex: hexLabel(bz.target), moved: bz.moved.length, total: bz.units.length, unit: pieceLabel(env, state.pieces[stepper]) }) : t('screen.banzaiImpulse.hintNext', { hex: hexLabel(bz.target), moved: bz.moved.length, total: bz.units.length })}
                     </p>
                     <ul className="pieces">
                       {bz.units.map((u) => {
@@ -7774,11 +8928,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                           <li key={u} className={`piece ${u === stepper ? 'sel' : ''}`}>
                             <label>
                               <input type="radio" name="banzai-unit" checked={u === stepper} disabled={moved} onChange={() => setBanzaiUnit(u)} />
-                              {pieceLabel(env, p)} <span className="muted small">{p.loc.kind === 'hex' ? hexLabel(p.loc.hex) : ''} · {bz.spent[u] ?? 0}/{bz.allowance[u] ?? 0} MF{moved ? ' · moved' : ''}</span>
+                              {pieceLabel(env, p)} <span className="muted small">{p.loc.kind === 'hex' ? hexLabel(p.loc.hex) : ''} · {t('screen.banzaiImpulse.mf', { spent: bz.spent[u] ?? 0, allowance: bz.allowance[u] ?? 0 })}{moved ? ` · ${t('screen.banzaiImpulse.moved')}` : ''}</span>
                             </label>
                             {!moved && !endErr && (
-                              <button className="ghost small" onClick={() => run({ type: 'banzai.end', unit: u }, true)} title="End this unit's charge next to the target (SK4 8.1.8.6)">
-                                End charge here
+                              <button className="ghost small" onClick={() => run({ type: 'banzai.end', unit: u }, true)} title={t('screen.banzaiImpulse.endHint')}>
+                                {t('screen.banzaiImpulse.end')}
                               </button>
                             )}
                           </li>
@@ -7796,20 +8950,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   const q = onceDrRules(env).find((x) => x.index === index)?.q;
                   return (
                     <div className="composer">
-                      <h3>Resolve {q?.rule ?? 'scenario choice'} first</h3>
-                      <p className="hint">Answer this choice before continuing the phase.</p>
+                      <h3>{t('screen.onceDr.title', { rule: q?.rule ?? t('screen.scenarioChoice.fallback') })}</h3>
+                      <p className="hint">{t('screen.onceDr.answerFirst')}</p>
                       <p className="hint">
-                        <b>{q?.rule ?? 'SSR'}</b>: {r?.text}
+                        <b>{q?.rule ?? t('screen.setupHide.ssr')}</b>: {r?.text}
                       </p>
                       <p className="hint">
-                        Game Turn {state.turn}: the dr must be &lt; {state.turn}. It may be made once per game; not making it now keeps it for a later turn.
+                        {t('screen.onceDr.rule', { turn: state.turn })}
                       </p>
                       <div className="buttons">
                         <button className="ghost" onClick={() => run({ type: 'onceDr.skip', index })}>
-                          Not this turn
+                          {t('screen.onceDr.skip')}
                         </button>
                         <button className="primary" onClick={() => run({ type: 'onceDr.roll', index })}>
-                          Make the dr
+                          {t('screen.onceDr.roll')}
                         </button>
                       </div>
                     </div>
@@ -7820,11 +8974,11 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 <div className="composer">
                   <p className="hint">{scenario.ssr[decision.data?.['index'] as number]?.text}</p>
                   <p className="hint">
-                    {pieceLabel(env, state.pieces[decision.data?.['unit'] as string])}: 2d6 +1 against his morale; above it he is pinned for this Player Turn.
+                    {t('screen.leaderPtc.hint', { leader: pieceLabel(env, state.pieces[decision.data?.['unit'] as string]) })}
                   </p>
                   <div className="buttons">
                     <button className="primary" onClick={() => run({ type: 'leaderPtc.take' })}>
-                      Take the 1PTC
+                      {t('screen.leaderPtc.take')}
                     </button>
                   </div>
                 </div>
@@ -7833,30 +8987,158 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 // The Gun's acquired stack scattered (SK4 6.10): its owner picks the one hex that keeps the counter.
                 <div className="composer">
                   <p className="hint">
-                    The units {pieceLabel(env, state.pieces[decision.data?.['gun'] as string])} had acquired have split up. Keep the Acquired Target counter on one of them (SK4 6.10): click an amber hex, or choose here. The others are no longer acquired.
+                    {t('screen.acq.hint', { gun: pieceLabel(env, state.pieces[decision.data?.['gun'] as string]) })}
                   </p>
                   <div className="buttons">
                     {legal
                       .filter((a) => a.type === 'acq.choose')
                       .map((a) => (
                         <button key={a['hex'] as string} className="primary" onClick={() => run(a)}>
-                          Keep it in {hexLabel(a['hex'] as string)}: {enemyNames(a['hex'] as string)}
+                          {t('screen.acq.keep', { hex: hexLabel(a['hex'] as string), units: enemyNames(a['hex'] as string) })}
                         </button>
                       ))}
+                  </div>
+                </div>
+              )}
+              {decision.kind === OBA_PREREG_DECISION && (
+                // Full ASL Pre-Registered Fire (ASLRB C1.73): hexes recorded secretly before either side sets up.
+                <div className="composer">
+                  <p className="hint">{t('screen.obaPreReg.hint')}</p>
+                  <ul className="oba-prereg-list">
+                    {preRegDefs.map((d) => (
+                      <li key={d.id}>
+                        {t('screen.obaPreReg.battery', { battery: batteryName(env, d), hexes: (preRegPick[d.id] ?? []).map(hexLabel).join(', ') || '—', n: (preRegPick[d.id] ?? []).length, of: preRegCount(d) })}
+                        {/* E12.2: each recorded hex may be made Barrage-capable; a rocket battery never (E12.1). */}
+                        {(preRegPick[d.id] ?? []).map((h) => {
+                          const on = barrageFor?.battery === d.id && barrageFor.hex === h;
+                          const n = barragePick[d.id]?.[h]?.length ?? 0;
+                          return (
+                            <button key={h} className={on ? 'primary' : 'ghost'} disabled={!!d.rocket} title={d.rocket ? t('screen.obaPreReg.barrageRocket') : t('screen.obaPreReg.barrageHint')} onClick={() => (setBarrageFor(on ? null : { battery: d.id, hex: h }), setPreRegWhy(null))}>
+                              {t('screen.obaPreReg.barrage', { hex: hexLabel(h), n })}
+                            </button>
+                          );
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                  {barrageFor && <p className="hint">{t('screen.obaPreReg.barragePicking', { hex: hexLabel(barrageFor.hex) })}</p>}
+                  {(preRegWhy ?? preRegIllegalNow) && <p className="hint warn">{plain(preRegWhy ?? preRegIllegalNow)}</p>}
+                  <div className="buttons">
+                    <button
+                      className="ghost"
+                      disabled={!preRegHexesShown.length}
+                      onClick={() => {
+                        setPreRegPick({});
+                        setBarragePick({});
+                        setBarrageFor(null);
+                      }}
+                    >
+                      {t('screen.obaPreReg.clear')}
+                    </button>
+                    <button className="primary" disabled={!preRegDone || !!preRegIllegalNow} title={!preRegDone ? t('screen.obaPreReg.recordNotYet') : (plain(preRegIllegalNow) ?? t('screen.obaPreReg.recordHint'))} onClick={() => run({ type: OBA_PREREG_ACTION, hexes: preRegPick, barrage: barrageOf(Object.fromEntries(Object.entries(barragePick).map(([id, rec]) => [id, Object.fromEntries(Object.entries(rec).filter(([h]) => (preRegPick[id] ?? []).includes(h)))]))) })}>
+                      {t('screen.obaPreReg.record')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {decision.kind === CREEP_RECORD_DECISION && creepMine && (
+                // Full ASL Creeping Barrage (ASLRB E12.71): recorded secretly before all setup, its hexes chosen on the map.
+                <div className="composer">
+                  <p className="hint">{t('screen.creepRecord.hint')}</p>
+                  {creepDefs.map((d) => {
+                    const rec = creepDraft[d.id];
+                    if (!rec) return null;
+                    const modeBtn = (mode: CreepPickMode, label: string, hint: string) => {
+                      const on = creepMode?.battery === d.id && creepMode.mode === mode;
+                      return (
+                        <button key={mode} className={on ? 'primary' : 'ghost'} title={hint} onClick={() => (setCreepMode(on ? null : { battery: d.id, mode }), setCreepGrainPick([]), setCreepWhy(null))}>
+                          {label}
+                        </button>
+                      );
+                    };
+                    return (
+                      <div key={d.id} className="creep-record">
+                        <p>{t('screen.creepRecord.battery', { battery: batteryName(env, d), hex: hexLabel(rec.hex), aim: hexLabel(rec.aim), turns: rec.turns })}</p>
+                        <div className="buttons">
+                          {modeBtn('hex', t('screen.creepRecord.pickHex'), t('screen.creepRecord.pickHexHint'))}
+                          {modeBtn('grain', t('screen.creepRecord.pickGrain'), t('screen.creepRecord.pickGrainHint'))}
+                          {modeBtn('aim', t('screen.creepRecord.pickAim'), t('screen.creepRecord.pickAimHint'))}
+                        </div>
+                        <div className="buttons">
+                          <button className="ghost" title={t('screen.creepRecord.modeHint')} onClick={() => setCreepDraft((cur) => ({ ...cur, [d.id]: { ...rec, mode: rec.mode === 'ffe12' ? 'ffe1' : 'ffe12' } }))}>
+                            {rec.mode === 'ffe12' ? t('screen.creepRecord.modeFfe12') : t('screen.creepRecord.modeFfe1')}
+                          </button>
+                          <button className="ghost" disabled={rec.turns <= 1} title={rec.turns <= 1 ? t('screen.creepRecord.turnsMin') : t('screen.creepRecord.turnsHint')} onClick={() => setCreepDraft((cur) => ({ ...cur, [d.id]: { ...rec, turns: rec.turns - 1 } }))}>
+                            −
+                          </button>
+                          <span>{t('screen.creepRecord.turns', { n: rec.turns })}</span>
+                          <button className="ghost" disabled={rec.turns >= statics.scenario.turns} title={rec.turns >= statics.scenario.turns ? t('screen.creepRecord.turnsMax') : t('screen.creepRecord.turnsHint')} onClick={() => setCreepDraft((cur) => ({ ...cur, [d.id]: { ...rec, turns: rec.turns + 1 } }))}>
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {creepMode && <p className="hint">{creepMode.mode === 'hex' ? t('screen.creepRecord.pickingHex') : creepMode.mode === 'grain' ? t('screen.creepRecord.pickingGrain', { n: creepGrainPick.length }) : t('screen.creepRecord.pickingAim')}</p>}
+                  {(creepWhy ?? creepIllegalNow) && <p className="hint warn">{plain(creepWhy ?? creepIllegalNow)}</p>}
+                  <div className="buttons">
+                    <button className="primary" disabled={!!creepIllegalNow} title={plain(creepIllegalNow) ?? t('screen.creepRecord.recordHint')} onClick={() => run({ type: CREEP_RECORD_ACTION, records: creepDraft })}>
+                      {t('screen.creepRecord.record')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {decision.kind === CREEP_CORRECT_DECISION && creepCorrectMine && (
+                // E12.74: two hexes along its Hex Grain qualify: its owner picks one on the map (or here).
+                <div className="composer">
+                  <p className="hint">{t('screen.creepCorrect.hint', { battery: batteryName(env, String(decision.data?.['battery'])) })}</p>
+                  <div className="buttons">
+                    {creepCandidatesShown.map((h) => (
+                      <button key={h} className="primary" onClick={() => run({ type: CREEP_CORRECT_ACTION, battery: String(decision.data?.['battery']), hex: h })}>
+                        {hexLabel(h)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {decision.kind === PLANE_MISTAKE_DECISION && mistakeMine && (
+                // E7.62: the Mistaken Attack falls on one of these units: its owner's opponent picks one on the map (or here).
+                <div className="composer">
+                  <p className="hint">{t('screen.planeMistake.hint', { battery: batteryName(env, String(decision.data?.['battery'])) })}</p>
+                  <div className="buttons">
+                    {mistakeUnits.map((u) => (
+                      <button key={u} className="primary" onClick={() => runMistake(u)}>
+                        {t('screen.planeMistake.unit', { unit: pieceLabel(env, env.state.pieces[u]!), hex: hexLabel(mistakeHexOf(u) ?? '') })}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {decision.kind === OBA_CANCEL_CHOICE_DECISION && (
+                // Full ASL Offboard Artillery (ASLRB C1.3): an AR without LOS; the opponent may Cancel the Fire Mission.
+                <div className="composer">
+                  <p className="hint">{t('screen.obaCancel.hint', { battery: batteryName(env, String(decision.data?.['battery'])), hex: hexLabel(String(decision.data?.['hex'])) })}</p>
+                  <div className="buttons">
+                    <button className="ghost" onClick={() => run({ type: OBA_CANCEL_MISSION_ACTION, cancel: false })}>
+                      {t('screen.obaCancel.keep')}
+                    </button>
+                    <button className="primary" onClick={() => run({ type: OBA_CANCEL_MISSION_ACTION, cancel: true })}>
+                      {t('screen.obaCancel.cancel')}
+                    </button>
                   </div>
                 </div>
               )}
               {decision.kind === CONCEAL_RTPH_DECISION && (
                 <div className="composer">
                   <p className="hint">
-                    Before the enemy rout step: {concealRtphUnits(decision).map((id) => pieceLabel(env, state.pieces[id])).join(', ')} {concealRtphUnits(decision).length === 1 ? 'sees' : 'see'} a broken enemy unit. A concealed unit is ignored in the Rout Phase (SK4 8.3.4): drop the "?" now to be a Known Enemy Unit (DM, forced routs, Interdiction), or keep it.
+                    {t('screen.czRtph.hint', { units: concealRtphUnits(decision).map((id) => pieceLabel(env, state.pieces[id])).join(', '), count: concealRtphUnits(decision).length })}
                   </p>
                   <div className="buttons">
                     <button className="ghost" onClick={() => run({ type: 'conceal.keep' })}>
-                      Keep concealment
+                      {t('screen.czRtph.keep')}
                     </button>
                     <button className="primary" onClick={() => run({ type: 'conceal.drop', units: concealRtphUnits(decision) })}>
-                      Drop the "?"
+                      {t('screen.czRtph.drop')}
                     </button>
                   </div>
                 </div>
@@ -7864,30 +9146,30 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               {fortifying && (
                 <div className="composer fortify">
                   <p className="hint">
-                    <b>Step 1 of setup: choose the fortified {fortByLoc ? 'Locations' : 'buildings'} first.</b> Your units are placed in the next step, once this choice is confirmed; it cannot be changed afterwards.
+                    {tx('screen.fortifyPanel.intro', { step: <b>{fortByLoc ? t('screen.fortifyPanel.stepLocations') : t('screen.fortifyPanel.stepBuildings')}</b> })}
                   </p>
                   <p className="hint">
                     {scenario.ssr.find((r) => r.module === 'fortified-buildings')?.text}
                   </p>
                   {fortByLoc ? (
                     <p className="hint">
-                      Click a green building hex to fortify its ground (amber), again to add level 1 (violet, where the house has one: the ground first, ASLRB B23.912), again to clear it. {fortExact ? `Exactly ${fortMax}` : `Up to ${fortMax}`} Location{fortMax === 1 ? '' : 's'}: <b>{fortPicks.length} of {fortMax}</b> chosen. Then <b>{confirmFortify?.label}</b> in the top bar.{fortOpen ? ' The card names the choice: the other side sees it.' : ' The choice stays secret until it matters.'}
+                      {t('screen.fortifyPanel.locHowTo')} {tx(fortExact ? 'screen.fortifyPanel.exactly' : 'screen.fortifyPanel.upTo', { count: fortMax, chosen: <b>{t('screen.fortifyPanel.chosen', { n: fortPicks.length, max: fortMax })}</b> })} {tx('screen.fortifyPanel.then', { label: <b>{confirmFortify?.label}</b> })} {fortOpen ? t('screen.fortifyPanel.open') : t('screen.fortifyPanel.secret')}
                     </p>
                   ) : (
                     <p className="hint">
-                      Click up to <b>{fortMax}</b> green building{fortMax === 1 ? '' : 's'} to fortify {fortMax === 1 ? 'it' : 'them'} (click again to undo), then <b>{confirmFortify?.label}</b> in the top bar.{fortOpen ? ' The card names the choice: the other side sees it.' : ' The choice stays secret until it matters.'}
+                      {tx('screen.fortifyPanel.buildings', { count: fortMax, max: <b>{fortMax}</b>, label: <b>{confirmFortify?.label}</b> })} {fortOpen ? t('screen.fortifyPanel.open') : t('screen.fortifyPanel.secret')}
                     </p>
                   )}
                   <ul className="setup-rules small">
                     {fortPicks.map((b) => (
                       <li key={b}>
-                        Fortified: {fortByLoc ? fortLocLabel(b) : `building ${buildingLabel(b)}`}{' '}
-                        <button className="ghost small" title="Undo" onClick={() => setFortPicks(fortPicks.filter((x) => x !== b && !(fortByLoc && hexOfLoc(x) === hexOfLoc(b) && levelOfLoc(x) > levelOfLoc(b))))}>
+                        {fortByLoc ? t('screen.fortifyPanel.pickLoc', { loc: fortLocLabel(b) }) : t('screen.fortifyPanel.pickBuilding', { building: buildingLabel(b) })}{' '}
+                        <button className="ghost small" title={t('screen.fortifyPanel.undo')} onClick={() => setFortPicks(fortPicks.filter((x) => x !== b && !(fortByLoc && hexOfLoc(x) === hexOfLoc(b) && levelOfLoc(x) > levelOfLoc(b))))}>
                           ×
                         </button>
                       </li>
                     ))}
-                    {fortPicks.length === 0 && <li className="muted">{fortByLoc ? 'No Location chosen yet' : 'No building chosen yet'}</li>}
+                    {fortPicks.length === 0 && <li className="muted">{fortByLoc ? t('screen.fortifyPanel.noLoc') : t('screen.fortifyPanel.noBuilding')}</li>}
                   </ul>
                 </div>
               )}
@@ -7901,7 +9183,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 const molOn = (u: string) => (kindle.mol ?? []).includes(u);
                 const withMol = (u: string) => (molOn(u) ? { mol: true as const } : {});
                 const attempts = [...kindle.picks.filter((u) => director).map((u) => ({ unit: u, director: director!.id, ...withMol(u) })), ...(kindle.self ? [{ unit: kindle.self, ...withMol(kindle.self) }] : [])];
-                const err = attempts.length ? plain(session.check({ type: 'fire.kindle', loc, attempts })) : 'Tick at least one unit';
+                const err = attempts.length ? plain(session.check({ type: 'fire.kindle', loc, attempts })) : t('screen.taskDialog.tickOne');
                 const chance = (need: number) => `${Math.round((need <= 2 ? 36 : need > 12 ? 0 : [36, 36, 35, 33, 30, 26, 21, 15, 10, 6, 3, 1][need - 1]!) / 0.36)}%`;
                 const mols = !!owner && molCapable(env, owner);
                 const row = (p: Piece, dir: Piece | null, on: boolean, toggle: () => void) => {
@@ -7913,12 +9195,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   return (
                     <li key={p.id}>
                       <label>
-                        <input type="checkbox" checked={on} onChange={toggle} /> {pieceLabel(env, p)} <span className="muted">DR ≥ {need}{explain.length ? ` (${explain.join(', ')})` : ''} · {chance(need)}</span>
+                        <input type="checkbox" checked={on} onChange={toggle} /> {pieceLabel(env, p)} <span className="muted">{explain.length ? t('screen.kindleDialog.needDrm', { need, drms: explain.join(', ') }) : t('screen.kindleDialog.need', { need })} · {chance(need)}</span>
                       </label>
                       {mols && (
-                        <label className={molWhy ? 'muted' : undefined} title={molWhy ?? 'A MOL Check first; on a pass +2 to this Kindling DR, on a failure the attempt goes on with no DRM; no risk of breaking (ASLRB A22.613)'}>
+                        <label className={molWhy ? 'muted' : undefined} title={molWhy ?? t('screen.kindleDialog.molHint')}>
                           {' '}
-                          <input type="checkbox" checked={on && molOn(p.id) && !molWhy} disabled={!on || !!molWhy} onChange={toggleMol} /> with a MOL{' '}
+                          <input type="checkbox" checked={on && molOn(p.id) && !molWhy} disabled={!on || !!molWhy} onChange={toggleMol} /> {t('screen.kindleDialog.withMol')}{' '}
                           <span className="muted">{kindleMolNote(molWhy, molNeedDr, need, chance)}</span>
                         </label>
                       )}
@@ -7928,8 +9210,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 return (
                   <div className="composer">
                     <p className="hint">
-                      <b>Kindle {hexLabel(hexOfLoc(loc))}{levelOfLoc(loc) ? ` level ${levelOfLoc(loc)}` : ''}</b>: {terrainOf(env, loc).name}, Kindle # {n?.kindle}.
-                      {director ? ` ${pieceLabel(env, director)} directs (NTC first; his modifier is reversed).` : ''} Every unit ticked is marked Prep Fire whatever the outcome; all attempts here are predesignated now (ASLRB B25.11).
+                      {tx('screen.kindleDialog.terrain', { title: <b>{levelOfLoc(loc) ? t('screen.kindleDialog.titleLevel', { hex: hexLabel(hexOfLoc(loc)), level: levelOfLoc(loc) }) : t('screen.kindleDialog.title', { hex: hexLabel(hexOfLoc(loc)) })}</b>, terrain: terrainOf(env, loc).name, n: n?.kindle ?? '' })}
+                      {director ? ` ${t('screen.kindleDialog.director', { leader: pieceLabel(env, director) })}` : ''} {t('screen.kindleDialog.prepFire')}
                     </p>
                     <ul className="setup-rules small">
                       {director && mmcs.map((m) => row(m, director, kindle.picks.includes(m.id), () => setKindle({ ...kindle, picks: kindle.picks.includes(m.id) ? kindle.picks.filter((x) => x !== m.id) : [...kindle.picks, m.id] })))}
@@ -7938,10 +9220,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     {err && <p className="hint warn">{err}</p>}
                     <div className="buttons">
                       <button className="ghost" onClick={() => setKindle(null)}>
-                        Cancel
+                        {t('screen.dialog.cancel')}
                       </button>
                       <button className="primary" disabled={!!err} onClick={() => { run({ type: 'fire.kindle', loc, attempts }); setKindle(null); }}>
-                        Attempt
+                        {t('screen.integrity.attempt')}
                       </button>
                     </div>
                   </div>
@@ -7954,15 +9236,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 const { mmcs, leaders } = entrenchers(env, loc, owner!);
                 const director = entrench.director && leaders.some((l) => l.id === entrench.director) ? entrench.director : null;
                 const attempts = entrench.picks.filter((u) => mmcs.some((m) => m.id === u)).map((unit) => ({ unit, ...(director ? { director } : {}) }));
-                const err = attempts.length ? plain(session.check({ type: 'entrench.attempt', loc, attempts })) : 'Tick at least one unit';
+                const err = attempts.length ? plain(session.check({ type: 'entrench.attempt', loc, attempts })) : t('screen.taskDialog.tickOne');
                 const ent = entrenchmentKnownTo(env, hex, owner!);
                 const room = ent ? entrenchmentRoom(env, hex, owner!) : null;
                 const chance = (need: number) => `${Math.round((need >= 12 ? 36 : need < 2 ? 0 : [1, 3, 6, 10, 15, 21, 26, 30, 33, 35, 36][need - 2]!) / 0.36)}%`;
                 return (
                   <div className="composer">
                     <p className="hint">
-                      <b>Entrench {hexLabel(hex)}</b>: {terrainOf(env, loc).name}{ent ? `, ${entrenchmentName(ent)} here${room && room.se > 0 ? ` (room for ${room.se} squad${room.se === 1 ? '' : 's'} more)` : ''}` : ''}. A Final DR ≤ 5 digs a foxhole 1S{ent ? ' (growing this one by a size)' : ''} and puts the digger beneath it.
-                      {director ? ` ${pieceLabel(env, state.pieces[director]!)} directs every DR here, is TI and goes beneath with them.` : ''} Every unit ticked is TI for the Player Turn whatever the outcome (ASLRB B27.11, A4.8).
+                      {ent ? (room && room.se > 0 ? tx('screen.entrenchDialog.terrainRoom', { title: <b>{t('screen.entrenchDialog.title', { hex: hexLabel(hex) })}</b>, terrain: terrainOf(env, loc).name, name: entrenchmentName(ent), count: room.se }) : tx('screen.entrenchDialog.terrainEnt', { title: <b>{t('screen.entrenchDialog.title', { hex: hexLabel(hex) })}</b>, terrain: terrainOf(env, loc).name, name: entrenchmentName(ent) })) : tx('screen.entrenchDialog.terrain', { title: <b>{t('screen.entrenchDialog.title', { hex: hexLabel(hex) })}</b>, terrain: terrainOf(env, loc).name })} {ent ? t('screen.entrenchDialog.digGrow') : t('screen.entrenchDialog.dig')}
+                      {director ? ` ${t('screen.entrenchDialog.director', { leader: pieceLabel(env, state.pieces[director]!) })}` : ''} {t('screen.entrenchDialog.ti')}
                     </p>
                     <ul className="setup-rules small">
                       {mmcs.map((m) => {
@@ -7974,7 +9256,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                           <li key={m.id}>
                             <label>
                               <input type="checkbox" checked={on} onChange={() => setEntrench({ ...entrench, picks: on ? entrench.picks.filter((x) => x !== m.id) : [...entrench.picks, m.id] })} /> {pieceLabel(env, m)}{' '}
-                              <span className="muted">DR ≤ {need}{explain.length ? ` (${explain.join(', ')})` : ''} · {chance(need)}</span>
+                              <span className="muted">{explain.length ? t('screen.entrenchDialog.needDrm', { need, drms: explain.join(', ') }) : t('screen.entrenchDialog.need', { need })} · {chance(need)}</span>
                             </label>
                           </li>
                         );
@@ -7983,7 +9265,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         <li key={l.id}>
                           <label>
                             <input type="checkbox" checked={director === l.id} onChange={() => setEntrench({ ...entrench, director: director === l.id ? null : l.id })} /> {pieceLabel(env, l)}{' '}
-                            <span className="muted">directs: {smc(env, l)?.leadership ?? 0} to every DR here; TI, beneath the foxhole with them (ASLRB B27.11)</span>
+                            <span className="muted">{t('screen.entrenchDialog.directs', { drm: smc(env, l)?.leadership ?? 0 })}</span>
                           </label>
                         </li>
                       ))}
@@ -7991,10 +9273,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     {err && <p className="hint warn">{err}</p>}
                     <div className="buttons">
                       <button className="ghost" onClick={() => setEntrench(null)}>
-                        Cancel
+                        {t('screen.dialog.cancel')}
                       </button>
                       <button className="primary" disabled={!!err} onClick={() => { run({ type: 'entrench.attempt', loc, attempts }); setEntrench(null); }}>
-                        Attempt
+                        {t('screen.integrity.attempt')}
                       </button>
                     </div>
                   </div>
@@ -8012,11 +9294,13 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 const units = picked.filter((p) => p.id !== director?.id).map((p) => p.id);
                 const { drm, explain } = clearanceDrm(env, loc, units, director?.id);
                 const a = flame ? { type: 'fire.extinguish', loc, flame: flame.id, units, ...(director ? { director: director.id } : {}) } : null;
-                const err = !a ? 'No Flame here any more' : plain(session.check(a));
+                const err = !a ? t('screen.douse.noFlame') : plain(session.check(a));
+                const douseTitle = <b>{levelOfLoc(loc) ? t('screen.douse.titleLevel', { hex: hexLabel(hexOfLoc(loc)), level: levelOfLoc(loc) }) : t('screen.douse.title', { hex: hexLabel(hexOfLoc(loc)) })}</b>;
+                const douseDrm = drm ? `${drm > 0 ? '+' : ''}${drm}` : '±0';
                 return (
                   <div className="composer">
                     <p className="hint">
-                      <b>Fight the fire in {hexLabel(hexOfLoc(loc))}{levelOfLoc(loc) ? ` level ${levelOfLoc(loc)}` : ''}</b>: Clearance DR {drm ? `${drm > 0 ? '+' : ''}${drm}` : '±0'}{explain.length ? ` (${explain.join(', ')})` : ''} · ≤ 2 extinguishes · 3–6 Hampers this Player Turn. The units are TI for the Player Turn; the DR is made at once, spending no MF, so no fire meets it; a failure earns a Labor counter (ASLRB B24.72, B24.8).
+                      {explain.length ? tx('screen.douse.hintDrms', { title: douseTitle, drm: douseDrm, drms: explain.join(', ') }) : tx('screen.douse.hint', { title: douseTitle, drm: douseDrm })}
                     </p>
                     {flames.length > 1 && (
                       <ul className="setup-rules small">
@@ -8024,10 +9308,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                           const able = clearers(env, loc, owner!, f.id).length > 0;
                           return (
                             <li key={f.id}>
-                              <label title={able ? undefined : 'Every unit here has fought this Flame already, or none may fight it (ASLRB B24.72)'}>
-                                <input type="radio" name="douse-flame" disabled={!able} checked={flame?.id === f.id} onChange={() => setDouse({ ...douse, flame: f.id, picks: clearers(env, loc, owner!, f.id).map((p) => p.id) })} /> Flame {i + 1}
-                                {f.hampered ? <span className="muted"> (Hampered)</span> : null}
-                                {!able && <span className="muted"> — already fought by these units</span>}
+                              <label title={able ? undefined : t('screen.douse.foughtHint')}>
+                                <input type="radio" name="douse-flame" disabled={!able} checked={flame?.id === f.id} onChange={() => setDouse({ ...douse, flame: f.id, picks: clearers(env, loc, owner!, f.id).map((p) => p.id) })} /> {t('screen.douse.flame', { n: i + 1 })}
+                                {f.hampered ? <span className="muted"> {t('screen.douse.hampered')}</span> : null}
+                                {!able && <span className="muted"> {t('screen.douse.fought')}</span>}
                               </label>
                             </li>
                           );
@@ -8039,7 +9323,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         <li key={p.id}>
                           <label>
                             <input type="checkbox" checked={douse.picks.includes(p.id)} onChange={() => setDouse({ ...douse, picks: douse.picks.includes(p.id) ? douse.picks.filter((x) => x !== p.id) : [...douse.picks, p.id] })} /> {pieceLabel(env, p)}
-                            {defOf(env, p).kind === 'leader' && <span className="muted"> directs</span>}
+                            {defOf(env, p).kind === 'leader' && <span className="muted"> {t('screen.taskDialog.directs')}</span>}
                           </label>
                         </li>
                       ))}
@@ -8047,10 +9331,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     {err && <p className="hint warn">{err}</p>}
                     <div className="buttons">
                       <button className="ghost" onClick={() => setDouse(null)}>
-                        Cancel
+                        {t('screen.dialog.cancel')}
                       </button>
                       <button className="primary" disabled={!!err || !a} onClick={() => { if (a) run(a); setDouse(null); }} title={err ?? undefined}>
-                        Declare (TI)
+                        {t('screen.taskDialog.declare')}
                       </button>
                     </div>
                   </div>
@@ -8067,18 +9351,28 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 const a = { type: 'clearance.declare', kind, counter, loc, units, ...(director ? { director } : {}), ...(clearing.hexsides ? { hexsides: clearing.hexsides } : {}) };
                 const sideName = (k: number) => {
                   const nb = acrossSide(statics.map, hexOfLoc(loc), k);
-                  return nb ? `toward ${hexLabel(nb)}` : `hexside ${k}`;
+                  return nb ? t('screen.clearance.toward', { hex: hexLabel(nb) }) : t('screen.clearance.hexside', { k });
                 };
                 const err = plain(session.check(a));
                 const pick = (id: string) => setClearing({ ...clearing, picks: clearing.picks.includes(id) ? clearing.picks.filter((x) => x !== id) : [...clearing.picks, id] });
                 return (
                   <div className="composer">
                     <p className="hint">
-                      <b>{kind === 'wire' ? `Clear the Wire in ${hexLabel(hexOfLoc(loc))}` : kind === 'rubble' ? `Clear the rubble in ${hexLabel(hexOfLoc(loc))}` : kind === 'mines' ? `Clear the minefield in ${hexLabel(hexOfLoc(loc))}` : kind === 'setDc' ? `Set DC Clearance in ${locWords(env, loc)}` : `Remove the roadblock from ${hexLabel(hexOfLoc(loc))}`}</b>: Final DR ≤ 2 at the end of the CCPh · DRM {drm ? `${drm > 0 ? '+' : ''}${drm}` : '±0'}{explain.length ? ` (${explain.join(', ')})` : ''}, so a DR of {2 - drm} or less. Every unit ticked is TI for the Player Turn (ASLRB A4.8){kind === 'mines' ? '; an Original 12 (11 or 12 if Inexperienced) Casualty Reduces every clearer; success places a Trail Break: entry across its hexsides at twice the MF free of attack, and once every hexside is crossed the mines are gone' : ''}{kind !== 'wire' && kind !== 'mines' && kind !== 'setDc' ? '; it is Hazardous Movement until the DR: -2 to attacks on them, no FFMO/FFNAM (ASLRB A4.62)' : ''}{kind === 'rubble' ? '; they spend all their MF in the hex, and success places a Trail Break: entry across its two hexsides at the pre-rubble cost' : ''}; a failure earns a Labor counter (ASLRB {CLEARANCE_RULE[kind]}, B24.8).
+                      {(() => {
+                        const hexName = hexLabel(hexOfLoc(loc));
+                        const title = <b>{kind === 'wire' ? t('screen.clearance.wire', { hex: hexName }) : kind === 'rubble' ? t('screen.clearance.rubble', { hex: hexName }) : kind === 'mines' ? t('screen.clearance.mines', { hex: hexName }) : kind === 'setDc' ? t('screen.clearance.setDc', { loc: locWords(env, loc) }) : t('screen.clearance.roadblock', { hex: hexName })}</b>;
+                        const drmText = drm ? `${drm > 0 ? '+' : ''}${drm}` : '±0';
+                        const rule = CLEARANCE_RULE[kind];
+                        return (
+                          <>
+                            {explain.length ? tx('screen.clearance.dieDrms', { title, drm: drmText, drms: explain.join(', '), max: 2 - drm }) : tx('screen.clearance.die', { title, drm: drmText, max: 2 - drm })} {kind === 'mines' ? t('screen.clearance.tiMines', { rule }) : kind === 'rubble' ? t('screen.clearance.tiRubble', { rule }) : kind === 'wire' || kind === 'setDc' ? t('screen.clearance.ti', { rule }) : t('screen.clearance.tiHazardous', { rule })}
+                          </>
+                        );
+                      })()}
                     </p>
                     {clearing.hexsides && (
                       <p className="hint">
-                        Trail Break across{' '}
+                        {t('screen.clearance.trailAcross')}{' '}
                         {[0, 1].map((i) => (
                           <select
                             key={i}
@@ -8103,7 +9397,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         <li key={p.id}>
                           <label>
                             <input type="checkbox" checked={clearing.picks.includes(p.id)} onChange={() => pick(p.id)} /> {pieceLabel(env, p)}
-                            {defOf(env, p).kind === 'leader' && <span className="muted"> directs</span>}
+                            {defOf(env, p).kind === 'leader' && <span className="muted"> {t('screen.taskDialog.directs')}</span>}
                           </label>
                         </li>
                       ))}
@@ -8111,7 +9405,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         <li key={`hero:${p.id}`}>
                           <label>
                             <input type="checkbox" checked={clearing.picks.includes(`hero:${p.id}`)} onChange={() => pick(`hero:${p.id}`)} /> {pieceLabel(env, p)}
-                            <span className="muted"> takes part: -1 hero (ASLRB A15.24)</span>
+                            <span className="muted"> {t('screen.clearance.hero')}</span>
                           </label>
                         </li>
                       ))}
@@ -8119,10 +9413,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     {err && <p className="hint warn">{err}</p>}
                     <div className="buttons">
                       <button className="ghost" onClick={() => setClearing(null)}>
-                        Cancel
+                        {t('screen.dialog.cancel')}
                       </button>
                       <button className="primary" disabled={!!err} onClick={() => { run(a); setClearing(null); }} title={err ?? undefined}>
-                        Declare (TI)
+                        {t('screen.taskDialog.declare')}
                       </button>
                     </div>
                   </div>
@@ -8133,15 +9427,114 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 // takes HD or the in-hex TEM before the To Hit DR (ASLRB B9.36, D4.2).
                 <div className="composer">
                   <p className="hint">
-                    {`${pieceLabel(env, state.pieces[decision.data?.['firer'] as string])} fires at ${pieceLabel(env, state.pieces[decision.data?.['vehicle'] as string])}. ${String(decision.data?.['label'] ?? 'Hull Down')}. Take Hull Down, or the ${String(decision.data?.['terrain'] ?? 'in-hex')} TEM (+${decision.data?.['tem']} To Hit, every hit counts) instead? (ASLRB B9.36, D4.2)`}
+                    {t('screen.hdChoice.hint', { firer: pieceLabel(env, state.pieces[decision.data?.['firer'] as string]), vehicle: pieceLabel(env, state.pieces[decision.data?.['vehicle'] as string]), label: String(decision.data?.['label'] ?? t('screen.hdChoice.hullDown')), terrain: String(decision.data?.['terrain'] ?? t('screen.hdChoice.inHex')), tem: String(decision.data?.['tem']) })}
                   </p>
                   <div className="buttons">
                     {/* Full ASL: a 5/8" Dummy stack or a Gun beneath a 5/8" "?" is asked too, and may only take the TEM (Q&A to ASLRB A12.11 & D4.2). */}
-                    <button className="primary" disabled={!!plain(session.check({ type: 'hd.choose', choice: 'hd' } as never))} onClick={() => run({ type: 'hd.choose', choice: 'hd' })} title={plain(session.check({ type: 'hd.choose', choice: 'hd' } as never)) ?? 'Only a turret hit counts; no Case Q TEM, no Height Advantage (ASLRB D4.2, D4.22)'}>
-                      Hull Down{typeof decision.data?.['needHd'] === 'number' ? ` (hit on ${decision.data['needHd']} or less)` : ''}
+                    <button className="primary" disabled={!!plain(session.check({ type: 'hd.choose', choice: 'hd' } as never))} onClick={() => run({ type: 'hd.choose', choice: 'hd' })} title={plain(session.check({ type: 'hd.choose', choice: 'hd' } as never)) ?? t('screen.hdChoice.hdHint')}>
+                      {typeof decision.data?.['needHd'] === 'number' ? t('screen.hdChoice.hdNeed', { need: decision.data['needHd'] }) : t('screen.hdChoice.hullDown')}
                     </button>
-                    <button onClick={() => run({ type: 'hd.choose', choice: 'tem' })} title="The in-hex TEM as a To Hit DRM (Case Q); a hull hit counts too (ASLRB B9.36, D4.2)">
-                      {`${String(decision.data?.['terrain'] ?? 'In-hex')} TEM +${decision.data?.['tem']}`}{typeof decision.data?.['needTem'] === 'number' ? ` (hit on ${decision.data['needTem']} or less)` : ''}
+                    <button onClick={() => run({ type: 'hd.choose', choice: 'tem' })} title={t('screen.hdChoice.temHint')}>
+                      {typeof decision.data?.['needTem'] === 'number'
+                        ? t('screen.hdChoice.temNeed', { terrain: String(decision.data?.['terrain'] ?? t('screen.hdChoice.inHexCap')), tem: String(decision.data?.['tem']), need: decision.data['needTem'] })
+                        : t('screen.hdChoice.tem', { terrain: String(decision.data?.['terrain'] ?? t('screen.hdChoice.inHexCap')), tem: String(decision.data?.['tem']) })}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {decision.kind === GUN_DUEL_DECISION && decision.owner === owner && (() => {
+                // Full ASL Gun Duels (ASLRB C2.2401): a Defensive First Fire ordnance shot is declared at the moving vehicle;
+                // its owner may answer with Bounding First Fire at the firer (no CA change), the lower Gun Duel DRM firing first.
+                // Full ASL C5.33: put to the DEFENDER instead, against a Bounding First Fire declared before any MP; its options
+                // are the attacks of the units the vehicle fires at.
+                const q = decision.data as unknown as GunDuelQuestion;
+                const vehicle = pieceLabel(env, state.pieces[q.vehicle]);
+                const firer = pieceLabel(env, state.pieces[q.weapon]);
+                const names = (ids: string[]) => ids.map((id) => pieceLabel(env, state.pieces[id])).join(', ');
+                const ammo = (o: GunDuelQuestion['options'][number]) => (o.shot ? o.shot.ammo ?? (o.shot.targetType === 'VTT' ? 'AP' : o.shot.targetType === 'IFE' ? 'IFE' : 'HE') : '');
+                const label = (o: GunDuelQuestion['options'][number]) => {
+                  const drm = signedDrm(o.drm);
+                  if (q.vsBff) {
+                    const attack = o.shot ? t('screen.gunDuel.attackShot', { weapon: pieceLabel(env, state.pieces[o.shot.weapon]), ammo: ammo(o) }) : o.pf ? t('screen.gunDuel.attackPf', { unit: pieceLabel(env, state.pieces[o.pf.unit]) }) : names([...(o.decl?.units ?? []), ...(o.decl?.sw ?? [])]);
+                    return t(o.order === 'defender' ? 'screen.gunDuel.bffFirst' : 'screen.gunDuel.bffDrOff', { attack, drm });
+                  }
+                  const key = o.order === 'vehicle' ? 'First' : o.order === 'defender' ? 'Second' : 'DrOff';
+                  return o.decl ? t(`screen.gunDuel.declareMg${key}`, { mgs: names(o.decl.sw), drm }) : t(`screen.gunDuel.declare${key}`, { ammo: ammo(o), drm });
+                };
+                return (
+                  <div className="composer">
+                    <p className="hint">
+                      {q.vsBff
+                        ? t('screen.gunDuel.hintBff', { vehicle, drm: signedDrm(q.vDrm ?? 0) })
+                        : t(q.again ? 'screen.gunDuel.hintAgain' : 'screen.gunDuel.hint', { firer, vehicle, drm: signedDrm(q.defDrm) })}
+                    </p>
+                    <div className="buttons">
+                      {q.options.map((o, i) => (
+                        <button key={i} className={i === 0 ? 'primary' : undefined} onClick={() => run({ type: 'gunDuel.declare', ...(o.shot ? { shot: o.shot } : o.pf ? { pf: o.pf } : { decl: o.decl }) })} title={t(q.vsBff ? 'screen.gunDuel.declareBffHint' : 'screen.gunDuel.declareHint')}>
+                          {label(o)}
+                        </button>
+                      ))}
+                      <button onClick={() => run({ type: 'gunDuel.decline' })} title={t(q.vsBff ? 'screen.gunDuel.declineBffHint' : 'screen.gunDuel.declineHint')}>
+                        {t('screen.gunDuel.decline')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+              {decision.kind === MULTIPLE_HIT_DECISION && decision.owner === owner && (() => {
+                // Full ASL Multiple Hits (ASLRB C3.8): two Effects DR, the firer uses one; on the Infantry Target Type he may
+                // keep the first and not roll the second (Q&A A14.1 & C3.8).
+                const q = decision.data as unknown as MultipleHitQuestion;
+                const weapon = pieceLabel(env, state.pieces[q.weapon]);
+                const opt = (o: MultipleHitQuestion['options'][number]) =>
+                  q.targetType === 'VTT'
+                    ? t('screen.multipleHit.optionVtt', { dr: `${o.dice[0]}+${o.dice[1]}=${o.total}`, location: t(o.location === 'turret' ? 'screen.multipleHit.turret' : 'screen.multipleHit.hull'), facing: String(o.facing ?? ''), tk: o.finalTk ?? '-', result: t(TK_RESULT_KEY[o.result as keyof typeof TK_RESULT_KEY] ?? TK_RESULT_KEY.none) })
+                    : t('screen.multipleHit.optionItt', { dr: `${o.dice[0]}+${o.dice[1]}=${o.total}`, result: o.groups?.map((g) => g.result).join(', ') || '-' });
+                return (
+                  <div className="composer">
+                    <p className="hint">{t(q.stage === 'roll' ? 'screen.multipleHit.hintRoll' : 'screen.multipleHit.hintPick', { weapon, target: hexLabel(q.target) })}</p>
+                    <div className="buttons">
+                      {q.stage === 'roll' ? (
+                        <>
+                          <button className="primary" onClick={() => run({ type: 'multipleHit.choose', pick: 'roll' })} title={t('screen.multipleHit.rollHint')}>
+                            {t('screen.multipleHit.roll')}
+                          </button>
+                          <button onClick={() => run({ type: 'multipleHit.choose', pick: 'keep' })} title={t('screen.multipleHit.keepHint')}>
+                            {t('screen.multipleHit.keep', { option: opt(q.options[0]!) })}
+                          </button>
+                        </>
+                      ) : (
+                        q.options.map((o, i) => (
+                          <button key={i} className={i === 0 ? 'primary' : undefined} onClick={() => run({ type: 'multipleHit.choose', pick: i === 0 ? 'first' : 'second' })}>
+                            {t(i === 0 ? 'screen.multipleHit.useFirst' : 'screen.multipleHit.useSecond', { option: opt(o) })}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+              {bombardUi && (
+                // Bombardment (ASLRB C1.81): the area chosen on the map, and the order to fire it.
+                <div className="composer">
+                  <p className="hint">{bombardUi.sel ? t('screen.bombard.hintChosen', { area: bombardAreaName(bombardUi.sel.id), count: bombardUi.sel.hexes.size }) : t('screen.bombard.hint', { count: bombardUi.areas.length })}</p>
+                  <div className="buttons">
+                    <button className="primary" disabled={!bombardUi.sel} title={bombardUi.sel ? t('screen.bombard.fireHint') : t('screen.bombard.pickFirst')} onClick={() => { const id = bombardUi.sel?.id; if (!id) return; setBombardSel(null); run({ type: BOMBARD_ACTION, area: id }); }}>
+                      {bombardUi.sel ? t('screen.bombard.fire', { area: bombardAreaName(bombardUi.sel.id) }) : t('screen.bombard.fireNone')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {boreUi && (
+                // Full ASL Bore Sighting (ASLRB C6.41-C6.42): what is recorded so far, and the end of it.
+                <div className="composer">
+                  <p className="hint">{boreUi.sel ? t('screen.boreSight.hintPicked', { weapon: pieceLabel(env, state.pieces[boreUi.sel]) }) : t('screen.boreSight.hint', { count: boreUi.weapons.length })}</p>
+                  {boreUi.records.length > 0 && (
+                    <p className="hint">{t('screen.boreSight.recorded', { list: boreUi.records.map((r) => t('screen.boreSight.recordItem', { weapon: pieceLabel(env, state.pieces[r.weapon]), loc: hexLabel(r.loc) })).join(', ') })}</p>
+                  )}
+                  <div className="buttons">
+                    <button className="primary" onClick={() => { setBoreWeapon(null); run({ type: 'boreSight.done' }); }}>
+                      {t('screen.boreSight.done')}
                     </button>
                   </div>
                 </div>
@@ -8149,10 +9542,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               {decision.kind === WA_RPH_DECISION && decision.owner === owner && (
                 // The end of the RPh (ASLRB B9.322, ASOP 1.32B): Wall Advantage may be claimed or forfeited now, the ATTACKER first.
                 <div className="composer">
-                  <p className="hint">End of the Rally Phase: claim or forfeit Wall Advantage from the hex menus of your units beside a roadblock, then go on ({decision.owner === state.attacker ? 'the ATTACKER first, then the DEFENDER' : 'the DEFENDER, after the ATTACKER'}; ASLRB B9.322).</p>
+                  <p className="hint">{decision.owner === state.attacker ? t('screen.waRph.hintAttacker') : t('screen.waRph.hintDefender')}</p>
                   <div className="buttons">
                     <button className="primary" onClick={() => run({ type: 'wa.done' })}>
-                      Done with Wall Advantage
+                      {t('screen.waRph.done')}
                     </button>
                   </div>
                 </div>
@@ -8163,7 +9556,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 const ev = evadeEntries(env, smcId);
                 return (
                   <div className="composer">
-                    <p className="hint">{`The ${moveShortName(env, smcId)} in ${hexLabel(String(decision.data?.['hex'] ?? ''))} is being overrun by ${((decision.data?.['units'] as string[] | undefined) ?? []).map((u) => moveShortName(env, u)).join(', ')}: stay and fight (CC at once after the First Fire), or slip away, free of fire, to a hex the ATTACKER picks (ASLRB A4.151).`}</p>
+                    <p className="hint">{t('screen.ovrEvade.hint', { smc: moveShortName(env, smcId), hex: hexLabel(String(decision.data?.['hex'] ?? '')), units: ((decision.data?.['units'] as string[] | undefined) ?? []).map((u) => moveShortName(env, u)).join(', ') })}</p>
                     <div className="buttons">
                       <button className="primary" onClick={() => run({ type: 'ovr.stay' })}>{ev.stay}</button>
                       <button disabled={!!ev.slipDisabled} title={ev.slipDisabled ?? undefined} onClick={() => run({ type: 'ovr.slip' })}>{ev.slip}</button>
@@ -8172,25 +9565,25 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 );
               })()}
               {decision.kind === CZ_OVR_DECISION && decision.owner === owner && (
-                <p className="hint wheel-hint">{`Detection revealed only a ${(() => { const d = statics.counters[String(decision.data?.['def'] ?? '')]; return d ? defLabel(d) : 'SMC'; })()} in ${hexLabel(String(decision.data?.['loc'] ?? ''))}: open its hex menu to overrun it or go back (ASLRB A12.15).`}</p>
+                <p className="hint wheel-hint">{t('screen.czOvr.hint', { who: (() => { const d = statics.counters[String(decision.data?.['def'] ?? '')]; return d ? defLabel(d) : t('screen.cz.smc'); })(), hex: hexLabel(String(decision.data?.['loc'] ?? '')) })}</p>
               )}
               {decision.kind === OVR_PLACE && decision.owner === owner && (
-                <p className="hint wheel-hint">{`Put the ${moveShortName(env, decision.data?.['smc'] as string)} in one of the amber hexes (ASLRB A4.151).`}</p>
+                <p className="hint wheel-hint">{t('screen.ovrPlace.hint', { smc: moveShortName(env, decision.data?.['smc'] as string) })}</p>
               )}
               {decision.kind === MANDATORY_TPBF && decision.owner === owner && (() => {
                 const panel = tpbfPanel(env, String(decision.data?.['hex'] ?? ''));
                 const shots = legal.filter((a) => a.type === 'tpbf.fire');
                 return (
                   <div className="composer">
-                    <p className="hint">{panel?.text ?? 'Mandatory TPBF (A8.312)'}</p>
+                    <p className="hint">{panel?.text ?? t('screen.tpbf.fallback')}</p>
                     <div className="buttons">
                       {shots.map((a, i) => (
                         <button key={i} className={i === 0 ? 'primary' : undefined} onClick={() => run({ type: 'tpbf.fire', decl: a['decl'] })}>
-                          {i === 0 ? 'Fire (required, A8.312)' : `Fire with every SW (${((a['decl'] as { sw: string[] }).sw).map((w) => moveShortName(env, w)).join(', ')})`}
+                          {i === 0 ? t('screen.tpbf.fire') : t('screen.tpbf.fireSw', { sw: ((a['decl'] as { sw: string[] }).sw).map((w) => moveShortName(env, w)).join(', ') })}
                         </button>
                       ))}
                     </div>
-                    <p className="hint">The units in the entered Location must fire first (ASLRB A8.312): no other First Fire, and no Pass, until they have.</p>
+                    <p className="hint">{t('screen.tpbf.rule')}</p>
                   </div>
                 );
               })()}
@@ -8198,17 +9591,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 // A unit that started the turn on the Wire rolled more than its MF: it may leave excess PP on top (ASLRB B26.4).
                 <div className="composer">
                   <p className="hint">
-                    {`${pieceLabel(env, state.pieces[decision.data?.['unit'] as string])} rolled ${decision.data?.['dr']} on its Wire Exit dr with ${decision.data?.['mf']} MF left. Leave SW on top of the Wire to free MF, or keep them and stay hung up on top for this MPh (ASLRB B26.4).`}
+                    {t('screen.wireDrop.hint', { unit: pieceLabel(env, state.pieces[decision.data?.['unit'] as string]), dr: String(decision.data?.['dr']), mf: String(decision.data?.['mf']) })}
                   </p>
                   <div className="buttons">
                     {legal
                       .filter((a) => a.type === 'wire.drop')
                       .map((a) => (
                         <button key={(a['sw'] as string[]).join()} className="primary" onClick={() => run({ type: 'wire.drop', unit: a['unit'], sw: a['sw'] })}>
-                          Leave {(a['sw'] as string[]).map((id) => pieceLabel(env, state.pieces[id])).join(', ')} on the Wire
+                          {t('screen.wireDrop.leave', { sw: (a['sw'] as string[]).map((id) => pieceLabel(env, state.pieces[id])).join(', ') })}
                         </button>
                       ))}
-                    <button onClick={() => run({ type: 'wire.keep', unit: decision.data?.['unit'] })}>Keep them (hung up)</button>
+                    <button onClick={() => run({ type: 'wire.keep', unit: decision.data?.['unit'] })}>{t('screen.wireDrop.keep')}</button>
                   </div>
                 </div>
               )}
@@ -8216,14 +9609,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 // A HE KIA along a hexspine: the firer picks which of the two hexsides at that corner is Breached (ASLRB B23.9221).
                 <div className="composer">
                   <p className="hint">
-                    {decision.data?.['known'] === false
-                      ? `If ${hexLabel(hexOfLoc(decision.data?.['loc'] as string))} is a Fortified Building Location, the KIA Breaches it: the line of fire ran along a hexspine, so choose which of its two hexsides would be Breached (ASLRB B23.9221). Whether it is stays secret until it is revealed (ASLRB B23.911).`
-                      : `The KIA in ${hexLabel(hexOfLoc(decision.data?.['loc'] as string))} Breaches the Fortified Building Location: the line of fire ran along a hexspine, so choose which of its two hexsides is Breached (ASLRB B23.9221).`}
+                    {t(decision.data?.['known'] === false ? 'screen.breach.hintUnknown' : 'screen.breach.hint', { hex: hexLabel(hexOfLoc(decision.data?.['loc'] as string)) })}
                   </p>
                   <div className="buttons">
                     {((decision.data?.['options'] as string[] | undefined) ?? []).map((toward) => (
                       <button key={toward} className="primary" onClick={() => run({ type: 'breach.choose', toward })}>
-                        The {hexLabel(toward)} side
+                        {t('screen.breach.side', { hex: hexLabel(toward) })}
                       </button>
                     ))}
                   </div>
@@ -8234,24 +9625,36 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 <div className="composer">
                   <SetupTray
                     env={env}
-                    title="Units to place"
+                    title={t('screen.setupTray.title')}
                     hint={
                       placing.kind === 'setup'
-                        ? `Drag each counter onto a green hex, or click it and then a hex. A weapon goes in a hex with a unit of its group, which then carries it (a leader alone will). Drag placed counters to move them, or back here to return them; a unit takes its weapons along. Click a stack again to pick its next counter, a weapon on its own.${gunTodo.length ? ' A Gun goes with a crew; once it is down, click a segment of the ring around its hex to set its Covered Arc (or right-click its hex).' : ''}`
+                        ? (gunTodo.length ? t('screen.setupTray.setupGunHint') : t('screen.setupTray.setupHint'))
                         : appearing === 'all'
-                          ? 'Set up each unit that appears this turn in a green hex: the map hexes its card names (it appears there, with no edge to enter by). A weapon goes in a hex with a unit of its group, which then carries it.'
-                          : `${appearing === 'some' ? 'Units that appear on the map go in the green map hexes their card names. ' : ''}Set up everything entering this turn in the offboard hexes along its entry edge (green). They enter from there in the Movement Phase, into the map hexes the card allows (blue where it names them). A weapon goes in a hex with a unit of its group, which then carries it.${
-                            reserve
-                              ? ` ${reserve.label ? `${reserve.label}: ` : ''}up to ${reserve.mmc} MMC, ${reserve.smc} SMC and ${reserve.sw} SW may be left here unplaced; they enter on Turn ${reserve.turn} along the ${reserve.edges.map((e) => EDGE_NAME[e] ?? e).join(' or ')} edge.`
-                              : ''
-                          }`
+                          ? t('screen.setupTray.appearHint')
+                          : [
+                              appearing === 'some' ? t('screen.setupTray.appearSome') : null,
+                              t('screen.setupTray.enterHint'),
+                              reserve
+                                ? (() => {
+                                    const params = { mmc: reserve.mmc, smc: reserve.smc, sw: reserve.sw, turn: reserve.turn, edges: reserve.edges.map((e) => EDGE_NAME[e] ?? e).join(t('screen.dcHover.or')) };
+                                    return reserve.label ? t('screen.setupTray.reserveLabel', { ...params, label: reserve.label }) : t('screen.setupTray.reserve', params);
+                                  })()
+                                : null,
+                            ]
+                              .filter((x) => x !== null)
+                              .join(' ')
                     }
                     todo={trayTodo}
                     groups={trayGroups}
                     pending={trayPending}
                     picked={picked}
-                    onPick={setPicked}
-                    note={(id) => (swAssign[id] ? `with ${pieceLabel(env, state.pieces[swAssign[id]!]).replace(/^\S+ /, '')}` : null)}
+                    onPick={(id) => {
+                      setPicked(id);
+                      // A counter taken in hand puts the last one's facing ring away: the ring reaches over the
+                      // neighbouring hexes' centres, where a click would turn that vehicle instead of placing this one.
+                      if (id) setCaFor(null);
+                    }}
+                    note={(id) => (swAssign[id] ? t('screen.setupTray.with', { unit: pieceLabel(env, state.pieces[swAssign[id]!]).replace(/^\S+ /, '') }) : null)}
                     onUnplace={(id) => unplace(id, false)}
                   />
                   <SetupWeaponAssignments
@@ -8285,19 +9688,19 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     const owner = placing.owner;
                     const name = (id: PieceId) => (state.pieces[id] ? pieceLabel(env, state.pieces[id]!).replace(/^\S+ /, '') : id);
                     const err = setDcDraft.some((x) => !x.detonator)
-                      ? `Choose each Set DC's detonator: "Detonator…", then a handle on the map${setDcDetonators().length ? '' : ' (place the unit first: the handles are on your placed Infantry)'}`
+                      ? (setDcDetonators().length ? t('screen.setDcSetup.chooseDetonator') : t('screen.setDcSetup.chooseDetonatorPlace'))
                       : plain(setDcPlaceIllegal(env, owner, setDcDraft));
                     const placed = setDcRecords(env).filter((r) => r.side === owner && !r.setIn);
                     return (
                       <div className="setup-deploy">
                         <p className="hint">
-                          <b>Set DC</b> ({setDcRule.rule ?? 'special rule'}: up to {setDcRule.count}{setDcRule.hidden ? ', each hidden if you wish' : ''}): a DC Set before play in a Location of your setup area, detonated from Turn 1 by the unit you record, 2–6 hexes away in LOS, on a NTC: 36 FP at -3, no TEM (ASLRB A23.7, A23.71){setDcRule.hidden ? '. A hidden one is seen by no one else until Searched or detonated (A23.72)' : ''}.
+                          {tx(setDcRule.hidden ? 'screen.setDcSetup.hintHidden' : 'screen.setDcSetup.hint', { title: <b>{t('screen.setDcSetup.title')}</b>, rule: setDcRule.rule ?? t('screen.setDcSetup.specialRule'), count: setDcRule.count })}
                         </p>
                         {setDcLocked ? (
                           <ul className="setup-rules small">
                             {placed.map((r) => (
                               <li key={r.dc}>
-                                Set in {locWords(env, r.loc)}{r.hidden ? ' (hidden)' : ''}, detonator {r.detonator ? name(r.detonator) : '—'}
+                                {t(r.hidden ? 'screen.setDcSetup.placedHidden' : 'screen.setDcSetup.placed', { loc: locWords(env, r.loc), detonator: r.detonator ? name(r.detonator) : '—' })}
                               </li>
                             ))}
                           </ul>
@@ -8310,26 +9713,26 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                                 const img = counterImage(w.defId, true);
                                 return (
                                   <li key={w.id}>
-                                    {img && <img src={img} alt="Set DC" width={26} height={26} style={{ verticalAlign: 'middle', marginRight: 4 }} />}
-                                    {w.loc.kind === 'held' && state.pieces[w.loc.by] ? `${name(w.loc.by)}'s DC ` : 'DC '}
+                                    {img && <img src={img} alt={t('screen.setDcSetup.title')} width={26} height={26} style={{ verticalAlign: 'middle', marginRight: 4 }} />}
+                                    {w.loc.kind === 'held' && state.pieces[w.loc.by] ? t('screen.setDcSetup.unitDc', { unit: name(w.loc.by) }) : t('screen.setDcSetup.dc')}{' '}
                                     {x ? (
                                       <>
-                                        in {locWords(env, x.loc)} · ▸ {x.detonator ? name(x.detonator) : '—'}{' '}
-                                        <button className={setDcDetFor === i ? 'primary small' : 'ghost small'} onClick={() => setSetDcDetFor(i)} title="Then click the handle on the unit that detonates it (Esc or a click elsewhere closes them)">
-                                          Detonator…
+                                        {t('screen.setDcSetup.inLoc', { loc: locWords(env, x.loc), detonator: x.detonator ? name(x.detonator) : '—' })}{' '}
+                                        <button className={setDcDetFor === i ? 'primary small' : 'ghost small'} onClick={() => setSetDcDetFor(i)} title={t('screen.setDcSetup.detonatorHint')}>
+                                          {t('screen.setDcSetup.detonator')}
                                         </button>
                                         {setDcRule.hidden && (
                                           <label>
-                                            <input type="checkbox" checked={!!x.hidden} onChange={() => setSetDcDraft(setDcDraft.map((y, k) => (k === i ? { ...y, hidden: !y.hidden } : y)))} /> hidden
+                                            <input type="checkbox" checked={!!x.hidden} onChange={() => setSetDcDraft(setDcDraft.map((y, k) => (k === i ? { ...y, hidden: !y.hidden } : y)))} /> {t('screen.setDcSetup.hidden')}
                                           </label>
                                         )}{' '}
                                         <button className="ghost small" onClick={() => { setSetDcDraft(setDcDraft.filter((_, k) => k !== i)); setSetDcDetFor(null); }}>
-                                          Take back
+                                          {t('screen.setDcSetup.takeBack')}
                                         </button>
                                       </>
                                     ) : (
-                                      <button className={setDcHand === w.id ? 'primary small' : 'ghost small'} disabled={setDcDraft.length >= setDcRule.count && setDcHand !== w.id} onClick={() => { setSetDcHand(setDcHand === w.id ? null : w.id); setSetDcDetFor(null); setPicked(null); setPickedFort(null); }} title="Then click a green hex: the DC goes to its ground Location (its wheel moves it to another Location of the hex)">
-                                        {setDcHand === w.id ? 'Click a green hex…' : 'Set this DC'}
+                                      <button className={setDcHand === w.id ? 'primary small' : 'ghost small'} disabled={setDcDraft.length >= setDcRule.count && setDcHand !== w.id} onClick={() => { setSetDcHand(setDcHand === w.id ? null : w.id); setSetDcDetFor(null); setPicked(null); setPickedFort(null); }} title={t('screen.setDcSetup.setHint')}>
+                                        {setDcHand === w.id ? t('screen.setDcSetup.clickHex') : t('screen.setDcSetup.set')}
                                       </button>
                                     )}
                                   </li>
@@ -8338,8 +9741,8 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                             </ul>
                             {setDcDraft.length > 0 && err && <p className="hint warn">{err}</p>}
                             <div className="buttons">
-                              <button className="primary" disabled={!setDcDraft.length || !!err} title={err ?? 'Send the Set DC and their detonators now; the units follow with Confirm setup'} onClick={() => { if (!run({ type: 'dcSet.place', placements: setDcDraft }, true)) { setSetDcDraft([]); setSetDcDetFor(null); } }}>
-                                Set the DC
+                              <button className="primary" disabled={!setDcDraft.length || !!err} title={err ?? t('screen.setDcSetup.sendHint')} onClick={() => { if (!run({ type: 'dcSet.place', placements: setDcDraft }, true)) { setSetDcDraft([]); setSetDcDetFor(null); } }}>
+                                {t('screen.setDcSetup.send')}
                               </button>
                             </div>
                           </>
@@ -8351,21 +9754,20 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   {fullAslRules && aslSetupQuota && (placing.kind === 'setup' || placing.kind === 'offboardSetup') && (
                     <div className="setup-deploy">
                       {aslSetupQuota.quota.refused ? (
-                        <p className="hint">Deploy squads: {aslSetupQuota.quota.refused}</p>
+                        <p className="hint">{t('screen.setupDeploy.refused', { why: aslSetupQuota.quota.refused })}</p>
                       ) : (
                         <>
                           <p className="hint">
-                            Deploy squads ({aslSetupQuota.quota.rule}: up to <b>{aslSetupQuota.quota.max}</b> of {aslSetupQuota.squads.length + aslSetupQuota.quota.used}, free, without leader or Task Check; {aslSetupQuota.quota.used} split). A squad keeps its hex and weapons in its first half; the second joins the tray; either may then be given the other's weapons. Undo takes a split back.
+                            {tx('screen.setupDeploy.quota', { rule: aslSetupQuota.quota.rule, max: <b>{aslSetupQuota.quota.max}</b>, total: aslSetupQuota.squads.length + aslSetupQuota.quota.used, used: aslSetupQuota.quota.used })}
                           </p>
                           <ul className="setup-rules small">
                             {aslSetupQuota.squads.map((p) => {
                               const why = plain(session.check({ type: 'setup.deploy', unit: p.id }));
                               return (
                                 <li key={p.id}>
-                                  {pieceLabel(env, p)}
-                                  {pending[p.id] ? ` in ${hexLabel(pending[p.id]!)}` : ''}{' '}
-                                  <button className="ghost small" disabled={!!why} onClick={() => run({ type: 'setup.deploy', unit: p.id }, true)} title={why ?? 'Replace this squad with two half-squads (ASLRB A2.9)'}>
-                                    Deploy into 2 HS
+                                  {pending[p.id] ? t('screen.setupDeploy.unitIn', { unit: pieceLabel(env, p), hex: hexLabel(pending[p.id]!) }) : pieceLabel(env, p)}{' '}
+                                  <button className="ghost small" disabled={!!why} onClick={() => run({ type: 'setup.deploy', unit: p.id }, true)} title={why ?? t('screen.setupDeploy.aslHint')}>
+                                    {t('screen.setupDeploy.asl')}
                                   </button>
                                   {why && <span className="muted"> {why}</span>}
                                 </li>
@@ -8381,20 +9783,19 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                       <p className="hint">
                         {deployRule ? (
                           <>
-                            {deployRule.rule ?? 'SSR'}: you may split up to <b>{deployRule.squads}</b> squads into two half-squads each while setting up ({squadsDeployed(env, placing.owner)} of {deployRule.squads} split). A squad keeps its hex and weapons in its first half; the second joins the tray. Undo takes a split back.
+                            {tx('screen.setupDeploy.rule', { rule: deployRule.rule ?? t('screen.setupHide.ssr'), max: <b>{deployRule.squads}</b>, used: squadsDeployed(env, placing.owner), total: deployRule.squads })}
                           </>
                         ) : (
-                          <>SK4 8.4: a Good Order U.S. Marine Corps 7-6-8 may deploy into two 3-4-8 half-squads as it sets up. The squad keeps its hex and weapons in its first half; the second joins the tray. Undo takes a split back.</>
+                          <>{t('screen.setupDeploy.usmc')}</>
                         )}
                       </p>
                       {deployableSquads(env, placing.owner).length > 0 && (
                         <ul className="setup-rules small">
                           {deployableSquads(env, placing.owner).map((p) => (
                             <li key={p.id}>
-                              {pieceLabel(env, p)}
-                              {pending[p.id] ? ` in ${hexLabel(pending[p.id]!)}` : ''}{' '}
-                              <button className="ghost small" onClick={() => run({ type: 'setup.deploy', unit: p.id }, true)} title="Replace this squad with two half-squads">
-                                split into 2 HS
+                              {pending[p.id] ? t('screen.setupDeploy.unitIn', { unit: pieceLabel(env, p), hex: hexLabel(pending[p.id]!) }) : pieceLabel(env, p)}{' '}
+                              <button className="ghost small" onClick={() => run({ type: 'setup.deploy', unit: p.id }, true)} title={t('screen.setupDeploy.skHint')}>
+                                {t('screen.setupDeploy.sk')}
                               </button>
                             </li>
                           ))}
@@ -8405,22 +9806,22 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   {setupError && Object.keys(pending).length === todo.length && <div className="error">{setupError}</div>}
                   {caFor && facingHexOf(caFor) && (
                     <p className="hint">
-                      Facing <b>{pieceLabel(env, state.pieces[caFor])}</b>{caTurret ? '\'s turret' : ''} in {hexLabel(facingHexOf(caFor)!)}: click a segment of the ring around its hex to point its {caTurret ? 'Turret ' : ''}Covered Arc along that hexspine (point at one to preview the arc). <a onClick={() => setCaFor(null)}>Later</a>
+                      {tx(caTurret ? 'screen.caFacing.turret' : 'screen.caFacing.hint', { unit: <b>{pieceLabel(env, state.pieces[caFor])}</b>, hex: hexLabel(facingHexOf(caFor)!) })} <a onClick={() => setCaFor(null)}>{t('screen.caFacing.later')}</a>
                     </p>
                   )}
                   {vehicleTodo.filter((v) => pending[v.id]).length > 0 && (
                     <ul className="setup-rules small">
                       {vehicleTodo.filter((v) => pending[v.id]).map((v) => (
                         <li key={v.id}>
-                          {pieceLabel(env, v)} in {hexLabel(pending[v.id]!)}: faces {spineLabel(env, pending[v.id]!, pendingCa[v.id] ?? defaultVca(env, pending[v.id]!))}
-                          {pendingCe.has(v.id) ? ' · CE' : ' · BU'}
-                          {(pendingDugIn.has(v.id) && canDigIn(v.id)) || digInRule?.defs?.includes(v.defId) ? ' · dug in' : ''}{' '}
-                          <button className="ghost small" onClick={() => setCaFor(v.id)}>face…</button>{' '}
-                          <button className="ghost small" onClick={() => toggleCe(v.id)}>{pendingCe.has(v.id) ? 'make BU' : 'make CE'}</button>
+                          {t('screen.setupVehicles.faces', { vehicle: pieceLabel(env, v), hex: hexLabel(pending[v.id]!), spine: spineLabel(env, pending[v.id]!, pendingCa[v.id] ?? defaultVca(env, pending[v.id]!)) })}
+                          {setupNoCe(v.id) ? '' : ` · ${pendingCe.has(v.id) ? t('screen.vehicle.ceIcon') : t('screen.vehicle.buIcon')}`}
+                          {(pendingDugIn.has(v.id) && canDigIn(v.id)) || digInRule?.defs?.includes(v.defId) ? ` · ${t('screen.setupVehicles.dugIn')}` : ''}{' '}
+                          <button className="ghost small" onClick={() => setCaFor(v.id)}>{t('screen.setupVehicles.face')}</button>{' '}
+                          {!setupNoCe(v.id) && <button className="ghost small" onClick={() => toggleCe(v.id)}>{pendingCe.has(v.id) ? t('screen.setupVehicles.makeBu') : t('screen.setupVehicles.makeCe')}</button>}
                           {canDigIn(v.id) && (
                             <>
                               {' '}
-                              <button className="ghost small" onClick={() => toggleDugIn(v.id)}>{pendingDugIn.has(v.id) ? 'not dug in' : 'dig in'}</button>
+                              <button className="ghost small" onClick={() => toggleDugIn(v.id)}>{pendingDugIn.has(v.id) ? t('screen.vehicleSetup.notDugIn') : t('screen.setupVehicles.digIn')}</button>
                             </>
                           )}
                         </li>
@@ -8431,42 +9832,43 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     <ul className="setup-rules small">
                       {gunTodo.filter((g) => swAssign[g.id]).map((g) => (
                         <li key={g.id}>
-                          {pieceLabel(env, g)} in {hexLabel(swHexes[g.id]!)}: {pendingCa[g.id] !== undefined ? `Covered Arc ${spineLabel(env, swHexes[g.id]!, pendingCa[g.id]!)}` : <span className="must">needs a Covered Arc</span>}
-                          {pendingHip.has(g.id) ? ' · hidden (HIP)' : ''}{' '}
-                          <button className="ghost small" onClick={() => setCaFor(g.id)}>face…</button>
+                          {tx('screen.setupGuns.entry', { gun: pieceLabel(env, g), hex: hexLabel(swHexes[g.id]!), arc: carryOf(g.id)?.tow ? t('screen.setupGuns.inTow') : carryOf(g.id)?.portee ? t('screen.setupGuns.enPortee') : pendingCa[g.id] !== undefined ? t('screen.setupGuns.ca', { spine: spineLabel(env, swHexes[g.id]!, pendingCa[g.id]!) }) : <span className="must">{t('screen.setupGuns.needsCa')}</span> })}
+                          {pendingHip.has(g.id) ? ` · ${t('screen.setupGuns.hip')}` : ''}{' '}
+                          {!carryOf(g.id)?.portee && <button className="ghost small" onClick={() => setCaFor(g.id)}>{t('screen.setupVehicles.face')}</button>}
                         </li>
                       ))}
                     </ul>
                   )}
                   {hiddenRule && placing.owner === hiddenRule.side && !!hiddenRule.forces?.length && (
                     <p className="hint">
-                      {hiddenRule.rule ?? 'SSR'}: {hiddenRule.forces
-                        .map((id) => (env.statics as Statics).scenario.forces.find((f) => f.id === id)?.group ?? id)
-                        .filter((g, i, all) => all.indexOf(g) === i)
-                        .join(', ')}{' '}
-                      set up hidden{hiddenRule.inConcealmentTerrain ? ' wherever they are placed in Concealment Terrain (jungle, bamboo, kunai, palm trees, huts), openly elsewhere' : ''}: the engine keeps them and their weapons off the enemy’s map until they fire or move, or an enemy unit enters or tries to enter their hex (or sees them in Open Ground).
+                      {t(hiddenRule.inConcealmentTerrain ? 'screen.hiddenSetup.forcesTerrain' : 'screen.hiddenSetup.forces', {
+                        rule: hiddenRule.rule ?? t('screen.setupHide.ssr'),
+                        groups: hiddenRule.forces
+                          .map((id) => (env.statics as Statics).scenario.forces.find((f) => f.id === id)?.group ?? id)
+                          .filter((g, i, all) => all.indexOf(g) === i)
+                          .join(', '),
+                      })}
                       {hiddenByRule.length > 0 && (
                         <>
-                          {' '}Hidden: <b>{hiddenByRule.map((id) => `${pieceLabel(env, state.pieces[id])} (${hexLabel(pending[id]!)})`).join(', ')}</b>.
+                          {' '}{tx('screen.hiddenSetup.list', { units: <b>{hiddenByRule.map((id) => `${pieceLabel(env, state.pieces[id])} (${hexLabel(pending[id]!)})`).join(', ')}</b> })}
                         </>
                       )}
                     </p>
                   )}
                   {hiddenRule && placing.owner === hiddenRule.side && !hiddenRule.forces?.length && (
                     <p className="hint">
-                      {hiddenRule.rule ?? 'SSR'}: {hiddenRule.quota !== undefined ? <>up to <b>{hiddenRule.quota} squad equivalent{hiddenRule.quota === 1 ? '' : 's'}</b> of MMC ({hiddenSe} used; leaders with them, Guns by HIP free) may set up hidden: </> : null}
-                      {hiddenByDefault ? (
-                        <>
-                          units placed{hiddenRule.notOpenGround ? ' outside Open Ground' : ''} set up hidden with their weapons, off the enemy’s map until they fire or move or an enemy unit finds them. Right-click a stack and choose <b>Set up in the open</b> to show it.
-                        </>
-                      ) : (
-                        <>
-                          right-click a stack{hiddenRule.notOpenGround ? ' outside Open Ground' : ''} and choose <b>Set up hidden</b> to keep it and its weapons off the map until it fires or moves or an enemy unit finds it.
-                        </>
-                      )}
+                      {(() => {
+                        const rule = hiddenRule.rule ?? t('screen.setupHide.ssr');
+                        const how = hiddenByDefault
+                          ? tx(hiddenRule.notOpenGround ? 'screen.hiddenSetup.byDefaultOutside' : 'screen.hiddenSetup.byDefault', { label: <b>{t('screen.setup.inTheOpen')}</b> })
+                          : tx(hiddenRule.notOpenGround ? 'screen.hiddenSetup.onRequestOutside' : 'screen.hiddenSetup.onRequest', { label: <b>{t('screen.setup.hidden')}</b> });
+                        return hiddenRule.quota !== undefined
+                          ? tx('screen.hiddenSetup.leadQuota', { rule, quota: tx('screen.hiddenSetup.quota', { se: <b>{t('screen.hiddenSetup.se', { count: hiddenRule.quota })}</b>, used: hiddenSe }), how })
+                          : tx('screen.hiddenSetup.lead', { rule, how });
+                      })()}
                       {hiddenField.length > 0 && (
                         <>
-                          {' '}Hidden: <b>{hiddenField.map((id) => `${pieceLabel(env, state.pieces[id])} (${hexLabel(pending[id]!)})`).join(', ')}</b>.
+                          {' '}{tx('screen.hiddenSetup.list', { units: <b>{hiddenField.map((id) => `${pieceLabel(env, state.pieces[id])} (${hexLabel(pending[id]!)})`).join(', ')}</b> })}
                         </>
                       )}
                     </p>
@@ -8475,17 +9877,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     <p className="hint">
                       {fullAsl ? (
                         <>
-                          Concealment (ASLRB A12.12): your OB has <b>{obConceal.total} “?” counter{obConceal.total === 1 ? '' : 's'}</b> ({obConceal.used + concealedStacks} used), placed in terrain listed in red on the Terrain Chart (a woods-road or orchard-road hex for a vehicle, A12.2): right-click a stack there and choose <b>Conceal</b>, or add Dummy stacks (A12.11).
+                          {tx('screen.concealSetup.asl', { counters: <b>{t('screen.concealSetup.counters', { count: obConceal.total })}</b>, used: obConceal.used + concealedStacks, label: <b>{t('screen.concealSetup.conceal')}</b> })}
                         </>
                       ) : (
                         <>
-                          Concealment (SK4 8.3): your OB has <b>{obConceal.total} “?” counter{obConceal.total === 1 ? '' : 's'}</b> ({obConceal.used + concealedStacks} used), one per stack set up in Concealment Terrain (jungle, palm trees, kunai, bamboo, huts, buildings): right-click a stack there and choose <b>Conceal</b>.
+                          {tx('screen.concealSetup.sk', { counters: <b>{t('screen.concealSetup.counters', { count: obConceal.total })}</b>, used: obConceal.used + concealedStacks, label: <b>{t('screen.concealSetup.conceal')}</b> })}
                         </>
                       )}
                     </p>
                   )}
                   <p className="hint wheel-hint">
-                    <b>{Object.keys(pending).length}/{todo.length}</b> placed · <b>Confirm setup</b> in the top bar once all are down{reserve ? ' (or the rest are kept in reserve)' : ''}, or right-click the map to confirm or auto-place the rest.
+                    {tx(reserve ? 'screen.setupProgress.hintReserve' : 'screen.setupProgress.hint', { placed: <b>{Object.keys(pending).length}/{todo.length}</b>, confirm: <b>{t('screen.setup.confirm')}</b> })}
                   </p>
                 </div>
               )}
@@ -8493,32 +9895,46 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               {decision.kind === 'firstFire' && (
                 <div className="first-fire">
                   <p className="hint">
-                    {banzaiState(env)?.dff
-                      ? <>Banzai Impulse over: you may fire at any of the Banzai units (SK4 8.1.8.6), one hex at a time. Now {hexLabel(String(decision.data?.['hex'] ?? ''))}{banzaiWindowsPending(env).length ? <>; to fire at {banzaiWindowsPending(env).map(hexLabel).join(', ')} first, declare your firers and right-click that hex</> : null}. Pass when done here.</>
+                    {fullAslRules && humanWaveState(env)?.dff
+                      ? (hwWindowsPending(env).some((l) => !hwWindowIllegal(env, l))
+                        ? t('screen.firstFire.hwOverOthers', { hex: hexLabel(String(decision.data?.['hex'] ?? '')), hexes: hwWindowsPending(env).filter((l) => !hwWindowIllegal(env, l)).map(hexLabel).join(', ') })
+                        : t('screen.firstFire.hwOver', { hex: hexLabel(String(decision.data?.['hex'] ?? '')) }))
+                      : banzaiState(env)?.dff
+                      ? (banzaiWindowsPending(env).length
+                        ? t('screen.firstFire.banzaiOverOthers', { hex: hexLabel(String(decision.data?.['hex'] ?? '')), hexes: banzaiWindowsPending(env).map(hexLabel).join(', ') })
+                        : t('screen.firstFire.banzaiOver', { hex: hexLabel(String(decision.data?.['hex'] ?? '')) }))
                       : decision.data?.['ending']
-                      ? <>Enemy units have stopped in {hexLabel(String(decision.data?.['hex'] ?? ''))} with movement left: your last chance to fire at them there before another unit moves (SK1 3.3.1). Select your firers (shift-click hexes, tick units), then right-click the stack (or press and hold on it): <b>Fire!</b> Or pass.</>
-                      : <>{firstFireMoveText(hexLabel(String(decision.data?.['hex'] ?? '')))} Select your firers (shift-click hexes, tick units), then right-click the moving stack (or press and hold on it): <b>Fire!</b> Or pass and let them move on.</>}
+                      ? tx('screen.firstFire.ending', { hex: hexLabel(String(decision.data?.['hex'] ?? '')), fire: <b>{t('screen.firstFire.fire')}</b> })
+                      : <>{firstFireMoveText(hexLabel(String(decision.data?.['hex'] ?? '')))} {tx('screen.firstFire.select', { fire: <b>{t('screen.firstFire.fire')}</b> })}</>}
                   </p>
                   {ms?.dcPending && state.pieces[ms.dcPending.placer] && (
                     // The DC goes in only if its placer is still unbroken and unpinned once all Defensive First Fire is done (SK4 4.3).
                     <p className="hint">
-                      <b>DC placement:</b> {pieceLabel(env, state.pieces[ms.dcPending.placer])} is placing a DC {ms.dcPending.breach ? `to Breach ${hexLabel(ms.dcPending.breach)} from ` : 'into '}{locName(ms.dcPending.target)}
-                      {ms.dcPending.vehicle && state.pieces[ms.dcPending.vehicle] ? ` against ${pieceLabel(env, state.pieces[ms.dcPending.vehicle])}` : ''}. It is placed only if the placer is still unbroken and unpinned once your Defensive First Fire is done (SK4 4.3): fire at it now to stop it.
+                      <b>{t('screen.dcPending.title')}</b>{' '}
+                      {(() => {
+                        const placer = pieceLabel(env, state.pieces[ms.dcPending.placer]);
+                        const loc = locName(ms.dcPending.target);
+                        const vehicle = ms.dcPending.vehicle && state.pieces[ms.dcPending.vehicle] ? pieceLabel(env, state.pieces[ms.dcPending.vehicle]) : null;
+                        const breach = ms.dcPending.breach ? hexLabel(ms.dcPending.breach) : null;
+                        if (breach) return vehicle ? t('screen.dcPending.breachVehicle', { placer, hex: breach, loc, vehicle }) : t('screen.dcPending.breach', { placer, hex: breach, loc });
+                        return vehicle ? t('screen.dcPending.intoVehicle', { placer, loc, vehicle }) : t('screen.dcPending.into', { placer, loc });
+                      })()}{' '}
+                      {t('screen.dcPending.rule')}
                     </p>
                   )}
                   {motionAttempts.length > 0 && (
                     <p className="hint">
-                      Or a vehicle may try for Motion instead of firing (SK4 3.3.2.1): dr ≤ the MP the mover has spent in its LOS puts it in Motion and lets it change its facing.
+                      {t('screen.firstFire.motionHint')}
                     </p>
                   )}
                   {motionAttempts.map((m) => (
                     <button key={m.vehicle} className="pass-btn" onClick={() => run({ type: 'defMotion', vehicle: m.vehicle })} title={m.hint}>
-                      Motion attempt: {m.label} <span aria-hidden="true">➜</span> dr ≤ {m.mp}
+                      {tx('screen.firstFire.motionAttempt', { vehicle: m.label, arrow: <span aria-hidden="true">➜</span>, mp: m.mp })}
                     </button>
                   ))}
                   {rofChoiceUi.length > 0 && (
                     <p className="hint">
-                      {rofChoiceUi.map((c) => c.label).join(', ')} kept ROF: fire it again (it stays unmarked), or give the ROF up to leave the attack's Residual FP in {hexLabel(rofChoiceUi[0]!.target)} instead (SK1 3.3.1). Passing keeps it.
+                      {t('screen.firstFire.rofChoice', { weapons: rofChoiceUi.map((c) => c.label).join(', '), hex: hexLabel(rofChoiceUi[0]!.target) })}
                     </p>
                   )}
                   {laneSnapChoices(env, hexLabel).map((c) => (
@@ -8528,8 +9944,19 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                     </button>
                   ))}
                   <button className="pass-btn" onClick={passFirstFire} title={passHint}>
-                    Pass <span aria-hidden="true">—</span>
+                    {t('screen.pass.pass')} <span aria-hidden="true">—</span>
                   </button>
+                </div>
+              )}
+
+              {decision.kind === FIRE_LANE_ORDER_DECISION && (
+                // Intersecting Fire Lanes (ASLRB A9.222): the owner orders their attacks on the map.
+                <div className="first-fire">
+                  <p className="hint">
+                    {owner === decision.owner
+                      ? `Fire Lanes ${((decision.data?.['lanes'] as string[] | undefined) ?? []).join(' and ')} cross in ${hexLabel(String(decision.data?.['loc'] ?? ''))}: each attacks the moving stack separately, in the order you choose. Click the lit lane to attack next on the map; the last one follows (ASLRB A9.222).`
+                      : `Fire Lanes: ${sideNameOf(env, decision.owner)} choosing the order of the lanes crossing ${hexLabel(String(decision.data?.['loc'] ?? ''))} (ASLRB A9.222).`}
+                  </p>
                 </div>
               )}
 
@@ -8537,7 +9964,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 // Placing a Fire Lane after its attack's result (ASLRB A9.22, A9.221): done on the map.
                 <div className="first-fire">
                   <p className="hint">
-                    Place the {pieceLabel(env, state.pieces[String(decision.data?.['mg'] ?? '')]).replace(/^\S+ /, '')}'s Fire Lane: point at a ringed hex on a lit grain to see its FP, click to choose it (L/R picks an Alternate Hex Grain's side), then ✓ Place on the map. Right-click or Esc lets go (ASLRB A9.22, A9.221).
+                    {t('screen.fireLane.hint', { mg: pieceLabel(env, state.pieces[String(decision.data?.['mg'] ?? '')]).replace(/^\S+ /, '') })}
                   </p>
                 </div>
               )}
@@ -8545,10 +9972,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               {decision.kind === 'rofResidual' && (
                 <div className="first-fire">
                   <p className="hint">
-                    {rofChoiceUi.length ? rofChoiceUi.map((c) => c.label).join(', ') : 'Your weapon'} kept its Rate of Fire and there is nothing more to fire at in {hexLabel(String(decision.data?.['hex'] ?? ''))}. Keep the ROF (the weapon stays unmarked and may fire again this phase), or give it up to leave the attack's Residual FP there for the next unit that enters (SK1 3.3.1).
+                    {rofChoiceUi.length ? t('screen.rofResidual.hint', { weapons: rofChoiceUi.map((c) => c.label).join(', '), hex: hexLabel(String(decision.data?.['hex'] ?? '')) }) : t('screen.rofResidual.hintYours', { hex: hexLabel(String(decision.data?.['hex'] ?? '')) })}
                   </p>
                   <button className="pass-btn" onClick={passFirstFire} title={passHint}>
-                    Keep ROF <span aria-hidden="true">—</span>
+                    {t('screen.pass.keepRof')} <span aria-hidden="true">—</span>
                   </button>
                 </div>
               )}
@@ -8556,10 +9983,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               {decision.kind === 'motionFacing' && turnable && (
                 <div className="first-fire">
                   <p className="hint wheel-hint">
-                    {pieceLabel(env, turnable.v)} is in Motion and may now point its hull and turret any way it likes (SK4 3.3.2.1): right-click it to pick a hexspine for each, or use Q/E for the hull and A/D for the turret. {turnable.hullHint.includes('Bog') ? 'In woods or a building the first hull turn takes a Bog Check.' : ''}
+                    {t('screen.motionFacing.hint', { vehicle: pieceLabel(env, turnable.v) })}
                   </p>
-                  <button className="pass-btn" onClick={facingDone ?? undefined} title="Keep this facing and go back to Defensive First Fire">
-                    Done turning <span aria-hidden="true">✓</span>
+                  <button className="pass-btn" onClick={facingDone ?? undefined} title={t('screen.motionFacing.doneHint')}>
+                    {t('screen.motionFacing.done')} <span aria-hidden="true">✓</span>
                   </button>
                 </div>
               )}
@@ -8571,12 +9998,15 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   targetType={gunShot.targetType}
                   {...gunAmmoInfo(gunShot)}
                   intensive={gunShot.intensive}
-                  light={!!(state.pieces[gunShot.gun] && shotWeaponOf(env, state.pieces[gunShot.gun]!)?.light)}
+                  light={!!(state.pieces[gunShot.gun] && (shotWeaponOf(env, state.pieces[gunShot.gun]!)?.light || env.query('ordnance.asLightMortar', { weapon: gunShot.gun, ...(gunSmcHelper() !== undefined ? { helper: gunSmcHelper()! } : {}), ...(gunShot.asHero ? { asHero: true as const } : {}) }, false)))}
+                  {...(gunShot.helpers?.length ? { secondSmc: gunSmcHelper() !== undefined ? pieceLabel(env, state.pieces[gunSmcHelper()!]!) : null } : {})}
                   chOnOriginal2={!!(state.pieces[gunShot.gun] && ordnanceOf(env, state.pieces[gunShot.gun]!)?.latw)}
                   target={target ? hexLabel(target) : null}
                   preview={gunPreview}
+                  ife={gunIfePreview}
+                  {...(gunShot.targetType === 'CAN' ? { canister: gunCanisterPreview, ...(gunShot.canister ? { vertex: cornerLabel(statics.map, hexOfLoc(gunShot.canister.target), gunShot.canister.canister?.corner ?? 0) } : {}) } : {})}
                   onCancel={() => { setDeclared(false); setTarget(null); setGunShot(null); setSelected(new Set()); }}
-                  {...(gunShot.targetType === 'ATT' && target ? { onFire: () => fireGunAt(target) } : {})}
+                  {...((gunShot.targetType === 'ATT' || (gunShot.targetType === 'CAN' && gunShot.canister)) && target ? { onFire: () => fireGunAt(target) } : {})}
                   leaders={gunLeaders}
                   {...(gunShot.director ? { director: gunShot.director } : {})}
                   onDirector={(id) => {
@@ -8598,34 +10028,34 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                 return (
                   <div className="composer pf-composer">
                     <div className="row">
-                      <span>Panzerfaust</span>
+                      <span>{t('screen.pfPanel.title')}</span>
                       <b>{pieceLabel(env, state.pieces[pfShot.unit])}</b>
                     </div>
                     <div className="row">
-                      <span>Aiming at</span>
-                      <b>{pfShot.targetType === 'VTT' ? 'a vehicle (HEAT To Kill 31)' : 'Infantry in a building or a Gun (16 FP on one unit)'}</b>
+                      <span>{t('screen.pfPanel.aimingAt')}</span>
+                      <b>{pfShot.targetType === 'VTT' ? t('screen.pfPanel.aimVehicle') : t('screen.pfPanel.aimInfantry')}</b>
                     </div>
                     {inBuilding && (
                       <div className="row">
-                        <span>From the building</span>
-                        <b>{pfShot.backblast ? 'Backblast on the hex (1 FP, colored dr)' : '+2 To Hit, no Backblast'}</b>
+                        <span>{t('screen.pfPanel.fromBuilding')}</span>
+                        <b>{pfShot.backblast ? t('screen.pfPanel.backblast') : t('screen.pfPanel.noBackblast')}</b>
                       </div>
                     )}
                     <div className="row">
-                      <span>PF check</span>
-                      <b>needs {pfCheckNeedText(drm, [])}</b>
+                      <span>{t('screen.pfPanel.check')}</span>
+                      <b>{t('screen.pfPanel.needs', { need: pfCheckNeedText(drm, []) })}</b>
                     </div>
                     {notes.length > 0 && <div className="muted small">{notes.join(' · ')}</div>}
                     <div className="row">
-                      <span>To Hit</span>
-                      <b>{[10, 8, 6, 4].slice(0, max + 1).map((th, r) => `${th} at ${r}`).join(' · ')}</b>
+                      <span>{t('screen.pfPanel.toHit')}</span>
+                      <b>{[10, 8, 6, 4].slice(0, max + 1).map((th, r) => t('screen.pf.toHitAt', { th, range: r })).join(' · ')}</b>
                     </div>
                     <DirectorPicker
                       leaders={(() => {
                         const at = loc?.kind === 'hex' ? loc.hex : null;
                         if (!at) return [];
                         return personnelAt(env, at, owner)
-                          .filter((p) => defOf(env, p).kind === 'leader')
+                          .filter((p) => defOf(env, p).kind === 'leader' && mayDirect(env, p))
                           .map((l) => ({ id: l.id, label: pieceLabel(env, l).replace(/^\S+ /, ''), why: plain(swDirectorIllegal(env, l.id, owner, at, pfShot.unit)) }));
                       })()}
                       {...(pfShot.director ? { director: pfShot.director } : {})}
@@ -8635,23 +10065,23 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                       }}
                     />
                     <div className="row">
-                      <span>Shots left</span>
+                      <span>{t('screen.pfPanel.shotsLeft')}</span>
                       <b>
-                        {left} of {cap}
+                        {t('screen.pfPanel.shotsOf', { left, cap })}
                       </b>
                     </div>
                     {atHex && (
                       <div className="row">
-                        <span>Target</span>
+                        <span>{t('screen.composer.target')}</span>
                         <b>{hexLabel(atHex)}</b>
                       </div>
                     )}
                     {why && <div className="error">{why}</div>}
                     <p className="hint wheel-hint">
-                      Right-click {decision.kind === 'firstFire' ? 'the moving stack' : 'the target hex'} and choose <b>Fire Panzerfaust at this hex</b>. The check comes first: ≥ 4 finds no PF (the unit has not fired and no shot is used), an original 6 pins it.
+                      {tx(decision.kind === 'firstFire' ? 'screen.pfPanel.hintMoving' : 'screen.pfPanel.hintTarget', { label: <b>{t('screen.pf.fireAtHex')}</b> })}
                     </p>
                     <button className="pass-btn" onClick={() => { setPfShot(null); setDeclared(false); setTarget(null); setSelected(new Set()); }}>
-                      Cancel Panzerfaust <span aria-hidden="true">✕</span>
+                      {t('screen.pf.cancel')} <span aria-hidden="true">✕</span>
                     </button>
                   </div>
                 );
@@ -8661,19 +10091,19 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   {declared ? (
                     <>
                       <div className="row">
-                        <span>Firing</span>
+                        <span>{t('screen.composer.firing')}</span>
                         <b>{[...selected].map((id) => pieceLabel(env, state.pieces[id])).join(', ')}</b>
                       </div>
                       <div className="row">
-                        <span>Directed by</span>
-                        <b>{directors.length ? directors.map((d) => pieceLabel(env, state.pieces[d])).join(', ') : 'no leader'}</b>
+                        <span>{t('screen.composer.directedBy')}</span>
+                        <b>{directors.length ? directors.map((d) => pieceLabel(env, state.pieces[d])).join(', ') : t('screen.composer.noLeader')}</b>
                       </div>
                     </>
                   ) : null}
                   {target && (
                     <div className="row">
-                      <span>Target</span>
-                      <b>{hexLabel(target)}{sprayWith ? ` and ${hexLabel(sprayWith)} (Spraying Fire, A9.5)` : ''}</b>
+                      <span>{t('screen.composer.target')}</span>
+                      <b>{sprayWith ? t('screen.composer.spray', { hex: hexLabel(target), other: hexLabel(sprayWith) }) : hexLabel(target)}</b>
                     </div>
                   )}
                   {fullAsl && fireDecl && fireDecl.sw.map((w) => arcNote(env, w)).filter(Boolean).map((n) => <div key={n!} className="muted">{n}</div>)}
@@ -8684,15 +10114,14 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         firePreview.spray.map((x) => (
                           <div key={x.loc} className="spray-loc">
                             <div className="big">
-                              {hexLabel(x.loc)}: {x.fp} FP → <b>{x.column ?? '—'}</b> col · DRM {x.drm >= 0 ? '+' : ''}
-                              {x.drm}
+                              {tx('screen.preview.sprayLoc', { hex: hexLabel(x.loc), fp: x.fp, column: <b>{x.column ?? '—'}</b>, drm: `${x.drm >= 0 ? '+' : ''}${x.drm}` })}
                             </div>
-                            <div className="muted">{[...x.notes, ...(x.residualOnly ? ['no moving unit here: Residual FP only (A9.52)'] : [])].join(' · ')}</div>
+                            <div className="muted">{[...x.notes, ...(x.residualOnly ? [t('screen.preview.residualOnly')] : [])].join(' · ')}</div>
                           </div>
                         ))
                       ) : (
                         <div className="big">
-                          {firePreview.fp} FP → <b>{firePreview.column ?? '—'}</b> col · DRM {drmHeadline('drmRange' in firePreview && firePreview.drmRange ? firePreview.drmRange : { lo: firePreview.drm, hi: firePreview.drm })}
+                          {tx('screen.preview.headline', { fp: firePreview.fp, column: <b>{firePreview.column ?? '—'}</b>, drm: drmHeadline('drmRange' in firePreview && firePreview.drmRange ? firePreview.drmRange : { lo: firePreview.drm, hi: firePreview.drm }) })}
                         </div>
                       )}
                       {firePreview.parts.length > 0 && <div className="muted">{firePreview.parts.join(' · ')}</div>}
@@ -8702,37 +10131,37 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   )}
                   <p className="hint wheel-hint">
                     {declared ? (
-                      <>Marked and ready: click {decision.kind === 'firstFire' ? 'the moving stack' : 'the enemy hex'} to shoot. Right-click another of your stacks to add it to the fire group (naming its leader if the fire is directed), or the firing stack to cancel.</>
+                      <>{t(decision.kind === 'firstFire' ? 'screen.composer.readyMoving' : 'screen.composer.readyEnemy')}</>
                     ) : (
-                      <>Right-click your stack (or press and hold on it) and choose <b>Fire</b> (directed by a leader if you like), or <b>Fire gun…</b> for a Gun. Untick units in the stack card first to fire with only some of them.{decision.kind === 'firstFire' ? ' Or Pass (top bar or P).' : ''}</>
+                      <>{tx('screen.composer.howToFire', { fire: <b>{t('screen.fireWheel.fire')}</b>, gun: <b>{t('screen.composer.fireGun')}</b> })}{decision.kind === 'firstFire' ? ` ${t('screen.composer.orPass')}` : ''}</>
                     )}
                   </p>
                 </div>
               )}
 
-              {decision.kind === 'phase' && phase === 'MPh' && (
+              {decision.kind === 'phase' && phase === 'MPh' && !(fullAslRules && humanWaveState(env)) && (
                 <div className="composer">
                   {!ms ? (
                     <p className="hint wheel-hint">
-                      Right-click a stack and choose <b>Move</b>, or <b>Move as…</b> Double Time (CX) or Assault Movement. Tick units in the stack card to move only some of them. Then click the green hexes.{owner && exitHexes(env, owner)?.size ? ' Units leave the map from the violet hexes: move a stack onto one, then click the green hex beyond the map edge to exit the whole stack.' : ''}
+                      {tx('screen.moveComposer.start', { move: <b>{t('screen.infantryMove.move')}</b>, moveAs: <b>{t('screen.infantryMove.moveAs')}</b> })}{owner && exitHexes(env, owner)?.size ? ` ${t('screen.moveComposer.exitHint')}` : ''}
                     </p>
                   ) : ms.vehicle ? (
                     <>
                       <div className="row">
-                        <span>Moving</span>
+                        <span>{t('screen.moveComposer.moving')}</span>
                         <b>{pieceLabel(env, state.pieces[ms.units[0]!])}</b>
                       </div>
                       <div className="row">
-                        <span>MP left</span>
-                        <b>{mfLeft(ms.units[0]!)} of {ms.allowance[ms.units[0]!]}{ms.spent[ms.units[0]!]! > 0 ? ` · ${ms.spent[ms.units[0]!]} spent` : ''}</b>
+                        <span>{t('screen.moveComposer.mpLeft')}</span>
+                        <b>{ms.spent[ms.units[0]!]! > 0 ? t('screen.moveComposer.leftOfSpent', { left: mfLeft(ms.units[0]!), allowance: ms.allowance[ms.units[0]!] ?? '', spent: ms.spent[ms.units[0]!]! }) : t('screen.moveComposer.leftOf', { left: mfLeft(ms.units[0]!), allowance: ms.allowance[ms.units[0]!] ?? '' })}</b>
                       </div>
                       <div className="row">
-                        <span>Status</span>
+                        <span>{t('screen.moveComposer.status')}</span>
                         <b>
-                          {ms.vehicle.stopped ? 'stopped' : ms.vehicle.started ? 'moving' : 'not started'}
-                          {ms.czAs ? ` · a ⅝" Dummy stack moving as a ${(statics.counters[ms.czAs] as { name?: string } | undefined)?.name ?? ms.czAs}` : state.pieces[ms.units[0]!]!.tags['ce'] ? ' · CE' : ' · BU'}
-                          {ms.hex ? ` · VCA ${spineLabel(env, ms.hex, moverVca(env, state.pieces[ms.units[0]!]!))}` : ''}
-                          {ms.hex && moverDef(env, state.pieces[ms.units[0]!]!)!.turret !== 'NT' && state.pieces[ms.units[0]!]!.tags['ca'] !== state.pieces[ms.units[0]!]!.tags['vca'] ? ` · turret ${spineLabel(env, ms.hex, Number(state.pieces[ms.units[0]!]!.tags['ca']))}` : ''}
+                          {ms.vehicle.stopped ? t('screen.moveComposer.stopped') : ms.vehicle.started ? t('screen.moveComposer.started') : t('screen.moveComposer.notStarted')}
+                          {ms.czAs ? ` · ${t('screen.moveComposer.dummyAs', { name: (statics.counters[ms.czAs] as { name?: string } | undefined)?.name ?? ms.czAs })}` : ` · ${state.pieces[ms.units[0]!]!.tags['ce'] ? t('screen.vehicle.ceIcon') : t('screen.vehicle.buIcon')}`}
+                          {ms.hex ? ` · ${t('screen.moveComposer.vca', { spine: spineLabel(env, ms.hex, moverVca(env, state.pieces[ms.units[0]!]!)) })}` : ''}
+                          {ms.hex && moverDef(env, state.pieces[ms.units[0]!]!)!.turret !== 'NT' && state.pieces[ms.units[0]!]!.tags['ca'] !== state.pieces[ms.units[0]!]!.tags['vca'] ? ` · ${t('screen.moveComposer.turret', { spine: spineLabel(env, ms.hex, Number(state.pieces[ms.units[0]!]!.tags['ca'])) })}` : ''}
                         </b>
                       </div>
                       {!ms.vehicle.stopped && owner && decision.owner === owner && mode === 'normal' && (() => {
@@ -8760,54 +10189,58 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         };
                         return (
                           <div className="row">
-                            <span>Delay</span>
-                            <span className="mp-ctl" title="Spend MP standing still: one Defensive First Fire chance for the whole Delay; the MP count toward the Bounding First Fire DRM">
+                            <span>{t('screen.moveComposer.delay')}</span>
+                            <span className="mp-ctl" title={t('screen.moveComposer.delayHint')}>
                               {[1, 2, 5, 10].filter((n) => n < left).map((n) => (
                                 <button key={n} onClick={() => go(n)}>{n}</button>
                               ))}
-                              <button onClick={() => go(left)} title="Delay the rest of the MP here">all {left}</button>
-                              <input type="number" min={1} max={left} placeholder="MP" value={delayMp} onChange={(e) => setDelayMp(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ok) go(typed); }} />
-                              <button disabled={!ok} onClick={() => go(typed)}>Go</button>
+                              <button onClick={() => go(left)} title={t('screen.moveComposer.delayAllHint')}>{t('screen.moveComposer.delayAll', { left })}</button>
+                              <input type="number" min={1} max={left} placeholder={t('screen.moveComposer.mp')} value={delayMp} onChange={(e) => setDelayMp(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ok) go(typed); }} />
+                              <button disabled={!ok} onClick={() => go(typed)}>{t('screen.moveComposer.go')}</button>
                             </span>
                           </div>
                         );
                       })()}
                       {mode === 'bffMg' ? (
                         <p className="hint">
-                          Bounding First Fire with the MGs: click the target hex. <a onClick={() => { setMode('normal'); setBffMgs([]); }}>Cancel</a>
+                          {t('screen.moveComposer.bffMg')} <a onClick={() => { setMode('normal'); setBffMgs([]); }}>{t('screen.dialog.cancel')}</a>
                         </p>
                       ) : (
                         <p className="hint wheel-hint">
                           {ms?.vehicle?.stopped && !ms.vehicle.started && (
                             <>
-                              <b>Stopped:</b> right-click the vehicle and <b>Start again (1 MP)</b> before turning the hull or driving on (ASLRB D2.12: a vehicle not in Motion pays a start MP to enter a hex or change its VCA).{' '}
+                              {tx('screen.moveComposer.stoppedHint', { title: <b>{t('screen.moveComposer.stoppedTitle')}</b>, start: <b>{t('screen.vehicleMove.startAgain')}</b> })}{' '}
                             </>
                           )}
-                          Click a green hex ahead to drive on (within the Vehicle Covered Arc). When available, use <b>Enter hex</b> above to choose a destination and spend more than the minimum on entry (SK4 3.3.2). The <b>HULL</b> handles beside the vehicle turn the hull (1 MP per hexspine) and the <b>TURRET</b> ones the turret (free); or click a neighbouring hex outside the arc to turn the hull that way, or press <b>Q</b>/<b>E</b> and <b>A</b>/<b>D</b>. Right-click the vehicle to <b>stop</b>, go <b>CE/BU</b>, fire <b>Bounding First Fire</b> or <b>end the move</b>. Stopped, it may <b>Delay</b> any number of MP in one go (<b>S</b> for 1 MP, or the Delay row above); a vehicle that never stops ends in Motion (SK4 3.3.2).
+                          {t('screen.moveComposer.drive')}{' '}
+                          {tx('screen.moveComposer.enterHex', { enterHex: <b>{t('screen.entryMp.enterHex')}</b> })}{' '}
+                          {tx('screen.moveComposer.turn', { hull: <b>{t('screen.moveComposer.hullHandles')}</b>, turret: <b>{t('screen.moveComposer.turretHandles')}</b>, q: <b>Q</b>, e: <b>E</b>, a: <b>A</b>, d: <b>D</b> })}{' '}
+                          {tx('screen.moveComposer.vehicleMenu', { stop: <b>{t('screen.moveComposer.stop')}</b>, ceBu: <b>{t('screen.moveComposer.ceBu')}</b>, bff: <b>{t('screen.moveComposer.bff')}</b>, end: <b>{t('screen.moveComposer.endTheMove')}</b> })}{' '}
+                          {tx('screen.moveComposer.delayHow', { delay: <b>{t('screen.moveComposer.delay')}</b>, s: <b>S</b> })}
                         </p>
                       )}
                     </>
                   ) : (
                     <>
                       <div className="row">
-                        <span>Moving</span>
+                        <span>{t('screen.moveComposer.moving')}</span>
                         <b>{ms.units.map((u) => pieceLabel(env, state.pieces[u])).join(', ')}</b>
                       </div>
-                      {(ms.assault || ms.doubleTime) && (
+                      {(ms.assault || ms.doubleTime || !!ms.dtUnits?.length) && (
                         <div className="row">
-                          <span>Mode</span>
-                          <b title={ms.assault ? 'SK1 3.3: one hex at most, and the move may not take all of a unit\'s MF; no FFNAM against it' : 'SK1 3.3: +2 MF; the units are CX from the start of the move'}>
-                            {ms.assault ? 'Assault Movement (1 hex, 1 MF kept)' : 'Double Time (+2 MF, CX)'}
+                          <span>{t('screen.moveComposer.mode')}</span>
+                          <b title={ms.assault ? t('screen.moveComposer.assaultHint') : t('screen.moveComposer.doubleTimeHint')}>
+                            {ms.assault ? t('screen.moveComposer.assault') : ms.dtUnits?.length ? `Double Time: ${ms.dtUnits.map((u) => pieceLabel(env, state.pieces[u])).join(', ')} (+2 MF, CX)` : t('screen.moveComposer.doubleTime')}
                           </b>
                         </div>
                       )}
                       <div className="row">
-                        <span>MF left</span>
+                        <span>{t('screen.moveComposer.mfLeft')}</span>
                         <b>
                           {previewMs!.units.length === 1
                             ? previewMfLeft(previewMs!.units[0]!)
                             : previewMs!.units.map((u) => `${pieceLabel(env, state.pieces[u])}: ${previewMfLeft(u)}`).join(' · ')}
-                          {roadBonusEarned(ms) ? ' (+1 for a road step: every hexside so far is a road, SK1 1.1.1)' : ''}
+                          {roadBonusEarned(ms) ? ` ${t('screen.moveComposer.roadBonus')}` : ''}
                         </b>
                       </div>
                       {(() => {
@@ -8818,27 +10251,27 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         const name = (u: PieceId) => pieceLabel(env, state.pieces[u]).replace(/^\S+ /, '');
                         return (
                           <div className="row">
-                            <span>Smoke</span>
+                            <span>{t('screen.moveComposer.smoke')}</span>
                             <b>
                               {tried.length === 0
-                                ? 'not tried yet'
+                                ? t('screen.moveComposer.smokeNotTried')
                                 : tried.length === smokers.length
-                                  ? `tried (once per unit per MPh)`
-                                  : `tried by ${tried.map(name).join(', ')}; ${smokers.filter((u) => !tried.includes(u)).map(name).join(', ')} may still try`}
+                                  ? t('screen.moveComposer.smokeTried')
+                                  : t('screen.moveComposer.smokeTriedBy', { tried: tried.map(name).join(', '), rest: smokers.filter((u) => !tried.includes(u)).map(name).join(', ') })}
                             </b>
                           </div>
                         );
                       })()}
                       {ms.hex && isWoodsRoad(env, ms.hex) && (
                         <div className="row">
-                          <span>Woods-Road</span>
-                          <b>{ms.viaRoad ? 'On the road: no Woods TEM and -1 FFMO vs a firer not seeing it through the trees' : 'In the woods: +1 Woods TEM'}</b>
+                          <span>{t('screen.moveComposer.woodsRoad')}</span>
+                          <b>{ms.viaRoad ? t('screen.moveComposer.woodsRoadRoad') : t('screen.moveComposer.woodsRoadWoods')}</b>
                         </div>
                       )}
                       {ms.hex && isOrchardRoad(env, ms.hex) && (
                         <div className="row">
-                          <span>Orchard-Road</span>
-                          <b>{ms.viaRoad ? 'On the road: -1 FFMO vs a firer whose LOS stays on the road' : 'In the orchard: no FFMO, no road bonus'}</b>
+                          <span>{t('screen.moveComposer.orchardRoad')}</span>
+                          <b>{ms.viaRoad ? t('screen.moveComposer.orchardRoadRoad') : t('screen.moveComposer.orchardRoadOrchard')}</b>
                         </div>
                       )}
                       {ms.bypass &&
@@ -8848,40 +10281,52 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                           const cost = n > 2 ? 2 * b.base : b.base;
                           const exits = legal.filter((a) => a.type === 'move.step' && !a['bypass'] && a['to'] !== b.hex).map((a) => short(a['to'] as string));
                           const enter = env.query('move.stepCost', { ms, to: b.hex }, 0);
+                          const dashOn = dashBypassLine(ms);
                           return (
                             <>
                               <div className="row bypass-row">
-                                <span>Bypass</span>
+                                <span>{t('screen.bypassConfirm.bypass')}</span>
                                 <b>
-                                  {short(b.hex)} · {b.sides.map((k) => `${short(b.hex)}-${short(acrossSideOf(b.hex, k))}`).join(', ')} ({n} hexside{n > 1 ? 's' : ''}) · {cost} MF
+                                  {t('screen.moveComposer.bypass', { hex: short(b.hex), sides: b.sides.map((k) => `${short(b.hex)}-${short(acrossSideOf(b.hex, k))}`).join(', '), count: n, cost })}
                                 </b>
                               </div>
+                              {dashOn ? (
+                                // A Dash in Bypass (ASLRB A4.63; Q&A to A4.63): the move is the declared two-hex Dash, so
+                                // its only next step is out of the Bypass into the end hex, never into the obstacle.
+                                <div className="row bypass-row">
+                                  <span>{t('screen.bypassConfirm.dash')}</span>
+                                  <b>{dashOn}</b>
+                                </div>
+                              ) : (
+                              <>
                               <div className="row bypass-row">
-                                <span>Next in {short(b.hex)}</span>
+                                <span>{t('screen.moveComposer.nextIn', { hex: short(b.hex) })}</span>
                                 <b>
                                   {n === 1
-                                    ? 'a 2nd hexside costs nothing more'
+                                    ? t('screen.moveComposer.bypass2nd')
                                     : n === 2
-                                      ? `a 3rd hexside doubles ${short(b.hex)}'s Bypass to ${2 * b.base} MF: +${b.base} MF (ASLRB A4.31)`
-                                      : 'further hexsides cost nothing more (the doubling is paid)'}
+                                      ? t('screen.moveComposer.bypass3rd', { hex: short(b.hex), mf: 2 * b.base, base: b.base })
+                                      : t('screen.moveComposer.bypassMore')}
                                 </b>
                               </div>
                               <div className="row bypass-row">
-                                <span>Must leave</span>
+                                <span>{t('screen.moveComposer.mustLeave')}</span>
                                 <b>
-                                  may not end its move in Bypass (ASLRB A4.32): enter {short(b.hex)} ({enter} MF){exits.length ? ` or step to ${exits.join(' or ')}` : ''}
+                                  {exits.length ? t('screen.moveComposer.mustLeaveOr', { hex: short(b.hex), mf: enter, exits: exits.join(t('screen.dcHover.or')) }) : t('screen.moveComposer.mustLeaveEnter', { hex: short(b.hex), mf: enter })}
                                 </b>
                               </div>
+                              </>
+                              )}
                             </>
                           );
                         })()}
                       {stuck && (
                         <div className="stuck">
                           <span className="muted">
-                            {stuck.spent.map((u) => pieceLabel(env, state.pieces[u])).join(', ')} {stuck.spent.length > 1 ? 'have' : 'has'} no MF left for any hex from here.
+                            {t('screen.moveComposer.stuck', { units: stuck.spent.map((u) => pieceLabel(env, state.pieces[u])).join(', '), count: stuck.spent.length })}
                           </span>
                           <button onClick={() => run({ type: 'move.stopUnits', units: stuck.spent })}>
-                            Leave {stuck.spent.length > 1 ? 'them' : 'it'} here, go on with {stuck.rest.map((u) => pieceLabel(env, state.pieces[u])).join(', ')}
+                            {t('screen.moveComposer.leaveStuck', { rest: stuck.rest.map((u) => pieceLabel(env, state.pieces[u])).join(', '), count: stuck.spent.length })}
                           </button>
                         </div>
                       )}
@@ -8891,10 +10336,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         if (exits.length)
                           return (
                             <div className="row">
-                              <span>Exit the map</span>
+                              <span>{t('screen.vehicleMove.exit')}</span>
                               <span className="mp-ctl">
                                 {exits.map((a) => (
-                                  <button key={a['unit'] as string} onClick={() => run(a)} title="Leave the map here (costs the MF of entering the offboard hex)">
+                                  <button key={a['unit'] as string} onClick={() => run(a)} title={t('screen.moveComposer.exitUnitHint')}>
                                     {pieceLabel(env, state.pieces[a['unit'] as string])}
                                   </button>
                                 ))}
@@ -8904,63 +10349,63 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                         const err = ms.hex && owner && exitHexes(env, owner)?.has(ms.hex) ? plain(session.check({ type: 'move.exit', unit: ms.units[0]! })) : null;
                         return err ? (
                           <div className="row">
-                            <span>Exit the map</span>
+                            <span>{t('screen.vehicleMove.exit')}</span>
                             <span className="muted">{err}</span>
                           </div>
                         ) : null;
                       })()}
                       {ms.manhandle ? (
                         <p className="hint wheel-hint">
-                          Manhandling <b>{pieceLabel(env, state.pieces[ms.manhandle.gun])}</b>: click a green hex to push it there (double MF, a DR against M{gunDef(env, state.pieces[ms.manhandle.gun]!)?.m}). Right-click the stack to <b>end its move</b>.
+                          {tx('screen.moveComposer.manhandle', { gun: <b>{pieceLabel(env, state.pieces[ms.manhandle.gun])}</b>, m: gunDef(env, state.pieces[ms.manhandle.gun]!)?.m ?? '', end: <b>{t('screen.moveComposer.endItsMove')}</b> })}
                           {(() => {
-                            // Full ASL: the DRM every push of this stack takes whatever the hex (Labor, B24.8; CX, A4.51), and the roadblock's.
+                            // Full ASL: the DRM every push of this stack takes whatever the hex (Labor, B24.8; CX, A4.51; the other pushers and a Low Ammo counter, C10.3), and the roadblock's.
                             if (!ms.hex) return null;
                             const standing = env
                               .explain('manhandle.drm', { gun: ms.manhandle!.gun, units: ms.units, from: ms.hex, to: ms.hex, cost: 0 }, 0)
-                              .trace.filter((t) => !t.suppressedBy && t.label && /^asl\.manhandle\.(labor|cx)$/.test(t.id))
+                              .trace.filter((t) => !t.suppressedBy && t.label && /^asl\.manhandle\.(labor|cx|helpers|lowAmmo)$/.test(t.id))
                               .map((t) => t.label!);
-                            const roadblock = fullAslRules ? ' A known roadblock hexside crossed adds +2 (ASLRB C10.3).' : '';
-                            return standing.length || roadblock ? <> Every push here: {standing.length ? standing.join(', ') : 'no Labor or CX'}.{roadblock}</> : null;
+                            const roadblock = fullAslRules ? ` ${t('screen.moveComposer.pushRoadblock')}` : '';
+                            return standing.length || roadblock ? <> {t('screen.moveComposer.everyPush', { drms: standing.length ? standing.join(', ') : t('screen.moveComposer.noLaborCx') })}{roadblock}</> : null;
                           })()}
                         </p>
                       ) : mode === 'dash' ? (
                         dashTo ? (
-                          <p className="hint wheel-hint">Dash to {hexLabel(dashTo)} (ASLRB A4.63): two road hexes lead there; click the amber road hex to cross. The stack steps into it at once, and its next step can only be {hexLabel(dashTo)}. Another amber hex changes the end hex; Esc goes back.</p>
+                          <p className="hint wheel-hint">{t('screen.moveComposer.dashTo', { hex: hexLabel(dashTo) })}</p>
                         ) : (
-                          <p className="hint wheel-hint">Dash (ASLRB A4.63): click an amber hex beyond the road to declare the Dash there; the stack steps into the road at once, and its next step can only be that hex. Esc to cancel.</p>
+                          <p className="hint wheel-hint">{t('screen.moveComposer.dash')}</p>
                         )
                       ) : mode === 'normal' ? (
-                        <p className="hint wheel-hint">Click green hexes to move{owner && exitHexes(env, owner)?.size ? '; from a violet hex the stack can leave the map (Exit the map, above)' : ''}. Right-click the stack to <b>end its move</b>{ms.units.length > 1 ? ', leave some units behind (tick them first)' : ''}, fire Smoke, place a DC, recover a SW or exit the map.</p>
+                        <p className="hint wheel-hint">{owner && exitHexes(env, owner)?.size ? t('screen.moveComposer.clickExit') : t('screen.moveComposer.click')} {tx(ms.units.length > 1 ? 'screen.moveComposer.menuLeave' : 'screen.moveComposer.menu', { end: <b>{t('screen.moveComposer.endItsMove')}</b> })}</p>
                       ) : mode === 'smoke' ? (
                         (() => {
                           // Read only: the throwers are picked by their handles on the moving stack and the targets by
                           // their hexes on the map (a hex of several Locations asks which on its wheel).
                           const next = smokeThrower();
-                          const kindName = smokeKind === 'wp' ? 'WP' : 'Smoke';
+                          const kindName = smokeKind === 'wp' ? t('screen.smoke.wp') : t('screen.smoke.smoke');
                           const cost = smokePlan.some((t) => env.query('move.smokeAdjacent', { ms, target: t.target, loc: smokeTargetLoc(env, ms, t) }, t.target !== ms.hex)) ? 2 : 1;
                           return (
                             <div className="hint smoke-plan">
                               {smokePlan.length > 0 && (
                                 <p>
-                                  Throwing together, {cost} MF for the whole stack: {smokePlan.map((t) => throwLine(env, ms, t, grenadeLoc)).join(' · ')}. The defender may fire at the stack once all are rolled.
+                                  {t('screen.moveComposer.smokePlan', { mf: cost, throws: smokePlan.map((x) => throwLine(env, ms, x, grenadeLoc)).join(' · ') })}
                                 </p>
                               )}
                               {next && (
                                 <p>
-                                  Click the {kindName} target hex (amber) for <b>{pieceLabel(env, state.pieces[next]).replace(/^\S+ /, '')}</b> ({kindName} dr ≤ {grenadeNeed(env, next, smokeKind)}){fullAslRules ? ': 1 MF into the stack\'s own Location, 2 MF into any other' : ': 1 MF in this hex, 2 MF next to it'}, for the whole stack.
-                                  {smokeThrowers().length > 1 ? ' Another unit throws next when its handle by the stack is clicked.' : ''}
-                                  {smokePlan.length === 0 && moreThrowers(env, ms, [{ unit: next, target: ms.hex! }]) ? ' Other units may then throw for the same MF (ASLRB A4.2).' : ''}
-                                  {fullAslRules ? ' The wheel\'s "Smoke…" and "WP…" change the kind of the next throw.' : ''}
-                                  {' '}A hex the grenades cannot reach says why; Esc goes back to moving.
+                                  {tx(fullAslRules ? 'screen.moveComposer.smokeNextAsl' : 'screen.moveComposer.smokeNext', { kind: kindName, unit: <b>{pieceLabel(env, state.pieces[next]).replace(/^\S+ /, '')}</b>, need: grenadeNeed(env, next, smokeKind) })}
+                                  {smokeThrowers().length > 1 ? ` ${t('screen.moveComposer.smokeAnother')}` : ''}
+                                  {smokePlan.length === 0 && moreThrowers(env, ms, [{ unit: next, target: ms.hex! }]) ? ` ${t('screen.moveComposer.smokeOthers')}` : ''}
+                                  {fullAslRules ? ` ${t('screen.moveComposer.smokeKinds')}` : ''}
+                                  {' '}{t('screen.moveComposer.smokeReach')}
                                 </p>
                               )}
-                              {smokePlan.length > 0 && <p>THROW, by the stack on the map, rolls them; Esc takes them back.</p>}
+                              {smokePlan.length > 0 && <p>{t('screen.moveComposer.smokeThrow')}</p>}
                             </div>
                           );
                         })()
                       ) : (
                         <p className="hint">
-                          Click the DC target hex (amber; an enemy AFV there is the target). <a onClick={() => setMode('normal')}>Cancel</a>
+                          {t('screen.moveComposer.dcTarget')} <a onClick={() => setMode('normal')}>{t('screen.dialog.cancel')}</a>
                         </p>
                       )}
                     </>
@@ -8970,15 +10415,18 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
 
               {decision.kind === 'phase' && phase === 'RPh' && (
                 <div className="composer">
-                  <p className="hint wheel-hint">Right-click a stack with broken units to rally them, recover weapons or pass items.</p>
+                  <p className="hint wheel-hint">{t('screen.rallyComposer.hint')}</p>
                   <ul className="rally-list">
+                    {/* A Commissar's rallies are owed, not optional (ASLRB A25.221, A25.222). */}
+                    {fullAslRules && commissarDutyLines(env, decision.owner).map((line, i) => <li key={`c${i}`}>{line}</li>)}
                     {legal
                       .filter((a) => a.type === 'rally.selfRally' || a.type === 'rally.rally')
+                      .filter((a) => !fullAslRules || !commissarOwes(env, decision.owner, a['unit'] as string))
                       .map((a, i) => (
                         <li key={i}>
                           {a.type === 'rally.selfRally'
-                            ? `${rallyName(a['unit'] as string, true)} may self-rally`
-                            : `${pieceLabel(env, state.pieces[a['leader'] as string])} can rally ${rallyName(a['unit'] as string, true)}`}
+                            ? t('screen.rallyComposer.selfRally', { unit: rallyName(a['unit'] as string, true) })
+                            : t('screen.rallyComposer.rally', { leader: pieceLabel(env, state.pieces[a['leader'] as string]), unit: rallyName(a['unit'] as string, true) })}
                         </li>
                       ))}
                   </ul>
@@ -8990,44 +10438,46 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                   {routing ? (
                     <>
                       <div className="row">
-                        <span>Routing</span>
+                        <span>{t('screen.routComposer.routing')}</span>
                         <b>{[routing.unit, ...routing.escort].map((u) => pieceLabel(env, state.pieces[u])).join(', ')}</b>
                       </div>
                       <div className="row">
-                        <span>MF left</span>
+                        <span>{t('screen.moveComposer.mfLeft')}</span>
                         <b>{routMfLeft(env, routing.unit)}</b>
                       </div>
                       <div className="stuck">
                         <span className="muted">
                           {routChoosing
-                            ? 'Its destination is re-figured from here (ASLRB A10.51; the log says why): designate the new one, a lit hex on the map (a building level by its handle) or from its wheel.'
+                            ? t('screen.routComposer.refigured')
                             : canStopRout
-                            ? 'It may end its rout here, or go straight on into another building or woods hex (SK1 3.6).'
+                            ? t('screen.routComposer.mayStop')
                             : !routing.sheltered
-                              ? NO_SHELTER
+                              ? t(NO_SHELTER)
                               : routStopWhy
-                                ? `${routStopWhy}. Click an amber hex to rout on.`
-                                : `It has not reached a building or woods hex it may end in (${routEndNames}marked ROUT END): click an amber hex to rout on. Open Ground in the view of an enemy able to fire means Interdiction.`}
+                                ? t('screen.routComposer.stopWhy', { why: routStopWhy })
+                                : routEndNames
+                                  ? t('screen.routComposer.notReachedEnds', { ends: routEndNames })
+                                  : t('screen.routComposer.notReached')}
                         </span>
-                        {canStopRout && <button onClick={() => run({ type: 'rout.stop', unit: routing.unit })}>Stop here</button>}
+                        {canStopRout && <button onClick={() => run({ type: 'rout.stop', unit: routing.unit })}>{t('screen.routComposer.stopHere')}</button>}
                         {legal.some((x) => x.type === 'rout.endHere' && x['unit'] === routing.unit) && (
-                          <button title="Reduced to a HS by the minefield: it may continue its rout, or end it here (ASLRB B28.413)" onClick={() => run({ type: 'rout.endHere', unit: routing.unit })}>
-                            End rout here
+                          <button title={t('screen.routComposer.endHereHint')} onClick={() => run({ type: 'rout.endHere', unit: routing.unit })}>
+                            {t('screen.routComposer.endHere')}
                           </button>
                         )}
                       </div>
                     </>
                   ) : routChoosing ? (
                     <p className="hint wheel-hint">
-                      First designate its destination (ASLRB A10.51): the legal ones are lit with their MF, a building level by the handle on its hex. Point at one to see the way there and where Interdiction could fall; click it to designate. It must then attempt to reach it: the amber hexes are the steps that still can.
+                      {t('screen.routComposer.designate')}
                     </p>
                   ) : routShown && !routShown.ends ? (
-                    <p className="hint wheel-hint">{NO_SHELTER}</p>
+                    <p className="hint wheel-hint">{t(NO_SHELTER)}</p>
                   ) : (
                     <p className="hint wheel-hint">
-                      Units marked <b className="must">must rout</b> have to go (red on the map). Click a broken unit and then an amber hex to walk it one hex at a time, or right-click its hex. It must make for the nearest building or woods (marked ROUT END): the way there is yours to choose. Point at a hex to see why it is barred.
+                      {tx('screen.routComposer.hint', { must: <b className="must">{t('screen.routComposer.mustRout')}</b> })}
                       {[...selected].filter((id) => routs.some((r) => r.unit === id && !r.done) && defOf(env, state.pieces[id]!).kind !== 'leader').length > 1 && (
-                        <> <b>Broken units rout one at a time</b> (SK1 3.6; only a leader may go with one): the first selected that can step into the hex you click sets off, and the others wait until its rout is over.</>
+                        <> {tx('screen.routComposer.oneAtATime', { title: <b>{t('screen.routComposer.oneAtATimeTitle')}</b> })}</>
                       )}
                     </p>
                   )}
@@ -9038,69 +10488,68 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                           {pieceLabel(env, state.pieces[r.unit])} <span className="muted">({hexLabel(hexOfId(state, r.unit) ?? '')})</span>
                         </button>
                         <span className="rout-status">
-                          {r.done ? 'done' : routing?.unit === r.unit ? 'routing — not over yet' : r.must && r.reason ?`must rout — ${routReason(r.reason)}` : r.cannot ? `stays — ${r.cannot === 'noDm' ? 'no DM' : 'in Melee'}` : 'may rout'}
+                          {r.done ? t('screen.routComposer.done') : routing?.unit === r.unit ? t('screen.routComposer.notOver') : r.must && r.reason ? t('screen.routComposer.mustRoutReason', { reason: routReason(r.reason) }) : r.cannot ? (r.cannot === 'noDm' ? t('screen.routComposer.staysNoDm') : t('screen.routComposer.staysMelee')) : t('screen.routComposer.mayRout')}
                         </span>
                         {!r.done && !routing && selected.has(r.unit) && routEscorts(env, r.unit).length > 0 && (
                           <span className="escorts">
                             {routEscorts(env, r.unit).map((l) => (
-                              <label key={l} className="check" title="A Good Order leader may rout with the unit: his DRM helps the Interdiction MC, but he dies if it fails (SK1 3.6)">
-                                <input type="checkbox" checked={selected.has(l)} onChange={() => togglePiece(l)} /> {pieceLabel(env, state.pieces[l])} goes along
+                              <label key={l} className="check" title={t('screen.routComposer.escortHint')}>
+                                <input type="checkbox" checked={selected.has(l)} onChange={() => togglePiece(l)} /> {t('screen.routComposer.goesAlong', { leader: pieceLabel(env, state.pieces[l]) })}
                               </label>
                             ))}
                           </span>
                         )}
                       </li>
                     ))}
-                    {routs.length === 0 && <li className="muted">No broken units</li>}
+                    {routs.length === 0 && <li className="muted">{t('screen.routComposer.noBroken')}</li>}
                   </ul>
                   {!routing && legal.some((a) => a.type === 'rout.step' && a['lowCrawl'] && (selected.size === 0 || selected.has(a['unit'] as string))) && (
-                    <label className="check" title="A rout of one hex that takes the whole MF allotment and cannot be Interdicted; it must still head for the nearest building or woods (SK1 3.6)">
-                      <input type="checkbox" checked={lowCrawl} onChange={() => setLowCrawl(!lowCrawl)} /> Low Crawl
-                      {lowCrawl && <span className="muted"> — clicking an amber hex Low Crawls there</span>}
+                    <label className="check" title={t('screen.routComposer.lowCrawlHint')}>
+                      <input type="checkbox" checked={lowCrawl} onChange={() => setLowCrawl(!lowCrawl)} /> {t('screen.routComposer.lowCrawl')}
+                      {lowCrawl && <span className="muted"> {t('screen.routComposer.lowCrawlOn')}</span>}
                     </label>
                   )}
                 </div>
               )}
 
               {decision.kind === 'phase' && phase === 'APh' && (
-                <p className="hint wheel-hint">Select units (click them, or right-click the stack and choose <b>Advance…</b>) and click an adjacent green hex.</p>
+                <p className="hint wheel-hint">{tx('screen.advanceComposer.hint', { label: <b>{t('screen.advanceWheel.advance')}</b> })}</p>
               )}
 
               {decision.kind === 'ccHex' && (
                 <p className="hint wheel-hint">
-                  Right-click a Close Combat hex (red on the map) and choose <b>Begin Close Combat</b>: {legal.filter((a) => a['hex']).map((a) => hexLabel(a['hex'] as string)).join(', ')}. You choose the order.
+                  {tx('screen.ccComposer.hex', { label: <b>{t('screen.ccWheel.begin')}</b>, hexes: legal.filter((a) => a['hex']).map((a) => hexLabel(a['hex'] as string)).join(', ') })}
                 </p>
               )}
 
               {decision.kind === 'ccAnnounce' && (
                 <p className="hint wheel-hint">
-                  Before the declarations in {hexLabel(String(decision.data?.['hex'] ?? ''))}, announce in the panel: drag a unit into your Withdraw zone to Withdraw from Melee (ASLRB A11.2), a leader into the solo zone to attack alone (A11.14). A broken unit must Withdraw (A11.16).
+                  {t('screen.ccComposer.announce', { hex: hexLabel(String(decision.data?.['hex'] ?? '')) })}
                 </p>
               )}
 
               {decision.kind === 'ccWithdraw' && (
                 <p className="hint wheel-hint">
-                  {decision.data?.['reason'] === 'infiltration' ? 'Infiltration (ASLRB A11.22): ' : 'The Close Combat is over: '}drag a unit into your Withdraw zone (or click it there), then click its Location on the map; the Accessible ones are lit.
+                  {decision.data?.['reason'] === 'infiltration' ? t('screen.ccComposer.withdrawInfiltration') : t('screen.ccComposer.withdraw')}
                 </p>
               )}
 
               {decision.kind === 'ccArrange' && (
                 <p className="hint wheel-hint">
-                  Before the Close Combat in {hexLabel(String(decision.data?.['hex'] ?? ''))}, you may drag a leader onto one of your squads in the panel: he attacks and defends with the unit he is stacked on.
+                  {t('screen.ccComposer.arrange', { hex: hexLabel(String(decision.data?.['hex'] ?? '')) })}
                 </p>
               )}
 
               {decision.kind === 'ccDeclare' && (
                 <p className="hint wheel-hint">
-                  {ccStateOf(env)?.mph ? <><b>Infantry Overrun CC (A4.152)</b>, in the MPh: </> : null}
-                  Drag your units and their targets into attack groups in the panel, then lock them in. Each unit attacks once and is attacked once (SK1 3.8).
+                  {ccStateOf(env)?.mph ? tx('screen.ccComposer.declareOvr', { title: <b>{t('screen.ccComposer.ovrTitle')}</b> }) : t('screen.ccComposer.declare')}
                   {pillboxCcNote() && <> {pillboxCcNote()}</>}
                 </p>
               )}
 
               {decision.kind === 'phase' && (
                 <p className="hint end-hint">
-                  {endBlocked ? <span className="must">{endBlocked}</span> : <>Press <b>{phase === 'RPh' || phase === 'RtPh' ? 'Done' : 'End phase'}</b> in the top bar.</>}
+                  {endBlocked ? <span className="must">{endBlocked}</span> : tx('screen.endHint.press', { label: <b>{phase === 'RPh' || phase === 'RtPh' ? t('screen.phase.done') : t('screen.phase.end')}</b> })}
                 </p>
               )}
             </section>
@@ -9111,18 +10560,21 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         {secretFortList && (
           <details className="panel small fortified-list" open>
             <summary>
-              <b className={`nat nat-${secretFortList.side}`}>{sideName(secretFortList.side)}</b> fortified {secretFortList.locations ? `Location${secretFortList.locations.length === 1 ? '' : 's'}` : `building${secretFortList.buildings.length === 1 ? '' : 's'}`} <span className="muted">{fortOpen ? '(SSR)' : '(secret)'}</span>
+              {secretFortList.locations
+                ? tx('screen.fortList.locations', { side: <b className={`nat nat-${secretFortList.side}`}>{sideName(secretFortList.side)}</b>, count: secretFortList.locations.length })
+                : tx('screen.fortList.buildings', { side: <b className={`nat nat-${secretFortList.side}`}>{sideName(secretFortList.side)}</b>, count: secretFortList.buildings.length })}{' '}
+              <span className="muted">{fortOpen ? t('screen.fortList.ssr') : t('screen.fortList.secret')}</span>
             </summary>
             <ul>
               {secretFortList.locations
                 ? secretFortList.locations.map((loc) => (
                     <li key={loc}>
-                      {fortLocLabel(loc)}{!fortOpen && <span className="muted">{(secretFortList.revealedLocs ?? []).includes(loc) ? ' · revealed' : ' · hidden'}</span>}
+                      {fortLocLabel(loc)}{!fortOpen && <span className="muted">{` · ${(secretFortList.revealedLocs ?? []).includes(loc) ? t('screen.fortList.revealed') : t('screen.fortList.hidden')}`}</span>}
                     </li>
                   ))
                 : secretFortList.buildings.map((b) => (
                     <li key={b}>
-                      Building {buildingLabel(b)}{!fortOpen && <span className="muted">{secretFortList.revealed.includes(b) ? ' · revealed' : ' · hidden'}</span>}
+                      {t('screen.fortList.building', { building: buildingLabel(b) })}{!fortOpen && <span className="muted">{` · ${secretFortList.revealed.includes(b) ? t('screen.fortList.revealed') : t('screen.fortList.hidden')}`}</span>}
                     </li>
                   ))}
             </ul>
@@ -9135,7 +10587,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             selected={selectedHex === connection}
             onSelect={() => { setSelectedHex(connection); setSelected(new Set()); }}
             actions={[
-              ...(placing && picked && !isSw(picked) ? [{ label: `Set up ${pieceLabel(env, state.pieces[picked])} here`, run: () => place(picked, connection) }] : []),
+              ...(placing && picked && !isSw(picked) ? [{ label: t('screen.connection.setUpHere', { unit: pieceLabel(env, state.pieces[picked]) }), run: () => place(picked, connection) }] : []),
               ...connectionActions(),
             ]}
           />
@@ -9159,7 +10611,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
             logPinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
           }}
         >
-          <h3>Log</h3>
+          <h3>{t('screen.log.title')}</h3>
           <LogSections sections={sections} sideName={sideName} losReview={losReview} onLosReview={setLosReview} />
         </section>
       </aside>
@@ -9172,86 +10624,117 @@ function hexOfId(state: { pieces: Record<string, Piece> }, id: string) {
   return p?.loc.kind === 'hex' ? p.loc.hex : '';
 }
 
+/** A Multiple Hits option's To Kill result, as the choice names it (ASLRB C3.8). */
+const TK_RESULT_KEY = {
+  kill: 'screen.multipleHit.tk.kill',
+  shock: 'screen.multipleHit.tk.shock',
+  immobilized: 'screen.multipleHit.tk.immobilized',
+  possibleShock: 'screen.multipleHit.tk.possibleShock',
+  stun: 'screen.multipleHit.tk.stun',
+  none: 'screen.multipleHit.tk.none',
+  dud: 'screen.multipleHit.tk.dud',
+} as const satisfies Record<string, MessageKey>;
+
 function decisionTitle(kind: string, phase: string, fortifyOpen = false, endingMove = false, fortifyByLoc = false, appear: 'all' | 'some' | 'none' = 'none') {
   switch (kind) {
     case 'firstFire':
-      return endingMove ? 'Move over: Defensive First Fire?' : 'Defensive First Fire?';
+      return endingMove ? t('screen.decisionTitle.firstFireEnding') : t('screen.decisionTitle.firstFire');
     case 'rofResidual':
-      return 'Keep ROF, or leave Residual FP?';
+      return t('screen.decisionTitle.rofResidual');
     case 'concealRtPh':
-      return 'Rout Phase: drop concealment?';
+      return t('screen.decisionTitle.concealRtph');
     case 'motionFacing':
-      return 'In Motion: face which way?';
+      return t('screen.decisionTitle.motionFacing');
     case 'setup':
-      return 'Scenario setup';
+      return t('screen.decisionTitle.setup');
     case 'offboardSetup':
       // Units that appear on map hexes (ASLRB A2.51) are set up on the map, not offboard.
-      return appear === 'all' ? 'Set up reinforcements on the map' : appear === 'some' ? 'Set up reinforcements' : 'Set up reinforcements offboard';
+      return appear === 'all' ? t('screen.decisionTitle.appearAll') : appear === 'some' ? t('screen.decisionTitle.appearSome') : t('screen.decisionTitle.offboard');
     case 'fortify':
-      if (fortifyByLoc) return fortifyOpen ? 'Fortify Locations' : 'Fortify Locations (secret)';
-      return fortifyOpen ? 'Fortify a building' : 'Fortify buildings (secret)';
+      if (fortifyByLoc) return fortifyOpen ? t('screen.decisionTitle.fortifyLocs') : t('screen.decisionTitle.fortifyLocsSecret');
+      return fortifyOpen ? t('screen.decisionTitle.fortifyBuilding') : t('screen.decisionTitle.fortifyBuildingsSecret');
     case BREACH_SIDE_DECISION:
-      return 'Breach: which hexside?';
+      return t('screen.decisionTitle.breach');
     case WIRE_DROP_DECISION:
-      return 'Wire: leave PP on top?';
+      return t('screen.decisionTitle.wire');
     case CZ_OVR_DECISION:
-      return 'Detection: overrun the SMC or go back?';
+      return t('screen.decisionTitle.czOvr');
     case OVR_EVADE:
-      return 'Overrun: stay or slip away?';
+      return t('screen.decisionTitle.ovrEvade');
     case OVR_PLACE:
-      return 'Overrun: where does the SMC go?';
+      return t('screen.decisionTitle.ovrPlace');
+    case BORE_SIGHT_DECISION:
+      return t('screen.decisionTitle.boreSight');
+    case BOMBARD_DECISION:
+      return t('screen.decisionTitle.bombard');
     case SNIPER_PLACE_DECISION:
-      return 'Place the Sniper counter (A14.2)';
+      return t('screen.decisionTitle.sniperPlace');
     case SNIPER_REPOSITION_DECISION:
-      return 'Reposition the Sniper counter (A14.2)';
+      return t('screen.decisionTitle.sniperReposition');
     case SNIPER_CHOICE_DECISION:
-      return 'Choose the Sniper\'s target (A14.2)';
+      return t('screen.decisionTitle.sniperChoice');
     case MANDATORY_TPBF:
-      return 'Mandatory TPBF (A8.312)';
+      return t('screen.decisionTitle.tpbf');
+    case FIRE_LANE_ORDER_DECISION:
+      return 'Fire Lanes: which attacks next? (A9.222)';
     case BLAZE_ESCAPE_DECISION:
-      return 'Blaze: leave or stay?';
+      return t('screen.decisionTitle.blaze');
     case VOL_BREAK_DECISION:
-      return 'Rout Phase: break voluntarily? (A10.41)';
+      return t('screen.decisionTitle.volBreak');
     case 'scatterPlan':
-      return 'Stacks and rendezvous hexes';
+      return t('screen.decisionTitle.scatterPlan');
     case 'scatterRoll':
-      return 'Scatter the next group';
+      return t('screen.decisionTitle.scatterRoll');
     case 'entryGroups':
-      return 'Entry groups (secret)';
+      return t('screen.decisionTitle.entryGroups');
     case 'entryTurns':
-      return 'Entry turns (secret)';
+      return t('screen.decisionTitle.entryTurns');
     case 'secretLength':
-      return 'Game length (secret)';
+      return t('screen.decisionTitle.secretLength');
     case 'entryStretch':
-      return 'Where the force enters';
+      return t('screen.decisionTitle.entryStretch');
     case 'ccHex':
-      return 'Close Combat order';
+      return t('screen.decisionTitle.ccHex');
     case 'acqChoice':
-      return 'Acquired Target';
+      return t('screen.decisionTitle.acq');
+    case 'asl.oba.cancelChoice':
+      return t('screen.decisionTitle.obaCancel');
+    case 'asl.oba.preRegister':
+      return t('screen.decisionTitle.obaPreReg');
+    case 'asl.creeping.record':
+      return t('screen.decisionTitle.creepRecord');
+    case 'asl.creeping.correct':
+      return t('screen.decisionTitle.creepCorrect');
+    case 'asl.plane.mistake':
+      return t('screen.decisionTitle.planeMistake');
     case 'ccAnnounce':
-      return 'Announce Withdrawals for Close Combat';
+      return t('screen.decisionTitle.ccAnnounce');
     case 'ccWithdraw':
-      return 'Withdraw from Close Combat';
+      return t('screen.decisionTitle.ccWithdraw');
     case 'ccArrange':
-      return 'Arrange leaders for Close Combat';
+      return t('screen.decisionTitle.ccArrange');
     case 'ccDeclare':
-      return 'Declare Close Combat';
+      return t('screen.decisionTitle.ccDeclare');
     case 'asl.surrender':
-      return 'Surrender: take the prisoners, or refuse (A20.21, A20.3)';
+      return t('screen.decisionTitle.surrender');
+    case MULTIPLE_HIT_DECISION:
+      return t('screen.decisionTitle.multipleHit');
+    case GUN_DUEL_DECISION:
+      return t('screen.decisionTitle.gunDuel');
     case 'asl.hobHarden':
-      return 'Heat of Battle: Battle Harden, or refuse? (A15.3)';
+      return t('screen.decisionTitle.hobHarden');
     case 'asl.integrityRegain':
-      return 'Battlefield Integrity: attempt to regain ELR? (A16.3)';
+      return t('screen.decisionTitle.integrity');
     case 'asl.berserkKeep':
-      return 'Berserk: which SW does it keep? (A15.431)';
+      return t('screen.decisionTitle.berserkKeep');
     case 'asl.captureChoice':
-      return 'Capture: give up one unit (A20.22)';
+      return t('screen.decisionTitle.capture');
     case 'asl.escape':
-      return 'Escape: the prisoners try (A20.55)';
+      return t('screen.decisionTitle.escape');
     case 'asl.guardChoice':
-      return 'Prisoners: which unit guards them? (A20.5)';
+      return t('screen.decisionTitle.guard');
     case 'asl.rearmChoice':
-      return 'Rearm as which counter? (A20.551)';
+      return t('screen.decisionTitle.rearm');
     default:
       return PHASE_NAME[phase] ?? phase;
   }
@@ -9264,7 +10747,7 @@ function provisionalChart(env: QueryEnv, p: Piece): string | null {
   const prov = force?.setup.kind === 'enter' ? force.setup.provisional : undefined;
   if (!prov || typeof prov === 'string' || !('drAtMost' in prov)) return null;
   return Object.entries(prov.drAtMost)
-    .map(([turn, dr]) => `${dr} on Turn ${turn}`)
+    .map(([turn, dr]) => t('screen.reinf.drOnTurn', { dr, turn }))
     .join(', ');
 }
 
@@ -9278,7 +10761,7 @@ function provisionalTimes(env: QueryEnv, p: Piece): number | null {
 /** Reinforcements still to come (not yet set up offboard, nor exited), by side, turn and edge. */
 function Reinforcements({ env, sideName, viewer }: { env: QueryEnv; sideName(s?: string): string; viewer: SideId | null }) {
   const due = Object.values(env.state.pieces)
-    .filter((p) => p.loc.kind === 'offboard' && !p.loc.hex && p.loc.edge !== 'exited' && p.tags['entryTurn'] !== undefined)
+    .filter((p) => p.loc.kind === 'offboard' && !p.loc.hex && !hasLeftMap(p) && p.tags['entryTurn'] !== undefined)
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   // Groups whose turn and edge are a secret (SSR) are only counted, by side.
   const waiting = due.filter((p) => isVisibleTo(env, p, viewer));
@@ -9305,7 +10788,7 @@ function Reinforcements({ env, sideName, viewer }: { env: QueryEnv; sideName(s?:
   }
   return (
     <section className="panel reinforcements">
-      <h3>Reinforcements</h3>
+      <h3>{t('screen.reinf.title')}</h3>
       {[...groups].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, list]) => {
         const [turn, side, edge] = k.split('|');
         const counts = new Map<string, number>();
@@ -9328,24 +10811,24 @@ function Reinforcements({ env, sideName, viewer }: { env: QueryEnv; sideName(s?:
               className="when"
               title={
                 bySsr
-                  ? 'Enters only when its special rule brings it in (see the briefing)'
+                  ? t('screen.reinf.bySsrHint')
                   : orderTurns
-                    ? `${orderRule?.rule ?? 'SSR'}: the order of entry dr decides the turn`
+                    ? t('screen.reinf.orderHint', { rule: orderRule?.rule ?? t('screen.setupHide.ssr') })
                     : provisional
                       ? chart
-                        ? `Enters on a dr ≤ ${chart}`
+                        ? t('screen.reinf.chartDrHint', { chart })
                         : times
-                          ? `From Turn ${from}: enters on a dr < ${times} × the current Turn number, rolled in its side's Rally Phase`
-                          : `From Turn ${from}: enters on a dr < the current Turn number`
+                          ? t('screen.reinf.timesHint', { from: String(from), times })
+                          : t('screen.reinf.turnHint', { from: String(from) })
                       : waitsOnFire
-                        ? `${afterFire!.rule ?? 'SSR'}: enters on the turn after the first ${sideName(afterFire!.firedBy)} fire attack`
+                        ? t('screen.reinf.afterFireHint', { rule: afterFire!.rule ?? t('screen.setupHide.ssr'), side: sideName(afterFire!.firedBy) })
                         : undefined
               }
             >
-              {bySsr ? 'SSR' : orderTurns ? `T${orderTurns.join('/')} dr` : provisional ? `T${from}+ dr` : waitsOnFire ? 'after fire' : `T${turn}`}
+              {bySsr ? t('screen.setupHide.ssr') : orderTurns ? t('screen.reinf.turnDr', { turn: orderTurns.join('/') }) : provisional ? t('screen.reinf.fromDr', { from: String(from) }) : waitsOnFire ? t('screen.reinf.afterFire') : t('screen.reinf.turn', { turn: turn ?? '' })}
             </span>
             <span>
-              <b className={`nat nat-${side}`}>{sideName(side)}</b> · {edge!.startsWith('@') ? appearWords(edge!.slice(1)) : edgeWords(edge!) === 'any' ? 'any edge' : `${edgeWords(edge!)} edge`}:{' '}
+              <b className={`nat nat-${side}`}>{sideName(side)}</b> · {edge!.startsWith('@') ? appearWords(edge!.slice(1)) : edgeWords(edge!) === 'any' ? t('screen.reinf.anyEdge') : t('screen.reinf.edge', { edge: edgeWords(edge!) })}:{' '}
               <span className="muted">{[...counts].map(([l, n]) => (n > 1 ? `${n}× ${l}` : l)).join(', ')}</span>
             </span>
           </div>
@@ -9353,19 +10836,19 @@ function Reinforcements({ env, sideName, viewer }: { env: QueryEnv; sideName(s?:
       })}
       {[...secret].map(([side, n]) => (
         <div key={`secret-${side}`} className="small row">
-          <span className="when" title="Their turn and edge of entry are secret (SSR)">?</span>
+          <span className="when" title={t('screen.reinf.secretHint')}>?</span>
           <span>
-            <b className={`nat nat-${side}`}>{sideName(side)}</b> · <span className="muted">{n} unit{n === 1 ? '' : 's'} entering at a secret turn{(env.statics as Statics).scenario.ssr.some((r) => r.module === 'secret-entry-turns') ? '' : ' and place'}</span>
+            <b className={`nat nat-${side}`}>{sideName(side)}</b> · <span className="muted">{t((env.statics as Statics).scenario.ssr.some((r) => r.module === 'secret-entry-turns') ? 'screen.reinf.secretTurn' : 'screen.reinf.secretTurnPlace', { count: n })}</span>
           </span>
         </div>
       ))}
       {chart && (
         <div className="small row">
-          <span className="when" title={`${chart.rule ?? 'SSR'}: ${chart.chart ?? 'a chart'} roll once the ${sideName(chart.afterSetupOf)} side has set up decides how many`}>
-            {chartForce?.setup.kind === 'enter' ? `T${chartForce.setup.turn} dr` : 'dr'}
+          <span className="when" title={chart.chart ? t('screen.reinf.chartHint', { rule: chart.rule ?? t('screen.setupHide.ssr'), chart: chart.chart, side: sideName(chart.afterSetupOf) }) : t('screen.reinf.chartHintAny', { rule: chart.rule ?? t('screen.setupHide.ssr'), side: sideName(chart.afterSetupOf) })}>
+            {chartForce?.setup.kind === 'enter' ? t('screen.reinf.turnDr', { turn: chartForce.setup.turn }) : t('screen.reinf.dr')}
           </span>
           <span>
-            <b className={`nat nat-${chart.side}`}>{sideName(chart.side)}</b> · {chartForce?.setup.kind === 'enter' ? `${EDGE_NAME[chartForce.setup.edge] ?? chartForce.setup.edge} edge` : 'setup'}:{' '}
+            <b className={`nat nat-${chart.side}`}>{sideName(chart.side)}</b> · {chartForce?.setup.kind === 'enter' ? t('screen.reinf.edge', { edge: EDGE_NAME[chartForce.setup.edge] ?? chartForce.setup.edge }) : t('screen.reinf.setup')}:{' '}
             <span className="muted">
               {chart.defs
                 .map((d, i) => {
@@ -9375,7 +10858,7 @@ function Reinforcements({ env, sideName, viewer }: { env: QueryEnv; sideName(s?:
                   return `${lo === hi ? lo : `${lo}–${hi}`}× ${counters[d] ? defLabel(counters[d]!) : d}`;
                 })
                 .join(', ')}{' '}
-              ({chart.rule ?? 'SSR'}: {chart.chart ?? 'chart'})
+              ({chart.rule ?? t('screen.setupHide.ssr')}: {chart.chart ?? t('screen.reinf.chart')})
             </span>
           </span>
         </div>
@@ -9384,11 +10867,11 @@ function Reinforcements({ env, sideName, viewer }: { env: QueryEnv; sideName(s?:
         const d = counters[v.def];
         return (
           <div key={`v${v.turn}`} className="small row">
-            <span className="when" title={`${v.rule}: a dr before the Rally Phase decides how many (${chartLabel(v.table)})`}>
-              T{v.turn} dr
+            <span className="when" title={t('screen.reinf.variableHint', { rule: v.rule, chart: chartLabel(v.table) })}>
+              {t('screen.reinf.turnDr', { turn: v.turn })}
             </span>
             <span>
-              <b className={`nat nat-${v.side}`}>{sideName(v.side)}</b> · {v.edge ? `${EDGE_NAME[v.edge] ?? v.edge} edge` : 'enter'}:{' '}
+              <b className={`nat nat-${v.side}`}>{sideName(v.side)}</b> · {v.edge ? t('screen.reinf.edge', { edge: EDGE_NAME[v.edge] ?? v.edge }) : t('screen.reinf.enter')}:{' '}
               <span className="muted">
                 {v.min === v.max ? v.min : `${v.min}–${v.max}`}× {d ? defLabel(d) : v.def} ({v.rule}: {chartLabel(v.table)})
               </span>
@@ -9419,14 +10902,12 @@ function SetupRules({ env, todo, rulesShownInTray, anchors = [] }: { env: QueryE
         const met = a.counts.every((c) => c.have >= c.need);
         return (
           <li key={a.anchor} className={met ? '' : 'warn'}>
-            {met ? '✓' : '⚑'} Within {a.range} hexes of {hexLabel(a.anchor)}: {a.counts.map((c) => `${c.label} ${c.have}/${c.need}`).join(', ')}
+            {met ? '✓' : '⚑'} {t('screen.setupRules.within', { range: a.range, hex: hexLabel(a.anchor), counts: a.counts.map((c) => `${c.label} ${c.have}/${c.need}`).join(', ') })}
           </li>
         );
       })}
       <li className="muted">
-        {sc.ruleset === 'full-asl'
-          ? 'Stacking: 3 squad-equivalents (five SMC = a HS) and 4 SMC per Location; none may set up overstacked, in play more is allowed with penalties (ASLRB A2.9, A5)'
-          : 'Stacking: 3 squad-equivalents and 4 leaders per hex'}
+        {sc.ruleset === 'full-asl' ? t('screen.setupRules.stackingAsl') : t('screen.setupRules.stacking')}
       </li>
     </ul>
   );

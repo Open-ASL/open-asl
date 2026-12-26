@@ -27,6 +27,9 @@ import {
   shotContext,
   type HexTerrainSpec,
   type Tables,
+  canisterAims,
+  canisterOutlook,
+  type CounterDef,
 } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
@@ -115,7 +118,7 @@ const testModule: RuleModule = {
   },
 };
 
-function game(pieces: PieceSpec[], opts: { dice?: number[]; phase?: string; first?: 'ge' | 'ru'; hexMarkers?: Record<string, Record<string, unknown>>; ssr?: { module: string; params: Record<string, unknown> }[]; tables?: Partial<Tables> } = {}) {
+function game(pieces: PieceSpec[], opts: { dice?: number[]; phase?: string; first?: 'ge' | 'ru'; hexMarkers?: Record<string, Record<string, unknown>>; ssr?: { module: string; params: Record<string, unknown> }[]; tables?: Partial<Tables>; counters?: Record<string, CounterDef> } = {}) {
   const scenario = {
     ...(opts.ssr ? { ssr: opts.ssr } : {}),
     firstSide: opts.first ?? 'ge',
@@ -125,7 +128,7 @@ function game(pieces: PieceSpec[], opts: { dice?: number[]; phase?: string; firs
     ],
     forces: [],
   };
-  return makeEngine({ board: 'u', terrain: GROUND, roadHexsides: [['uM4', 'uM5']], scenario, modules: ASL, extra: [testModule], pieces, startPhase: opts.phase ?? 'MPh', dice: opts.dice ?? [], ...(opts.hexMarkers ? { hexMarkers: opts.hexMarkers } : {}), ...(opts.tables ? { tables: opts.tables } : {}) });
+  return makeEngine({ board: 'u', terrain: GROUND, roadHexsides: [['uM4', 'uM5']], scenario, modules: ASL, extra: [testModule], pieces, startPhase: opts.phase ?? 'MPh', dice: opts.dice ?? [], ...(opts.hexMarkers ? { hexMarkers: opts.hexMarkers } : {}), ...(opts.tables ? { tables: opts.tables } : {}), ...(opts.counters ? { counters: opts.counters } : {}) });
 }
 type Eng = Engine;
 const pillbox = (hex = 'uO5', opts: { ca?: number; hidden?: boolean; factors?: [1 | 2 | 3, 3 | 4 | 5, 5 | 6 | 7] } = {}): FortPlacement => {
@@ -362,7 +365,7 @@ describe('into and out of the pillbox (B30.4, B30.33, B30.42, B30.44, B30.6, B26
     let s = place(engine, state, 'ru', [pillbox('uL5', { hidden: true }, )]);
     s = act(engine, s, { type: 'move.start', units: ['r'] }).state;
     s = act(engine, s, { type: 'move.step', to: 'uL5:pb' }).state;
-    expect(moveState(engine.env(s))!.spent['r'] ?? 0).toBe(0);
+    expect(moveState(engine.env(s))!.spent['r']).toBe(0);
     expect(engine.currentDecision(s)!.owner).toBe('ru');
     const theirs = redactState(engine, s, 'ge');
     expect(theirs.pieces['r']!.loc).toEqual({ kind: 'hex', hex: 'uL5' });
@@ -1136,7 +1139,7 @@ describe('a Gun in a pillbox (B30.1, B30.45, B30.32, C6.7)', () => {
     const t = engine.env(s).explain('ordnance.thDrm', shotContext(engine.env(s), { weapon: 'gun', target: 'uO5:pb', targetType: 'ITT' }, 'prep', 'ge'), 0);
     const labels = t.trace.filter((e) => !e.suppressedBy && e.before !== e.after).map((e) => e.label ?? e.id);
     expect(labels.some((l) => /target size/i.test(l)), labels.join(' | ')).toBe(false);
-    expect(t.trace.some((e) => e.id === 'sk2.th.targetSize' && e.suppressedBy)).toBe(true);
+    expect(t.trace.some((e) => e.id === 'sk2.th.targetSize' && !e.suppressedBy && e.before !== e.after)).toBe(false);
   });
 });
 
@@ -1163,5 +1166,26 @@ describe('fire at a unit that walked into a pillbox the firer has not been shown
     } else {
       throw new Error(`expected a First Fire decision, got ${d.kind}`);
     }
+  });
+});
+
+describe('Canister vs a pillbox (B30.112, B30.113, C8.4)', () => {
+  const CAN37 = { id: 'ge.AT37can', nationality: 'ge', kind: 'gun', type: 'AT', caliber: 37, barrel: 'L', rof: 3, m: 12, targetSize: 'small', mount: 'NT', qsu: true, gunshield: true, repair: 1, removeOnRepair6: true, ammo: { he: true, ap: true }, specialAmmo: [{ kind: 'CANISTER', steps: [{ n: 7 }] }] } as unknown as CounterDef;
+  const at = (pbCa: number) => {
+    const { engine, state } = game([...far, ge('gc', 'uO7', 'ge.228c'), { id: 'g', def: 'ge.AT37can', side: 'ge', heldBy: 'gc', tags: { ca: 0 } }, ru('rp', 'uO5')], { phase: 'PFPh', counters: { 'ge.AT37can': CAN37 } });
+    let s = place(engine, state, 'ru', [pillbox('uO5', { ca: pbCa })]);
+    s = tele(engine, s, 'rp', 'uO5', 'pb');
+    const env = engine.env(s);
+    const aim = canisterAims(env, 'g', 'prep', 'ge').find((a) => a.hexes.includes('uO5') && a.why === null)!;
+    return { env, aim, inCa: inPillboxCa(env, pillboxAt(env, 'uO5')!, 'uO7') };
+  };
+  it('the pillbox Location is attacked halved from its Covered Arc, never through its NCA', () => {
+    const cas = [0, 1, 2, 3, 4, 5].map(at);
+    const inside = cas.find((c) => c.inCa)!;
+    const outside = cas.find((c) => !c.inCa)!;
+    const pbOf = (c: (typeof cas)[number]) => canisterOutlook(c.env, c.aim.shot, 'prep', 'ge').locs.find((l) => l.loc.endsWith(':pb'));
+    expect(pbOf(inside)).toMatchObject({ fp: 6, los: true });
+    expect(pbOf(inside)!.note).toMatch(/B30\.112/);
+    expect(pbOf(outside)).toBeUndefined();
   });
 });

@@ -149,12 +149,17 @@ export const TO_HIT: Record<string, ToHitRow> = {
   'ge:88L': row([16, 8, 30], '10(5) 9(4) 8(3) 7(3) 7(3) 6(2)', [7, 9], undefined, '10 9 9 8'),
   'ge:88LL': row([16, 8, 30], '10(5) 9(4) 8(3) 7|6(3|2) 7|6(3|2) 6|5(2|2)', [7, 9], undefined, '10 9|8 9|8 8|7'),
   'ge:105': row([20, 8, 36], '10(5) 9(4) 8(3) 7(3) 6(2) 5(2)', [7, 8], undefined, '10 9 8 7'),
+  // Full ASL only: the 10.5cm LG 42 recoilless rifle (ASLRB C12; no Starter Kit counter). Its 105 HE FP column, its cells as
+  // the other short-barrelled 75*: the C3 To Hit Table (`asl/toHitTable.ts`) gives the full ASL numbers.
+  'ge:105*': row([20, 8, 36], '10(5) 9(4) 8(3) 7(3) 5(2) 4(2)', [7, 7], undefined, '10 9 7 6'),
   // American chart. The chart prints one "37LL/37L" row for both barrels.
   'am:37LL': row([4, 2, 8], '10(5) 9(4) 8(3) 7|6(3|2) 5|4(2|1) 4|3(1|1)', [7, 7], undefined, '10 9|8 7|6 6|5'),
   'am:37L': row([4, 2, 8], '10(5) 9(4) 8(3) 7|6(3|2) 5|4(2|1) 4|3(1|1)', [7, 7], undefined, '10 9|8 7|6 6|5'),
   // "American and British 57L has Limited HE; use values in [brackets] for AP ammunition":
   // FP Column 6[2]/2[--]/12[4]; the HE column is kept here, as for 'br:57L'.
   'am:57L': row([6, 2, 12], '10(5) 9(4) 8(3) 7|6(3|2) 6|5(2|2) 5|4(2|1)', [7, 8], undefined, '10 9|8 8|7 7|6'),
+  // Full ASL only: the M18 57mm recoilless rifle SW (ASLRB C12.1; no Starter Kit counter). The 57mm HE FP column, cells as 'am:75'.
+  'am:57': row([6, 2, 12], '10(5) 9(4) 8(3) 7(3) 6(2) 5(2)', [7, 8], undefined, '10 9 8 7'),
   'am:60*': row([null, 4, 16], undefined, [7, 7], [[1, 2]]),
   'am:75': row([12, 6, 24], '10(5) 9(4) 8(3) 7(3) 6(2) 5(2)', [7, 8], undefined, '10 9 8 7'),
   'am:76L': row([12, 6, 24], '10(5) 9(4) 8(3) 7(3) 7(3) 6(2)', [7, 9], undefined, '10 9 9 8'),
@@ -245,8 +250,11 @@ export const TO_KILL_AP: Record<string, { ap: number | null; special: number | n
 export const TO_KILL_HE: [number, number][] = [[150, 16], [120, 12], [100, 10], [80, 8], [70, 7], [50, 6], [40, 5], [30, 4], [20, 3]];
 export const TO_KILL_DC = 16;
 export const TO_KILL_FT = 8;
-/** HEAT To Kill by caliber (LATW carry theirs on the counter: BAZ43 13, BAZ44/45 16, PIAT 15, PSK 26, PF 31). */
-export const TO_KILL_HEAT: Record<number, number> = { 37: 26, 75: 13, 76: 13, 95: 16, 105: 15, 122: 17 };
+/**
+ * HEAT To Kill by caliber (LATW carry theirs on the counter: BAZ43 13, BAZ44/45 16, PIAT 15, PSK 26, PF 31). 57: full ASL's
+ * U.S. 57mm recoilless rifle (ASLRB C7.33), no Starter Kit counter.
+ */
+export const TO_KILL_HEAT: Record<number, number> = { 37: 26, 57: 9, 75: 13, 76: 13, 95: 16, 105: 15, 122: 17 };
 
 /** The AP To Kill Table key of a Gun: the chart's Gun Type, the Russian 76L its own row, a MG MA "MG". */
 export const toKillKey = (def: Pick<GunDef, 'nationality' | 'caliber' | 'barrel' | 'type'>): string => {
@@ -289,18 +297,27 @@ function toHitRow(def: GunDef) {
     const r = TO_HIT[`${n}:${def.caliber}${def.barrel ?? ''}`];
     if (r) return r;
   }
+  // Full ASL: a Gun firing limbered with a shorter barrel than its front prints (ASLRB C10.24, the 2cm FlaK's "20") keeps
+  // the row of its caliber; the barrel's own To Hit modifiers come from the full ASL chart.
+  for (const b of ['', 'L', 'LL', '*']) {
+    const r = TO_HIT[`${def.nationality}:${def.caliber}${b}`];
+    if (r) return r;
+  }
   return undefined;
 }
 
 function toHit(def: GunDef, targetType: 'ITT' | 'ATT' | 'VTT', range: number): ToHitEntry | null {
   const r = toHitRow(def);
   if (!r) throw new Error(`No To Hit Chart row for ${def.id} (${toHitKey(def)})`);
+  // A shot within its own hex (range 0) takes the first column, as on the full ASL To Hit Table, whose first column
+  // is 0-6; the hex's own penalty is chart case 10 "Fire within hex" (SK4 3.2.4, ASLRB C5.5).
+  const near = Math.max(range, 1);
   if (targetType === 'VTT') {
-    const i = VTT_BANDS.findIndex(([a, b]) => range >= a && range <= b);
+    const i = VTT_BANDS.findIndex(([a, b]) => near >= a && near <= b);
     return i < 0 ? null : (r.vtt?.[i] ?? null);
   }
   if (targetType === 'ITT') {
-    const i = ITT_BANDS.findIndex(([a, b]) => range >= a && range <= b);
+    const i = ITT_BANDS.findIndex(([a, b]) => near >= a && near <= b);
     return i < 0 ? null : (r.itt?.[i] ?? null);
   }
   if (!r.att) return null;

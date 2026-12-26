@@ -5,24 +5,38 @@
  *  - quality, ELR replacement and Casualty Reduction from buildFile layer chains
  *    (squads, half-squads and broken sides are listed in parallel per family).
  */
-import type { AmmoKind, CounterDef, GunDef, GunType, MmcDef, SmcDef, SpecialAmmoDef, SwDef, SwType, UnitQuality } from '@asl/rules';
+import type { AmmoKind, CounterDef, GunDef, GunType, MmcDef, SmcDef, IrAmmo, SpecialAmmoDef, SwDef, SwType, UnitQuality } from '@asl/rules';
 
 export interface Chain {
   images: string[];
   names: string[];
 }
 
-const IMG_LIST = /((?:[a-z]{2}\\*\/[A-Za-z0-9]+\.svg)(?:,(?:[a-z]{2}\\*\/[A-Za-z0-9]+\.svg))*);([^;]*)/g;
+/** An image name may end in `_po`: the Polish counters with the eagle (ASLRB A25.9). */
+const IMG_LIST = /((?:[a-z]{2}\\*\/[A-Za-z0-9]+(?:_po)?\.svg)(?:,(?:[a-z]{2}\\*\/[A-Za-z0-9]+(?:_po)?\.svg))*);([^;]*)/g;
+/**
+ * A layer naming one MMC by a GIF at the module's image root (`ge537S.gif;5-3-7 2sq`): the Volksgrenadier slot (ASLRB A25.13).
+ * Its values are read from the SVG of the same name under the nationality's directory (`images/ge/ge537S.svg`).
+ */
+const ROOT_MMC = /(?<=[;\t|])([a-z]{2}\d{3}[SH]\d?)\.gif;([^;]*)/g;
+/** The '44-'45 face of a SS squad (`ge658S44s`: "'44-'45 +"), the same counter with its Assault Fire underscore (ASLRB A25.11). */
+export const isAssaultFireFace = (image: string) => /^[a-z]{2}\d{3}S44s$/.test(image);
 
 /** Extract every image-list layer (emb2) from a piece slot's type string. */
 export function chainsFromSlot(text: string): Chain[] {
-  const out: Chain[] = [];
+  const raw: Chain[] = [];
   for (const m of text.matchAll(IMG_LIST)) {
     // Image names without their extension: the Japanese leader layer mixes .svg and .gif art.
     const images = m[1]!.split(',').map((s) => s.replace(/\\/g, '').replace(/\.(svg|gif|png)$/, '').split('/').pop()!);
     const names = m[2]!.split(',').map((s) => s.replace(/\\/g, '').trim());
-    out.push({ images, names });
+    raw.push({ images, names });
   }
+  // A SS squad's '44-'45 face is the same counter (Assault Fire is a rule of the dateline, A25.11), not an ELR step: it
+  // goes, with the same entry of the slot's parallel layers (its HS and broken sides, listed twice).
+  const faces = raw.find((c) => c.images.some(isAssaultFireFace));
+  const drop = faces ? faces.images.map(isAssaultFireFace) : [];
+  const out = raw.map((c) => (faces && c.images.length === drop.length ? { images: c.images.filter((_, i) => !drop[i]), names: c.names.filter((_, i) => !drop[i]) } : c));
+  for (const m of text.matchAll(ROOT_MMC)) out.push({ images: [m[1]!], names: [m[2]!.replace(/\\/g, '').trim()] });
   return out;
 }
 
@@ -135,6 +149,36 @@ export function parseSwSvg(front: string, back: string | undefined): Omit<SwDef,
 }
 
 /**
+ * What a Limbered Fire Gun's limbered side prints differently from its front (ASLRB C10.24: "such ratings are printed directly
+ * on the limbered side"): its barrel length, ROF, B# and mount, read from that side as from a front.
+ */
+export function parseLimberedSide(limbered: string): NonNullable<GunDef['lf']> | null {
+  const v = parseGunSvg(limbered, undefined, undefined);
+  if (!v) return null;
+  return { ...(v.barrel ? { barrel: v.barrel } : {}), ...(v.rof ? { rof: v.rof } : {}), ...(v.b !== undefined ? { b: v.b } : {}), mount: v.mount };
+}
+
+/**
+ * Guns that may be carried en portee (ASLRB C10.5), from the Ordnance Notes (not in the module): VASL image → the vehicles
+ * (VASL piece names), the period, and whether Portee Fire (C10.54) is allowed. German Ordnance Note P (the 2.8cm sPzB 41 and
+ * 3.7cm PaK 35/36, Notes 5 and 6): "may be carried en portee (C10.5) by an Opel truck and may use Portee Fire (C10.54) in a
+ * scenario set between 1941 and 8/43 inclusive". British Multi-Applicable Ordnance Note B: "In a scenario set between 1941 and
+ * 8/43 inclusive, this Gun may be carried en portee (C10.5). The 25LL AT may be porteed only by a 15-cwt Truck, the 40L AT
+ * only by a 30-cwt Lorry, and the 57L AT or 75 ART only by a 3-ton Lorry. The 57L AT (only) may be fired by its Passenger
+ * crew while being porteed."
+ */
+export const PORTEE: Record<string, { vehicles: string[]; fire: boolean }> = {
+  // Vehicles by our def id (the 30-cwt and 3-ton Lorries are not imported yet; the ids are the ones their import will take).
+  geAT28LL: { vehicles: ['ge.opel'], fire: true },
+  geAT37L: { vehicles: ['ge.opel'], fire: true },
+  brAT25LL: { vehicles: ['br.cwt15'], fire: false },
+  brAT40L: { vehicles: ['br.cwt30'], fire: false },
+  brAT57L: { vehicles: ['br.ton3'], fire: true },
+  brAR75: { vehicles: ['br.ton3'], fire: false },
+};
+export const PORTEE_PERIOD = { from: { year: 1941 }, to: { year: 1943, month: 8 } };
+
+/**
  * Light Mortar SW (SK4 4.5) from its 1/2" counter: "MTR", the caliber with a superscript ✽ for the
  * chart's "50*", the range in brackets ("[2-13]"), the PP and the boxed ROF; the back's repair and
  * removal numbers. A Mortar has no FP of its own: `fp` is 0 and `range` its maximum range.
@@ -154,7 +198,7 @@ export function parseSwMortarSvg(front: string, back: string | undefined, info: 
   const backTexts = back ? allTexts(back) : [];
   const repair = backTexts.find((t) => /^R\d$/.test(t));
   const removal = backTexts.find((t) => /^X\d$/.test(t));
-  const { specialAmmo } = parseGunInfo(info);
+  const { specialAmmo, ir } = parseGunInfo(info);
   return {
     kind: 'sw',
     type: 'MTR',
@@ -164,11 +208,44 @@ export function parseSwMortarSvg(front: string, back: string | undefined, info: 
       minRange: Number(range[1]),
       maxRange: Number(range[2]),
       ...(specialAmmo.length ? { specialAmmo } : {}),
+      ...(ir ? { ir } : {}),
     },
     fp: 0,
     range: Number(range[2]),
     pp: Number(pp.replace('PP', '')),
     ...(rof ? { rof: Number(rof) } : {}),
+    ...(repair ? { repair: Number(repair.slice(1)) } : {}),
+    ...(removal === 'X6' ? { removeOnRepair6: true } : {}),
+  };
+}
+
+/**
+ * A U.S. recoilless rifle SW (full ASL, ASLRB C12.1: "U.S. RCL are treated as SW although they too use the C3 To Hit Table")
+ * from its 1/2" counter: "RCL", the caliber (overlined: no AP), the PP, the boxed ROF and any B#; the back's repair and
+ * removal numbers; Special Ammo from the piece's info notes ("WP6,H7,crew"). No range is printed: like a Gun's, its range is
+ * the To Hit Table's.
+ */
+export function parseSwRclSvg(front: string, back: string | undefined, info: string): Omit<SwDef, 'id' | 'nationality'> | null {
+  const texts = allTexts(front);
+  if (texts[0] !== 'RCL') return null;
+  const cal = /<text[^>]*>(?:<tspan[^>]*>)?(\d+)(?:<\/tspan>)?<\/text>/.exec(front.slice(front.indexOf('>RCL<')));
+  const pp = texts.find((t) => /^\d+PP$/.test(t));
+  const rof = /<rect[^>]*\/?>\s*(?:<\/rect>)?\s*<text[^>]*>(\d)<\/text>/.exec(block(front, 'ROF'))?.[1];
+  const b = texts.find((t) => /^B\d+$/.test(t));
+  if (!cal || !pp) return null;
+  const backTexts = back ? allTexts(back) : [];
+  const repair = backTexts.find((t) => /^R\d$/.test(t));
+  const removal = backTexts.find((t) => /^X\d$/.test(t));
+  const { specialAmmo } = parseGunInfo(info);
+  return {
+    kind: 'sw',
+    type: 'RCL',
+    ordnance: { caliber: Number(cal[1]), ...(specialAmmo.length ? { specialAmmo } : {}) },
+    fp: 0,
+    range: 0,
+    pp: Number(pp.replace('PP', '')),
+    ...(rof ? { rof: Number(rof) } : {}),
+    ...(b ? { b: Number(b.slice(1)) } : {}),
     ...(repair ? { repair: Number(repair.slice(1)) } : {}),
     ...(removal === 'X6' ? { removeOnRepair6: true } : {}),
   };
@@ -181,13 +258,17 @@ export function parseSwMortarSvg(front: string, back: string | undefined, info: 
  */
 export function parseSwLatwSvg(front: string, back: string | undefined): Omit<SwDef, 'id' | 'nationality'> | null {
   const texts = allTexts(front);
-  const type = /^(BAZ|PSK|PIAT|PF)/.exec(texts[0] ?? '')?.[1] as 'BAZ' | 'PSK' | 'PIAT' | 'PF' | undefined;
+  // "PFk" is a Panzerfaust klein (ASLRB C13.3); "MOL-P" the Russian Molotov Projector (C13.6).
+  const head = (texts[0] ?? '').replace(/^MOL-P/, 'MOLP');
+  const type = /^(BAZ|PSK|PIAT|PF|MOLP)/.exec(head)?.[1] as 'BAZ' | 'PSK' | 'PIAT' | 'PF' | 'MOLP' | undefined;
   const fpRange = /^(\d+)-(\d+)$/.exec(texts.find((t) => /^\d+-\d+$/.test(t)) ?? '');
   const pp = texts.find((t) => /^\d+PP$/.test(t));
   const tk = texts.find((t) => /^\d+TK$/.test(t));
   const x = texts.find((t) => /^X\d+$/.test(t));
   // A PIAT has a B# instead (SK4 4.4.5): it malfunctions, and its back gives the repair ("R2") and removal ("X6") numbers.
   const b = texts.find((t) => /^B\d+$/.test(t));
+  // Special Ammo printed on the front: the BAZ 45's "WP6" (ASLRB C13.46, C8.9).
+  const wp = texts.find((t) => /^WP\d+$/.test(t));
   // A Panzerfaust is no counter one carries (SK4 4.4.2): no PP printed.
   if (!type || !fpRange || (!pp && type !== 'PF') || !back) return null;
   const backTexts = allTexts(back);
@@ -206,7 +287,47 @@ export function parseSwLatwSvg(front: string, back: string | undefined): Omit<Sw
     ...(b ? { b: Number(b.slice(1)) } : {}),
     ...(b && repair ? { repair: Number(repair.slice(1)) } : {}),
     ...(b && backTexts.includes('X6') ? { removeOnRepair6: true } : {}),
-    latw: { th: bt.slice(n), ...(tk ? { tk: Number(tk.replace('TK', '')) } : {}) },
+    latw: { th: bt.slice(n), ...(tk ? { tk: Number(tk.replace('TK', '')) } : {}), ...(wp ? { specialAmmo: [{ kind: 'WP' as const, steps: [{ n: Number(wp.slice(2)) }] }] } : {}) },
+  };
+}
+
+/**
+ * A radio or Field Phone SW (ASLRB C1.2, C1.23) from its 1/2" counter: "Radio" or "Phone", the Radio Contact value beside
+ * the ∆, the PP (a Field Phone prints none: it cannot be moved) and its X# (the Field Phone's "X12"); the radio's back
+ * gives the repair ("R1") and removal ("X6") numbers. A multiple Contact value ("6/7/8") takes its dates from the back
+ * ("6: <7/42", "7: 7/42+", "8: 7/43+"), as the C1.2 EX reads the Russian radio.
+ */
+export function parseSwRadioSvg(front: string, back: string | undefined): Omit<SwDef, 'id' | 'nationality'> | null {
+  const unent = (t: string) => t.replace(/&#47;/g, '/').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  const texts = allTexts(front).map(unent);
+  const type = texts[0] === 'Radio' ? 'Radio' : texts[0] === 'Phone' ? 'Phone' : undefined;
+  const value = texts.find((t) => /^\d+(\/\d+)*$/.test(t));
+  if (!type || !value) return null;
+  const pp = texts.find((t) => /^\d+PP$/.test(t));
+  const x = texts.find((t) => /^X\d+$/.test(t));
+  const backTexts = back ? allTexts(back).map(unent) : [];
+  const repair = type === 'Radio' ? backTexts.find((t) => /^R\d$/.test(t)) : undefined;
+  const removal = type === 'Radio' ? backTexts.find((t) => /^X\d$/.test(t)) : undefined;
+  const values = value.split('/').map(Number);
+  let steps: { n: number; from?: { year: number; month?: number } }[];
+  if (values.length === 1) steps = [{ n: values[0]! }];
+  else {
+    // "7: 7/42+" → 7 from July 1942; "6: <7/42" → 6 before that (no `from`).
+    const dated = backTexts.map((t) => /^(\d+):\s*(<)?(\d+)\/(\d+)(\+)?$/.exec(t)).filter((m): m is RegExpExecArray => !!m);
+    if (dated.length !== values.length) return null;
+    steps = dated.map((m) => (m[2] ? { n: Number(m[1]) } : { n: Number(m[1]), from: { year: 1900 + Number(m[4]), month: Number(m[3]) } }));
+    if (steps.map((st) => st.n).join('/') !== value || steps.filter((st) => !st.from).length !== 1 || steps[0]!.from) return null;
+  }
+  return {
+    kind: 'sw',
+    type,
+    fp: 0,
+    range: 0,
+    pp: pp ? Number(pp.replace('PP', '')) : 0,
+    ...(x ? { x: Number(x.slice(1)) } : {}),
+    ...(repair ? { repair: Number(repair.slice(1)) } : {}),
+    ...(removal === 'X6' ? { removeOnRepair6: true } : {}),
+    contact: { steps },
   };
 }
 
@@ -222,9 +343,23 @@ export function pieceInfos(buildFile: string): Map<string, string> {
   return out;
 }
 
+/**
+ * The plain broken side of an Allied Minor MMC. "The broken Morale Level of all minor country squads is one less than that
+ * unit's unbroken Morale Level" (ASLRB A25.9); the National Capabilities Chart prints the crews one less too (2-2-8: 7,
+ * 1-2-7: 6) and the half-squads two less (2-4-8: 6, 2-3-7: 5, 2-2-7: 5). VASL's Allied Minor slots carry two broken layers,
+ * the plain one and the "+1 vs Italians" one (Greek or Yugoslav forces opposing an all-Italian OB, A25.9), and the plain one
+ * is not always first: pick the image by that difference.
+ */
+export function alliedMinorBroken(img: string, morale: number, readSvg: (name: string) => string | undefined): string | undefined {
+  const m = /^al\d{3}([SHC])/.exec(img);
+  if (!m) return undefined;
+  const name = `al${m[1]!.toLowerCase()}${morale - (m[1] === 'H' ? 2 : 1)}b`;
+  return readSvg(name) ? name : undefined;
+}
+
 /** Crew piece: the base image (`br228C`) and its broken-side layer (`brc8b`) from a PieceSlot. */
 export function crewFromSlot(text: string): { front: string; back?: string } | null {
-  const m = /piece;K;D;([a-z]{2})\\*\/(\1\d{3}C)\.svg/.exec(text);
+  const m = /piece;K;D;([a-z]{2})\\*\/(\1\d{3}C(?:_po)?)\.svg/.exec(text);
   if (!m) return null;
   const b = /([a-z]{2})\\*\/(\1c\d+b)\.svg/.exec(text);
   return { front: m[2]!, ...(b ? { back: b[2]! } : {}) };
@@ -248,7 +383,7 @@ export function parseGunSvg(front: string, back: string | undefined, limbered: s
   const maBlock = block(front, 'MA');
   // "75" + a superscript ✽ is the chart's "75*"; an overline means no AP, an underline no HE (SK4 6.0).
   const ma = /<text[^>]*>(\d+)(L{1,2})?(?:<tspan[^>]*>(&#x273D;|✽)<\/tspan>)?(?:<tspan[^>]*>\((\d+)\)<\/tspan>)?<\/text>/.exec(maBlock);
-  const type = /<text[^>]*>(AA|AT|INF|ART|MTR)<\/text>/.exec(block(front, 'Gun Type'))?.[1] as GunType | undefined;
+  const type = /<text[^>]*>(AA|AT|INF|ART|MTR|RCL)<\/text>/.exec(block(front, 'Gun Type'))?.[1] as GunType | undefined;
   // "M8" as two tspans, or (most counters) the number alone in the "Manhandling #" block beside an "M".
   const mm =
     /<tspan([^>]*)>M<\/tspan><tspan([^>]*)>(\d+)<\/tspan>/.exec(front) ??
@@ -266,6 +401,9 @@ export function parseGunSvg(front: string, back: string | undefined, limbered: s
   const type2: GunType = type;
   const barrel = ma[3] ? '*' : ma[2];
   const range = /\[(\d+)-(\d+)\]/.exec(allTexts(front).join(' '));
+  // A circled M# (a stroked ring, no fill, round the number: "If in bold type (circled ...) an increased (un)hooking MP cost
+  // applies", the Ordnance Listing key; ASLRB C10.11).
+  const circled = /<circle[^>]*style="(?![^"]*display:\s*none)[^"]*fill:\s*none[^"]*stroke:\s*(?!none)[^;"]+/i.test(block(front, 'Manhandling #'));
   return {
     kind: 'gun',
     type: type2,
@@ -283,12 +421,16 @@ export function parseGunSvg(front: string, back: string | undefined, limbered: s
     ...(b ? { b: Number(b.slice(1)) } : {}),
     ...(repair ? { repair: Number(repair.slice(1)) } : {}),
     ...(removal === 'X6' ? { removeOnRepair6: true } : {}),
+    ...(circled ? { mCircled: true } : {}),
   };
 }
 
-const AMMO_CODE: Record<string, AmmoKind> = { s: 'SMOKE', WP: 'WP', H: 'HEAT', A: 'APCR', D: 'APDS', HE: 'HE', AP: 'AP' };
-/** Month letters in counter dates ("J4+E" is June 1944 in Europe, SK4 6.2). */
-const MONTH: Record<string, number> = { F: 2, M: 3, J: 6, S: 9, O: 10, N: 11, D: 12 };
+const AMMO_CODE: Record<string, AmmoKind> = { s: 'SMOKE', WP: 'WP', H: 'HEAT', A: 'APCR', D: 'APDS', HE: 'HE', AP: 'AP', C: 'CANISTER' };
+/**
+ * Month letters in counter dates ("J4+E" is June 1944 in Europe, SK4 6.2; "A2+" is "August 1942 on", ASLRB U.S. Multi-Applicable
+ * Vehicle Notes A and C).
+ */
+const MONTH: Record<string, number> = { F: 2, M: 3, J: 6, A: 8, S: 9, O: 10, N: 11, D: 12 };
 
 /** A counter date superscript: "2" → 1942, "J4+E" → June 1944 in Europe, "4+P" → 1944 on, PTO only. */
 export function parseDate(t: string): { from?: { year: number; month?: number }; theater?: 'ETO' | 'PTO' } {
@@ -303,16 +445,31 @@ export function parseDate(t: string): { from?: { year: number; month?: number };
 /**
  * The ammunition notes of a VASL Gun piece (its `info` trait, the counter's back): Special Ammo and
  * limited HE/AP with their Depletion Numbers, e.g. "QSU,s7,A5^2^/4^3^/3^4^" → Smoke 7, APCR 5 from
- * 1942, 4 from 1943, 3 from 1944; "No IF" → no Intensive Fire. Other notes (IR, Canister, h-d…)
- * are full ASL matters the Starter Kits do not use.
+ * 1942, 4 from 1943, 3 from 1944; "C7^A2+" → Canister 7 from August 1942 (full ASL only, ASLRB C8.4); "No IF" → no
+ * Intensive Fire; "IR" or "IR^2+" → Illuminating Rounds, with no Depletion Number (ASLRB C8.7, E1.93), from 1942 in the
+ * latter. Other notes (h-d…) are not read.
  */
-export function parseGunInfo(info: string): { specialAmmo: SpecialAmmoDef[]; noIntensive: boolean } {
+export function parseGunInfo(info: string): { specialAmmo: SpecialAmmoDef[]; noIntensive: boolean; ir?: IrAmmo; movement: Pick<GunDef, 'nm' | 'rfnm' | 'hd' | 'towNa'> & { lf?: true } } {
   const specialAmmo: SpecialAmmoDef[] = [];
   let noIntensive = false;
+  let ir: IrAmmo | undefined;
+  // Gun movement notes (ASLRB C10.24-C10.26; the Ordnance Listing key's "h-d" and "Tow NA").
+  const movement: Pick<GunDef, 'nm' | 'rfnm' | 'hd' | 'towNa'> & { lf?: true } = {};
   for (const raw of info.split(',')) {
     const tok = raw.trim();
     if (/^no IF$/i.test(tok)) noIntensive = true;
-    const m = /^(WP|HE|AP|s|H|A|D)(\d+)(?:\[\d+\])?(.*)$/.exec(tok);
+    if (/^NM$/.test(tok)) movement.nm = true;
+    if (/^RFNM$/.test(tok)) movement.rfnm = true;
+    if (/^LF$/.test(tok)) movement.lf = true;
+    if (/^(h-d|horse.drawn)$/i.test(tok)) movement.hd = true;
+    if (/^Tow NA$/i.test(tok)) movement.towNa = true;
+    const irm = /^IR(?:\^([^^]*)\^?)?$/.exec(tok);
+    if (irm) {
+      const d = irm[1] ? parseDate(irm[1]) : {};
+      ir = d.from ? { from: d.from } : true;
+      continue;
+    }
+    const m = /^(WP|HE|AP|s|H|A|D|C)(\d+)(?:\[\d+\])?(.*)$/.exec(tok);
     if (!m) continue;
     const kind = AMMO_CODE[m[1]!]!;
     // "^2^/4^3^/3^4^": the first number's date, then further "/n^date^" steps.
@@ -326,7 +483,7 @@ export function parseGunInfo(info: string): { specialAmmo: SpecialAmmoDef[]; noI
     }
     specialAmmo.push({ kind, steps, ...(d0.theater ? { theater: d0.theater } : {}) });
   }
-  return { specialAmmo, noIntensive };
+  return { specialAmmo, noIntensive, ...(ir ? { ir } : {}), movement };
 }
 
 export interface GunSlot {
@@ -356,20 +513,31 @@ export function gunSlots(buildFile: string): GunSlot[] {
 // ------------------------------------------------------------------ assembling defs
 
 /** Our def id for a VASL image name, e.g. ge467S → ge.467, ge247H → ge.247h, geL92 → ge.L92, geLMG → ge.LMG. */
+/** The VASL Commissar layer (`ruCOM`): the 10-0, 9-0 and 8+1 Commissars (ASLRB A25.22, A25.224). */
+export const isCommissarImage = (image: string) => /^ru(L100|L90|L8p1c)$/.test(image);
+
 export function defIdFor(image: string): string | null {
   // MMC: nationality, strength factors, an optional mark before the kind letter (USMC Raiders `am558rS`, Paramarines
   // `am558pS`) and an optional one after it (`ge468Sae` assault engineers; the Japanese Reduced-Strength side
   // `ja348Sr`, `ja128Cr`, which gets its own def `ja.348r` / `ja.128cr`).
-  const m = /^([a-z]{2})(\d{3})([a-z]*)([SHC])([a-z]*)$/.exec(image);
+  // The Polish counters with the eagle (ASLRB A25.9: `al458S_po`, `al248H_po`, `al228C_po`) get their own def, `.po`.
+  const m = /^([a-z]{2})(\d{3})([a-z]*)([SHC])([a-z]*)(_po)?$/.exec(image);
   if (m) {
     const kind = m[4] === 'H' ? 'h' : m[4] === 'C' ? 'c' : '';
     const tail = m[5] ?? '';
     const reduced = tail.startsWith('r') ? 'r' : '';
     const rest = tail.slice(reduced.length);
-    return `${m[1]}.${m[2]}${m[3]}${kind}${reduced}${rest ? `.${rest}` : ''}`;
+    return `${m[1]}.${m[2]}${m[3]}${kind}${reduced}${rest ? `.${rest}` : ''}${m[6] ? '.po' : ''}`;
   }
   const g = /^([a-z]{2})(AA|AT|INF|ART|MTR)(\d+L{0,2}\*?)$/.exec(image);
   if (g) return `${g[1]}.${g[2]}${g[3]}`;
+  // Commissars (ASLRB A25.22, A25.224): VASL's Russian 10-0 and 9-0 exist only as the Commissar layer (`ruCOM`), with
+  // its 8+1 `ruL8p1c`; each gets its own def (`ru.L100c`, `ru.L90c`, `ru.L8p1c`), apart from any plain leader.
+  const c = /^ru(L100|L90|L8p1)c?$/.exec(image);
+  if (c) return `ru.${c[1]}c`;
+  // The Volksgrenadier HS (ASLRB A25.13): `ge237H2`, the 2-3-7 with the square "2", apart from the plain 2-3-7 HS.
+  const vg = /^([a-z]{2})(\d{3})H2$/.exec(image);
+  if (vg) return `${vg[1]}.${vg[2]}h.vg`;
   // Leaders: `geL91`; a positive modifier is `p` (the Japanese 8+1 is `jaL8p1`).
   const l = /^([a-z]{2})(L\d+(?:p\d)?)$/.exec(image);
   if (l) return `${l[1]}.${l[2]}`;
@@ -397,6 +565,10 @@ export interface BuildInput {
   mortars?: string[];
   /** LATW SW to import, by VASL image name (e.g. "amBAZ43" → am.BAZ43). */
   latw?: string[];
+  /** Recoilless rifle SW to import (full ASL, ASLRB C12.1), by VASL image name and our def id (e.g. "amRCLa" → am.RCL57). */
+  rcl?: Record<string, string>;
+  /** Radios and Field Phones to import, by VASL image name (e.g. "geradio" → ge.Radio, "gephone" → ge.Phone), of any nationality. */
+  radios?: string[];
   infos?: Map<string, string>;
 }
 
@@ -407,14 +579,15 @@ export interface CounterImport {
   warnings: string[];
 }
 
-export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg, keepGun, mortars, latw, infos }: BuildInput): CounterImport {
+export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg, keepGun, mortars, latw, rcl, radios, infos }: BuildInput): CounterImport {
   const counters: Record<string, CounterDef> = {};
   const images: CounterImport['images'] = {};
   const warnings: string[] = [];
   const natOk = (img: string) => nationalities.includes(img.slice(0, 2));
 
-  const isSq = (i: string) => /^[a-z]{2}\d{3}[a-z]*S[a-z]*$/.test(i);
-  const isHs = (i: string) => /^[a-z]{2}\d{3}[a-z]*H[a-z]*$/.test(i);
+  // A trailing digit is the Volksgrenadier HS's square "2" (`ge237H2`, ASLRB A25.13).
+  const isSq = (i: string) => /^[a-z]{2}\d{3}[a-z]*S[a-z]*(?:_po)?$/.test(i);
+  const isHs = (i: string) => /^[a-z]{2}\d{3}[a-z]*H[a-z]*\d?(?:_po)?$/.test(i);
   /** Japanese squads and leaders have no broken side (SK4 8.1.1, 8.1.7): a missing broken layer is not a warning. */
   const noBrokenSide = (img: string) => img.startsWith('ja') && !isHs(img);
   const isBrSq = (i: string) => /^[a-z]{2}s\d+b$/.test(i);
@@ -427,7 +600,7 @@ export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg,
     const brokenChains = chains.filter((c) => c.images.every((i) => isBrSq(i) || isBrHs(i)));
     // Leaders: `geL91`, the Japanese `jaL8p1`; the Japanese layer also carries each leader's wounded side (`jaL91w`,
     // SK4 8.1.7: wounded instead of broken), which is art, not a def.
-    const isLeader = (i: string) => /^[a-z]{2}L\d+(?:p\d)?$/.test(i);
+    const isLeader = (i: string) => /^[a-z]{2}L\d+(?:p\d)?$/.test(i) || isCommissarImage(i);
     const leaderChain = chains
       .filter((c) => c.images.every((i) => isLeader(i) || /^[a-z]{2}L\d+(?:p\d)?w$/.test(i)))
       .sort((a, b) => b.images.filter(isLeader).length - a.images.filter(isLeader).length)[0];
@@ -446,10 +619,15 @@ export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg,
           return;
         }
         // Broken side: a broken-image layer of the same length, same position.
-        const bImg = brokenChains
-          .filter((bc) => bc.images.length === chain.images.length)
-          .map((bc) => bc.images[i]!)
-          .find((bi) => (kind === 'squad' ? isBrSq(bi) : isBrHs(bi)));
+        const bImg =
+          alliedMinorBroken(img, v.morale, readSvg) ??
+          brokenChains
+            .filter((bc) => bc.images.length === chain.images.length)
+            .map((bc) => bc.images[i]!)
+            .find((bi) => (kind === 'squad' ? isBrSq(bi) : isBrHs(bi))) ??
+          // A counter whose broken side is its own image with a "b" (the German Assault Engineers `ge468Saeb`, `ge248Haeb`,
+          // ASLRB A25.11): no broken layer pairs with it in the slot.
+          (readSvg(`${img}b`) ? `${img}b` : undefined);
         const b = bImg ? parseBrokenSvg(readSvg(bImg) ?? '') : null;
         // ELR: next step down in a homogeneous chain.
         const next = homogeneous ? chain.images[i + 1] : undefined;
@@ -486,17 +664,22 @@ export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg,
       });
     }
     if (leaders) {
+      // The slot's broken layer, image for image: the Commissar layer's 8+1 shows the 8-0's broken side (`ruL80b`).
+      const brokenLayer = chains.find((c) => c.images.length === leaders.images.length && c.images.every((i) => /^[a-z]{2}L\d+(?:p\d)?c?b$/.test(i)));
       leaders.images.forEach((img, i) => {
         const id = defIdFor(img);
         if (!id || counters[id]) return;
         const v = parseLeaderSvg(readSvg(img) ?? '');
-        const backSvg = readSvg(`${img}b`);
+        const backImg = readSvg(`${img}b`) ? `${img}b` : brokenLayer?.images[i];
+        const backSvg = backImg ? readSvg(backImg) : undefined;
         const b = backSvg ? parseBrokenSvg(backSvg) : null;
         if (!v) {
           warnings.push(`no leader values for ${img}`);
           return;
         }
         const next = leaders.images[i + 1];
+        // A Commissar "is not subject to Unit Substitution" (ASLRB A25.221): his layer's order is no ELR chain.
+        const commissar = isCommissarImage(img);
         const def: SmcDef = {
           id,
           nationality: img.slice(0, 2),
@@ -505,11 +688,12 @@ export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg,
           brokenMorale: b?.morale ?? v.morale,
           leadership: v.leadership,
           selfRally: true,
-          ...(next && defIdFor(next) ? { elrReplacement: defIdFor(next)! } : {}),
+          ...(!commissar && next && defIdFor(next) ? { elrReplacement: defIdFor(next)! } : {}),
           ...(backSvg ? {} : { noBrokenSide: true }),
+          ...(commissar ? { commissar: true as const } : {}),
         };
         counters[id] = def;
-        images[id] = { front: img, ...(backSvg ? { back: `${img}b` } : {}) };
+        images[id] = { front: img, ...(backSvg ? { back: backImg } : {}) };
       });
     }
   }
@@ -528,7 +712,8 @@ export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg,
         warnings.push(`no values for ${front}`);
         continue;
       }
-      const b = c.back ? parseBrokenSvg(readSvg(c.back) ?? '') : null;
+      const back = alliedMinorBroken(front, v.morale, readSvg) ?? c.back;
+      const b = back ? parseBrokenSvg(readSvg(back) ?? '') : null;
       const def: MmcDef = {
         id,
         nationality: front.slice(0, 2),
@@ -543,7 +728,7 @@ export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg,
         elrExempt: true,
       };
       counters[id] = def;
-      images[id] = { front, ...(c.back ? { back: c.back } : {}) };
+      images[id] = { front, ...(back ? { back } : {}) };
       if (!b) warnings.push(`no broken side for ${front}`);
     }
   }
@@ -566,12 +751,21 @@ export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg,
       continue;
     }
     const notes = parseGunInfo(info);
+    const { lf, ...movement } = notes.movement;
+    const lfSide = lf && limbered ? parseLimberedSide(limbered) : null;
+    const portee = PORTEE[img];
     const def: GunDef = {
       id,
       nationality: img.slice(0, 2),
       ...v,
       ...(notes.specialAmmo.length ? { specialAmmo: notes.specialAmmo } : {}),
       ...(notes.noIntensive ? { noIntensive: true } : {}),
+      ...(notes.ir ? { ir: notes.ir } : {}),
+      ...movement,
+      // British Ordnance Note C: "the Basic To Kill Number, however, is still determined using the Caliber Size and Length
+      // printed on the unlimbered side".
+      ...(lfSide ? { lf: { ...lfSide, ...(img.startsWith('br') ? { tkUnlimbered: true } : {}) } } : {}),
+      ...(portee ? { portee: { vehicles: portee.vehicles, ...PORTEE_PERIOD, fire: portee.fire } } : {}),
     };
     if (keepGun && !keepGun(def)) continue;
     counters[id] = def;
@@ -619,15 +813,42 @@ export function buildCounters({ nationalities, slots, readSvg, guns, readGunSvg,
   for (const img of latw ?? []) {
     if (!natOk(img)) continue;
     const front = readSvg(img);
-    const back = readSvg(`${img}b`);
+    // VASL names the PFk's back "gePFKb".
+    const back = readSvg(`${img}b`) ?? readSvg(`${img.replace(/k$/, 'K')}b`);
     const v = front ? parseSwLatwSvg(front, back) : null;
     if (!v) {
       warnings.push(`no LATW values for ${img}`);
       continue;
     }
-    const id = `${img.slice(0, 2)}.${img.slice(2)}`;
+    // The Molotov Projector's art is "ruMOL"; its id names the weapon ("MOL-P").
+    const id = v.type === 'MOLP' ? `${img.slice(0, 2)}.MOLP` : `${img.slice(0, 2)}.${img.slice(2)}`;
     counters[id] = { id, nationality: img.slice(0, 2), ...v };
-    images[id] = { front: img, back: `${img}b` };
+    images[id] = { front: img, back: readSvg(`${img}b`) ? `${img}b` : `${img.replace(/k$/, 'K')}b` };
+  }
+  for (const [img, id] of Object.entries(rcl ?? {})) {
+    if (!natOk(img)) continue;
+    const front = readSvg(img);
+    const back = readSvg(`${img}b`);
+    const v = front ? parseSwRclSvg(front, back, infos?.get(img) ?? '') : null;
+    if (!v) {
+      warnings.push(`no RCL values for ${img}`);
+      continue;
+    }
+    counters[id] = { id, nationality: img.slice(0, 2), ...v };
+    images[id] = { front: img, ...(back ? { back: `${img}b` } : {}) };
+  }
+  // Radios and Field Phones (ASLRB C1.2, C1.23): not limited to the imported nationalities, since an OB may give one to any.
+  for (const img of radios ?? []) {
+    const front = readSvg(img);
+    const back = readSvg(`${img}b`);
+    const v = front ? parseSwRadioSvg(front, back) : null;
+    if (!v) {
+      warnings.push(`no radio values for ${img}`);
+      continue;
+    }
+    const id = `${img.slice(0, 2)}.${v.type}`;
+    counters[id] = { id, nationality: img.slice(0, 2), ...v };
+    images[id] = { front: img, ...(back ? { back: `${img}b` } : {}) };
   }
   return { counters, images, warnings };
 }

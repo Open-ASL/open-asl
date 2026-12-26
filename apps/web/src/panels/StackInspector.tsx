@@ -1,10 +1,11 @@
 import { CounterPortrait } from '../game/CounterPortrait';
 import { useState, type CSSProperties } from 'react';
 import { woundedHeroFace } from '../game/heatOfBattle';
+import { controlLine } from '../game/victory';
 import type { HexId, Piece, PieceId, QueryEnv } from '@asl/engine';
 import { isCz, leaderName, czAt, entrenchmentAt, entrenchmentName, entrenchmentRoom, hexName, isEntrenched, locKey, realConcealedAt, stunLabel } from '@asl/rules';
 import { AMMO_NAME, haltedUnits, hexOfLoc, isCaveLoc, ppOf, terrainOf, acquisitionsAt, ammoOut, coveredArc, defOf, fireMarker, gunIdent, isWeaponDef, levelOfLoc, locOf, locationsOf, moveState, shownFireMarker, smokeDrm, smokeGrenades, stackOrder, swHeldBy, unitsInHex, unpossessedWeaponsAt, unpossessedWeaponsInHex, type Statics } from '@asl/rules';
-import { counterImage, hasBack, markerImage } from '../game/assets';
+import { counterFace, hasBack, markerImage } from '../game/assets';
 import { ownCzNote, qmarkArt, standInNote } from '../game/cz58Entries';
 import { counterNotes, latwToHit } from '../game/counterNotes';
 import { defLabel, nationName, pieceLabel } from '../game/describe';
@@ -13,6 +14,8 @@ import { StunCase } from '../game/StunCase';
 import { isUninspectedStandIn, type LastSeenBook } from '../game/lastSeen';
 import { UninspectedRow } from './UninspectedCard';
 import { sniperCounters } from '../game/sniper';
+import { t, tx, type MessageKey } from '../i18n';
+import { spineCompass } from '../game/weatherView';
 
 interface Props {
   env: QueryEnv;
@@ -31,60 +34,75 @@ interface Props {
   lastSeen?: LastSeenBook;
 }
 
-const STATUS: [string, string][] = [
-  ['broken', 'Broken'],
-  ['dm', 'DM'],
+const STATUS = [
+  ['broken', 'panels.stackInspector.statusBroken'],
+  ['dm', 'panels.stackInspector.statusDm'],
   // Full ASL (ASLRB A19.12, A10.8).
-  ['disrupted', 'Disrupted (A19.12)'],
-  ['fanatic', 'Fanatic (A10.8)'],
-  ['pinned', 'Pinned'],
-  ['cx', 'CX'],
-  ['wounds', 'Wounded'],
+  ['disrupted', 'panels.stackInspector.statusDisrupted'],
+  ['fanatic', 'panels.stackInspector.statusFanatic'],
+  ['pinned', 'panels.stackInspector.statusPinned'],
+  ['cx', 'panels.stackInspector.statusCx'],
+  ['wounds', 'panels.stackInspector.statusWounded'],
   // SSR (LMA5 SSR 4): a leader pinned for the rest of the game.
-  ['relieved', 'Relieved of command (pinned for the rest of the game)'],
-  ['malf', 'Malfunctioned'],
-  ['intensive', 'Intensive Fire'],
-  ['emplaced', 'Emplaced'],
-  ['hip', 'Hidden (HIP)'],
-  ['concealed', 'Concealed (SK4 8.3)'],
-  ['banzai', 'Banzai Charge (SK4 8.1.8.6)'],
-  ['caLocked', 'Turned (cannot move)'],
-  ['hazardous', 'Hazardous Movement'],
+  ['relieved', 'panels.stackInspector.statusRelieved'],
+  ['malf', 'panels.stackInspector.statusMalf'],
+  ['intensive', 'panels.stackInspector.statusIntensive'],
+  ['emplaced', 'panels.stackInspector.statusEmplaced'],
+  ['hip', 'panels.stackInspector.statusHip'],
+  ['concealed', 'panels.stackInspector.statusConcealed'],
+  ['banzai', 'panels.stackInspector.statusBanzai'],
+  // Full ASL Human Wave (ASLRB A25.23, A25.2321).
+  ['humanWave', 'panels.stackInspector.statusHumanWave'],
+  ['hwRange', 'panels.stackInspector.statusHwRange'],
+  ['caLocked', 'panels.stackInspector.statusCaLocked'],
+  ['hazardous', 'panels.stackInspector.statusHazardous'],
   // Full ASL: Temporarily Immobilized for the Player Turn (ASLRB A4.8).
-  ['ti', 'TI'],
-  ['wa', 'Wall Advantage'],
-  ['manhandled', 'Manhandled'],
+  ['ti', 'panels.stackInspector.statusTi'],
+  ['wa', 'panels.stackInspector.statusWa'],
+  ['manhandled', 'panels.stackInspector.statusManhandled'],
+  // Full ASL Gun movement (ASLRB C10.2, C10.1, C10.5); an in-tow Gun wears this instead of "Passenger".
+  ['limbered', 'panels.stackInspector.statusLimbered'],
+  ['inTow', 'panels.stackInspector.statusInTow'],
+  ['portee', 'panels.stackInspector.statusPortee'],
   // Full ASL: what a unit or leader did this RPh, so his other RPh actions are closed (ASLRB A1.31, A1.32, A3.1, A10.7).
-  ['rphAction', 'Acted this RPh'],
+  ['rphAction', 'panels.stackInspector.statusRphAction'],
   // SK3 vehicles.
-  ['ce', 'CE'],
-  ['motion', 'In Motion'],
-  ['bog', 'Bogged'],
-  ['immob', 'Immobilized'],
-  ['dugIn', 'Dug in'],
-  ['shock', 'Shocked'],
-  ['stun', 'Stunned'],
-  ['recall', 'Recalled'],
-  ['wreck', 'Wreck'],
-  ['bff', 'Bounding First Fire'],
-  ['lowAmmo', 'Low Ammo'],
-  ['maDisabled', 'MA disabled'],
-  ['stalled', 'Stalled'],
-];
+  ['ce', 'panels.stackInspector.statusCe'],
+  ['motion', 'panels.stackInspector.statusMotion'],
+  ['bog', 'panels.stackInspector.statusBog'],
+  ['immob', 'panels.stackInspector.statusImmob'],
+  ['dugIn', 'panels.stackInspector.statusDugIn'],
+  ['shock', 'panels.stackInspector.statusShock'],
+  ['stun', 'panels.stackInspector.statusStun'],
+  ['recall', 'panels.stackInspector.statusRecall'],
+  ['wreck', 'panels.stackInspector.statusWreck'],
+  // Full ASL: no crew aboard (ASLRB D5.4, D5.41).
+  ['abandoned', 'panels.stackInspector.statusAbandoned'],
+  ['bff', 'panels.stackInspector.statusBff'],
+  ['lowAmmo', 'panels.stackInspector.statusLowAmmo'],
+  ['maDisabled', 'panels.stackInspector.statusMaDisabled'],
+  ['stalled', 'panels.stackInspector.statusStalled'],
+] as const satisfies readonly (readonly [string, MessageKey])[];
 /** A vehicular MG piece: part of its vehicle, not a counter of its own. */
 const isFixedMg = (d: { kind: string; fixed?: boolean }) => d.kind === 'sw' && !!d.fixed;
-const SPINE_NAME = ['NE', 'E', 'SE', 'SW', 'W', 'NW'];
+/** A hexspine's compass point as the compass rose shows it: a Covered Arc's or a vehicle's facing. */
+const spineName = (env: QueryEnv, i: number) => spineCompass((env.statics as Statics).scenario, i);
 /** The chit colour of each nationality's own markers (CE, the hidden "?"), as the board draws them (art/markers). */
 const CHIT: Record<string, string> = { ge: '#97d0f5', ru: '#d78f1e', am: '#cad842', br: '#e5d0a5', it: '#aab0b5', al: '#8aefc2' };
 /** Where the board's marker for a status says something more particular (Mired, not Bogged; Unconfirmed Kill, not Shocked). */
-const VALUE_LABEL: Record<string, string> = {
-  'rphAction-rally': 'Rallied units this RPh',
-  'rphAction-transfer': 'Transferred a SW this RPh',
-  'rphAction-deploy': 'Deploy attempted this RPh',
-  'rphAction-recombine': 'Recombination this RPh',
-  'bog-mired': 'Mired', 'shock-uk': 'Unconfirmed Kill' };
+const VALUE_LABEL = {
+  'rphAction-rally': 'panels.stackInspector.rallied',
+  'rphAction-transfer': 'panels.stackInspector.transferred',
+  'rphAction-deploy': 'panels.stackInspector.deployed',
+  'rphAction-recombine': 'panels.stackInspector.recombined',
+  'bog-mired': 'panels.stackInspector.mired', 'shock-uk': 'panels.stackInspector.unconfirmedKill' } as const satisfies Record<string, MessageKey>;
+/** A status tag's text: the status's own, or the more particular one its value has (`VALUE_LABEL`). */
+const tagLabel = <L extends MessageKey>(k: string, value: unknown, label: L) => {
+  const key = `${k}-${String(value)}`;
+  return key in VALUE_LABEL ? VALUE_LABEL[key as keyof typeof VALUE_LABEL] : label;
+};
 // 'opp': full ASL's Bounding Fire counter on an Opportunity Firer (ASLRB A7.25).
-const FIRE_LABEL = { prep: 'Prep Fire', adv: 'Advancing Fire', first: 'First Fire', final: 'Final Fire', opp: 'Opportunity Fire' } as const;
+const FIRE_LABEL = { prep: 'panels.stackInspector.prepFire', adv: 'panels.stackInspector.advancingFire', first: 'panels.stackInspector.firstFire', final: 'panels.stackInspector.finalFire', opp: 'panels.stackInspector.opportunityFire' } as const satisfies Record<string, MessageKey>;
 
 const NONE: ReadonlySet<PieceId> = new Set();
 
@@ -103,8 +121,8 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
   if (!hex) {
     return (
       <section className="panel inspector">
-        <h3>Stack</h3>
-        <p className="muted">Hover or click a hex.</p>
+        <h3>{t('panels.stackInspector.title')}</h3>
+        <p className="muted">{t('panels.stackInspector.noHex')}</p>
       </section>
     );
   }
@@ -115,8 +133,9 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
   const here = off
     ? Object.values(env.state.pieces).filter((p) => p.loc.kind === 'offboard' && p.loc.hex === hex && !isWeaponDef(defOf(env, p)))
     : unitsInHex(env, hex);
-  // Read from the top of each side's stack down, as the board stacks it: a vehicle at the bottom, a leader on
-  // the MMC he is stacked on (SK1 3.8), and each unit's SW above it (ASLRB A4.43: a SW belongs to the unit beneath it).
+  // Read from the top of each side's stack down, as the board stacks it: a vehicle on top of the Infantry in its hex
+  // (ASLRB A5.3: only riders go above it), a wreck at the bottom, a leader on the MMC he is stacked on (SK1 3.8), and
+  // each unit's SW above it (ASLRB A4.43: a SW belongs to the unit beneath it).
   const isVeh = (p: Piece) => defOf(env, p).kind === 'vehicle';
   // Units halted for this Game Turn by a card's once-per-game dr, with the rule's name.
   const halted = haltedUnits(env);
@@ -124,10 +143,12 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
     .sort()
     .flatMap((side) => {
       const mine = here.filter((p) => p.side === side);
-      return [...mine.filter(isVeh), ...stackOrder(env, mine.filter((p) => !isVeh(p)))].reverse();
+      return [...mine.filter((p) => isVeh(p) && p.tags['wreck']), ...stackOrder(env, mine.filter((p) => !isVeh(p))), ...mine.filter((p) => isVeh(p) && !p.tags['wreck'])].reverse();
     })
     // Full ASL: a Guard's prisoners listed directly above it (ASLRB A20.5), read-only.
-    .flatMap((u) => [...Object.values(env.state.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === u.id).sort((a, b) => (a.id < b.id ? -1 : 1)), u]);
+    .flatMap((u) => [...Object.values(env.state.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === u.id).sort((a, b) => (a.id < b.id ? -1 : 1)), u])
+    // Full ASL: a vehicle's Passengers, and the weapons lying in it, listed directly above it (ASLRB D6.3, D6.31), read-only.
+    .flatMap((u) => [...Object.values(env.state.pieces).filter((x) => x.loc.kind === 'aboard' && x.loc.by === u.id).sort((a, b) => (a.id < b.id ? 1 : -1)), u]);
   /** A unit's SW, top first: a SW lies above the Gun it is possessed with. */
   const heldTopDown = (u: Piece) =>
     swHeldBy(env.state, u.id)
@@ -145,7 +166,15 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
     const n = czAt(env, loc, side).length;
     const real = realConcealedAt(env, loc, side).length;
     const dummies = real ? n - 1 : n;
-    return { side, piece: ownCz.find((p) => p.side === side)!, text: `"?" ×${n}${dummies ? ` (${dummies} ${dummies === 1 ? 'Dummy' : 'Dummies'})` : ''}${real ? ` over ${real} concealed unit${real === 1 ? '' : 's'}` : ': a Dummy stack'} (ASLRB A12.11)${ownCzNote(env, loc, side)}` };
+    const dummyWords = t('panels.stackInspector.dummies', { count: dummies });
+    const head = real
+      ? dummies
+        ? t('panels.stackInspector.ownCzDummiesOver', { n, dummies: dummyWords, count: real })
+        : t('panels.stackInspector.ownCzOver', { n, count: real })
+      : dummies
+        ? t('panels.stackInspector.ownCzDummyStack', { n, dummies: dummyWords })
+        : t('panels.stackInspector.ownCzEmpty', { n });
+    return { side, piece: ownCz.find((p) => p.side === side)!, text: `${head}${ownCzNote(env, loc, side)}` };
   });
   const qmarkOf = (p: Piece) => markerImage(`${qmarkArt(p, (env.statics as Statics).scenario.ruleset === 'full-asl')}-${(env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? defOf(env, p).nationality}`);
   const markers = env.state.hexMarkers[hex] ?? {};
@@ -165,9 +194,10 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
     const rof = env.explain('sw.rof', { sw: p.id, ...(user ? { user } : {}) }, 0);
     const why = [...b.trace, ...rof.trace].filter((t) => t.label && !t.suppressedBy && !t.secret && t.before !== t.after).map((t) => `${t.label}${t.ref ? ` (${t.ref})` : ''}`);
     const lowered = why.length > 0;
-    const text = `${rof.value ? ` ROF${rof.value}` : printedRof ? ' no ROF' : ''}${lowered && b.value !== null ? ` B${b.value}` : ''}`;
+    const text = `${rof.value ? ` ${t('panels.stackInspector.rof', { n: rof.value })}` : printedRof ? ` ${t('panels.stackInspector.noRof')}` : ''}${lowered && b.value !== null ? ` ${t('panels.stackInspector.breakdown', { n: b.value })}` : ''}`;
+    const reasons = [...new Set(why)].join('; ');
     return lowered ? (
-      <span className="sw-lowered" title={`Lowered for ${user ? pieceLabel(env, env.state.pieces[user]) : 'this weapon'}: ${[...new Set(why)].join('; ')}`}>
+      <span className="sw-lowered" title={user ? t('panels.stackInspector.loweredFor', { unit: pieceLabel(env, env.state.pieces[user]), reasons }) : t('panels.stackInspector.loweredWeapon', { reasons })}>
         {text}
       </span>
     ) : (
@@ -182,13 +212,14 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
     // Turned over, the counter shows its other face: the back of one showing its front, the front of one already flipped.
     const turn = hasBack(p.defId);
     const showsBack = flipped !== (turn && turnedHere.has(p.id));
-    const img = counterImage(p.defId, showsBack);
+    // Full ASL: a limbered Gun shows its limbered side, as on the board (ASLRB C10.2).
+    const img = counterFace(p.defId, showsBack, p.tags['limbered'] === true);
     const fire = shownFireMarker(p);
     const mine = p.side === actingSide;
     const holder = swWithHolder && nested && p.loc.kind === 'held' ? p.loc.by : undefined;
     const ticked = selected.has(holder ?? p.id);
     return (
-      <li key={p.id} className={`piece ${nested ? 'nested' : ''} ${ticked ? 'sel' : ''} ${p.tags['broken'] === true ? 'broken' : ''}`} title={holder ? 'Carried: goes with the unit holding it' : undefined}>
+      <li key={p.id} className={`piece ${nested ? 'nested' : ''} ${ticked ? 'sel' : ''} ${p.tags['broken'] === true ? 'broken' : ''}`} title={holder ? t('panels.stackInspector.carried') : undefined}>
         <label>
           <input type="checkbox" disabled={!mine || !!holder} checked={ticked} onChange={() => onToggle(p.id)} />
           {img && turn ? (
@@ -196,7 +227,7 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
               type="button"
               className={`turn-over ${turnedHere.has(p.id) ? 'on' : ''}`}
               aria-pressed={turnedHere.has(p.id)}
-              title={showsBack ? 'Show the front of the counter' : 'Show the back of the counter'}
+              title={t(showsBack ? 'panels.stackInspector.showFront' : 'panels.stackInspector.showBack')}
               onClick={(e) => {
                 // Inside the row's label: turning the counter over must not tick the unit too.
                 e.preventDefault();
@@ -216,20 +247,24 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
               const nat = d.nationality === 'x' ? ((env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? d.nationality) : d.nationality;
               return <span className={`nat nat-${nat}`}>{nationName(env, nat)}</span>;
             })()} {defLabel(d)}{leaderName(env, p) && ` (${leaderName(env, p)})`}
-            {d.kind === 'sw' && <span className="muted small"> {d.fp}-{d.range}{swUse(p, d.rof)} {ppOf(env, p)}PP{p.tags['disassembled'] ? ' · disassembled' : ''}{d.latw ? ` · ${latwToHit(d.latw.th)}` : ''}</span>}
+            {/* A weapon lies above the unit holding it (A4.43); where its side has several units here, the holder is named. */}
+            {nested && p.loc.kind === 'held' && units.filter((u) => u.side === p.side && u.loc.kind !== 'guarded').length > 1 && env.state.pieces[p.loc.by] && (
+              <span className="muted small held-by"> · held by the {defLabel(defOf(env, env.state.pieces[p.loc.by]!))}{leaderName(env, env.state.pieces[p.loc.by]!) ? ` (${leaderName(env, env.state.pieces[p.loc.by]!)})` : ''} below</span>
+            )}
+            {d.kind === 'sw' && <span className="muted small"> {d.fp}-{d.range}{swUse(p, d.rof)} {t('panels.stackInspector.pp', { n: ppOf(env, p) })}{p.tags['disassembled'] ? ` · ${t('panels.stackInspector.disassembled')}` : ''}{d.latw ? ` · ${latwToHit(d.latw.th)}` : ''}</span>}
             {d.kind === 'vehicle' && (
               <span className="muted small">
                 {' '}
-                {gunIdent(env, p) ? `${gunIdent(env, p)} · ` : ''}{d.mp} MP · AF {d.af.hull.front}/{d.af.hull.side}{d.ma ? ` · ${d.ma.caliber}${d.ma.barrel ?? ''}${d.ma.rof ? ` ROF${d.ma.rof}` : ''}` : ''}
-                {p.tags['vca'] !== undefined ? ` · VCA ${SPINE_NAME[Number(p.tags['vca'])]}` : ''}
-                {d.turret !== 'NT' && p.tags['ca'] !== undefined && p.tags['ca'] !== p.tags['vca'] ? ` · TCA ${SPINE_NAME[Number(p.tags['ca'])]}` : ''}
-                {p.tags['acqHex'] ? ` · has acquired ${hexName(env, String(p.tags['acqHex']))} (-${p.tags['acqLevel']})` : ''}
+                {gunIdent(env, p) ? `${gunIdent(env, p)} · ` : ''}{t('panels.stackInspector.mp', { n: d.mp })} · {d.unarmored ? t('panels.stackInspector.unarmored') : t('panels.stackInspector.af', { front: d.af.hull.front, side: d.af.hull.side })}{d.pp ? ` · ${t('panels.stackInspector.ppCapacity', { n: d.pp })}` : ''}{d.ma ? ` · ${d.ma.caliber}${d.ma.barrel ?? ''}${d.ma.rof ? ` ${t('panels.stackInspector.rof', { n: d.ma.rof })}` : ''}` : ''}
+                {p.tags['vca'] !== undefined ? ` · ${t('panels.stackInspector.vca', { dir: spineName(env, Number(p.tags['vca'])) })}` : ''}
+                {d.turret !== 'NT' && p.tags['ca'] !== undefined && p.tags['ca'] !== p.tags['vca'] ? ` · ${t('panels.stackInspector.tca', { dir: spineName(env, Number(p.tags['ca'])) })}` : ''}
+                {p.tags['acqHex'] ? ` · ${t('panels.stackInspector.acquiredHex', { hex: hexName(env, String(p.tags['acqHex'])), level: String(p.tags['acqLevel']) })}` : ''}
               </span>
             )}
             {d.kind === 'gun' && (
               <span className="muted small">
                 {' '}
-                Gun {gunIdent(env, p)} · {d.rof ? `ROF${d.rof} ` : ''}{d.ife ? `IFE ${d.ife} ` : ''}· CA {SPINE_NAME[coveredArc(p)]}{p.tags['acqHex'] ? ` · has acquired ${hexName(env, String(p.tags['acqHex']))} (-${p.tags['acqLevel']})` : ''}
+                {t('panels.stackInspector.gun', { gun: gunIdent(env, p) })} · {d.rof ? `${t('panels.stackInspector.rof', { n: d.rof })} ` : ''}{d.ife ? `${t('panels.stackInspector.ife', { n: d.ife })} ` : ''}· {t('panels.stackInspector.ca', { dir: spineName(env, coveredArc(p)) })}{p.tags['acqHex'] ? ` · ${t('panels.stackInspector.acquiredHex', { hex: hexName(env, String(p.tags['acqHex'])), level: String(p.tags['acqLevel']) })}` : ''}
               </span>
             )}
             {p.loc.kind === 'hex' && d.kind !== 'vehicle' && d.kind !== 'sw' && (() => {
@@ -240,7 +275,7 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
               return (
                 <span className={`muted small ent ${isEntrenched(p) ? 'beneath' : 'ontop'}`}>
                   {' '}
-                  · {isEntrenched(p) ? `beneath the ${entrenchmentName(ent)} (+2 TEM)` : `on top of the ${entrenchmentName(ent)}${room && room.se > 0 ? ` · room for ${room.se} squad${room.se === 1 ? '' : 's'}` : ' · full for this side'}`}{typeof p.tags['labor'] === 'string' ? ` · Labor ${String(p.tags['labor']).replace(/^.*@/, '')}` : ''}
+                  · {isEntrenched(p) ? t('panels.stackInspector.beneath', { name: entrenchmentName(ent) }) : `${t('panels.stackInspector.onTop', { name: entrenchmentName(ent) })} · ${room && room.se > 0 ? t('panels.stackInspector.room', { count: room.se }) : t('panels.stackInspector.full')}`}{typeof p.tags['labor'] === 'string' ? ` · ${t('panels.stackInspector.labor', { labor: String(p.tags['labor']).replace(/^.*@/, '') })}` : ''}
                 </span>
               );
             })()}
@@ -253,22 +288,27 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
               className={`tag tag-${k}${typeof p.tags[k] === 'string' ? ` tag-${k}-${p.tags[k]}` : ''}${d.kind === 'vehicle' ? ` vehicle-${k}` : ''}`}
               style={k === 'ce' || k === 'hip' ? ({ '--chit': CHIT[d.nationality] } as CSSProperties) : undefined}
             >
-              {k === 'stun' ? <StunCase text={stunLabel(p)} /> : k === 'concealed' && (env.statics as Statics).scenario.ruleset === 'full-asl' ? 'Concealed (ASLRB A12)' : (VALUE_LABEL[`${k}-${String(p.tags[k])}`] ?? label)}
+              {k === 'stun' ? <StunCase text={stunLabel(p)} /> : k === 'concealed' && (env.statics as Statics).scenario.ruleset === 'full-asl' ? t('panels.stackInspector.concealedFull') : t(tagLabel(k, p.tags[k], label))}
             </span>
           ))}
           {p.loc.kind === 'hex' && p.tags['prepared'] === p.loc.hex && (
-            <span className="tag tag-dugIn" title="In its prepared position: +TEM against fire until it leaves this hex, never regained (SSR)">
-              Dug in
+            <span className="tag tag-dugIn" title={t('panels.stackInspector.preparedTitle')}>
+              {t('panels.stackInspector.statusDugIn')}
             </span>
           )}
-          {ammoOut(p).length > 0 && <span className="tag tag-malf">Out of {ammoOut(p).map((k) => AMMO_NAME[k]).join(', ')}</span>}
+          {p.loc.kind === 'aboard' && !p.tags['inTow'] && (
+            <span className="tag tag-aboard" title={t('panels.stackInspector.aboardTitle')}>
+              {t('panels.stackInspector.aboard')}
+            </span>
+          )}
+          {ammoOut(p).length > 0 && <span className="tag tag-malf">{t('panels.stackInspector.outOf', { ammo: ammoOut(p).map((k) => AMMO_NAME[k]).join(', ') })}</span>}
           {halted.has(p.id) && (
-            <span className="tag tag-pinned" title="Halted by a once-per-game dr: no action this Game Turn but routing or Close Combat">
-              Halted ({halted.get(p.id)})
+            <span className="tag tag-pinned" title={t('panels.stackInspector.haltedTitle')}>
+              {t('panels.stackInspector.halted', { rule: halted.get(p.id) ?? '' })}
             </span>
           )}
           {/* A unit that fired only its SW keeps its own FP until the phase ends (SK4 4.0), when the marker goes on. */}
-          {fire && fire !== 'bff' && (fireMarker(p) || d.kind === 'sw' ? <span className={`tag tag-fire-${fire}`}>{FIRE_LABEL[fire]}</span> : <span className={`tag tag-fire-${fire}`} title="Its SW has fired; its own FP may still fire this phase">SW fired</span>)}
+          {fire && fire !== 'bff' && (fireMarker(p) || d.kind === 'sw' ? <span className={`tag tag-fire-${fire}`}>{t(FIRE_LABEL[fire])}</span> : <span className={`tag tag-fire-${fire}`} title={t('panels.stackInspector.swFiredTitle')}>{t('panels.stackInspector.swFired')}</span>)}
         </span>
       </li>
     );
@@ -284,11 +324,11 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
       <li key={`sniper-${c.side}`} className="sniper-row">
         <img src={markerImage(c.art) ?? ''} alt="" width={40} height={40} draggable={false} />
         <span className="label">
-          <span className={`nat nat-${nat}`}>{nationName(env, nat)}</span> Sniper counter
-          <span className="muted small">{` · SAN ${san ?? '?'} · not a unit (ASLRB A14.01)`}</span>
+          {tx('panels.stackInspector.sniper', { nation: <span className={`nat nat-${nat}`}>{nationName(env, nat)}</span> })}
+          <span className="muted small">{` · ${t('panels.stackInspector.san', { san: san ?? '?' })}`}</span>
           {c.pinned && (
-            <span className="tag tag-pinned" title="Pinned: it forfeits every further attack and repositioning this Player Turn (ASLRB A14.31)">
-              Pinned
+            <span className="tag tag-pinned" title={t('panels.stackInspector.sniperPinnedTitle')}>
+              {t('panels.stackInspector.statusPinned')}
             </span>
           )}
         </span>
@@ -299,15 +339,16 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
   return (
     <section className="panel inspector">
       <h3>
-        {hexName(env, hex)} <span className="muted">{off ? 'offboard' : h ? terrainOf(env, h.id).name : ''}{h?.features.length ? ` · ${h.features.join(', ')}` : ''}{h?.elevation ? ` · level ${h.elevation}` : ''}{locs.some(isCaveLoc) ? ' · Cave hex' : locs.length > 1 ? (h?.building?.upper === 2 ? ' · Multi-Story Building' : ' · Two Story House') : ''}</span>
+        {hexName(env, hex)} <span className="muted">{off ? t('panels.stackInspector.offboard') : h ? terrainOf(env, h.id).name : ''}{h?.features.length ? ` · ${h.features.join(', ')}` : ''}{h?.elevation ? ` · ${t('panels.stackInspector.hexLevel', { level: h.elevation })}` : ''}{locs.some(isCaveLoc) ? ` · ${t('panels.stackInspector.caveHex')}` : locs.length > 1 ? ` · ${t(h?.building?.upper === 2 ? 'panels.stackInspector.multiStory' : 'panels.stackInspector.twoStory')}` : ''}</span>
       </h3>
+      {!off && controlLine(env, hex) && <p className="muted small hex-control">{controlLine(env, hex)}</p>}
       {!!h && fortified.some((f) => hexOfLoc(f.loc) === h.id) && (
         <div className="hexmarkers">
           {fortified
             .filter((f) => hexOfLoc(f.loc) === h.id)
             .map((f) => (
               <span key={f.loc} className="tag tag-fortified">
-                Fortified {levelOfLoc(f.loc) ? `level ${levelOfLoc(f.loc)}` : 'ground'} (+1 TEM){f.breached.length ? ` · Breached: ${f.breached.map((t) => hexName(env, t)).join(', ')} side${f.breached.length === 1 ? '' : 's'}` : ''}
+                {levelOfLoc(f.loc) ? t('panels.stackInspector.fortifiedLevel', { level: levelOfLoc(f.loc) }) : t('panels.stackInspector.fortifiedGround')}{f.breached.length ? ` · ${t('panels.stackInspector.breached', { hexes: f.breached.map((x) => hexName(env, x)).join(', '), count: f.breached.length })}` : ''}
               </span>
             ))}
         </div>
@@ -315,20 +356,20 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
       {(Object.keys(markers).length > 0 || acquired.length > 0) && (
         <div className="hexmarkers">
           {acquired.map((a) => (
-            <span key={a.gun.id} className="tag tag-acq">Acquired -{a.level} by Gun {gunIdent(env, a.gun)}{a.type === 'ATT' ? ' (Area)' : ''}</span>
+            <span key={a.gun.id} className="tag tag-acq">{t(a.type === 'ATT' ? 'panels.stackInspector.acquiredArea' : 'panels.stackInspector.acquired', { level: a.level, gun: gunIdent(env, a.gun) })}</span>
           ))}
           {grenadeChits(markers).map((g, i) => <span key={`s12-${i}`} className="tag tag-smoke">{g.label}</span>)}
           {smoke58Chits(markers).map((c, i) => <span key={`s58-${i}`} className="tag tag-smoke">{c.label}</span>)}
-          {smokeGrenades(markers) + smoke58Chits(markers).length > 1 ? <span className="tag tag-smoke">Smoke +{smokeDrm(env, hex)} in all (at most +3)</span> : null}
-          {markers['cc'] ? <span className="tag tag-cc">Close Combat</span> : null}
-          {markers['melee'] ? <span className="tag tag-melee">Melee</span> : null}
-          {markers['residualFp'] ? <span className="tag tag-rfp">Residual {String(markers['residualFp'])} FP</span> : null}
+          {smokeGrenades(markers) + smoke58Chits(markers).length > 1 ? <span className="tag tag-smoke">{t('panels.stackInspector.smokeAll', { drm: smokeDrm(env, hex) })}</span> : null}
+          {markers['cc'] ? <span className="tag tag-cc">{t('panels.stackInspector.closeCombat')}</span> : null}
+          {markers['melee'] ? <span className="tag tag-melee">{t('panels.stackInspector.melee')}</span> : null}
+          {markers['residualFp'] ? <span className="tag tag-rfp">{t('panels.stackInspector.residual', { fp: String(markers['residualFp']) })}</span> : null}
         </div>
       )}
       {ownCzBySide.length > 0 && (
         <ul className="pieces">
           {ownCzBySide.map((c) => (
-            <li key={`cz-${c.side}`} className="piece unknown" title="Your own concealment: the enemy sees one stand-in of this height and nothing beneath it">
+            <li key={`cz-${c.side}`} className="piece unknown" title={t('panels.stackInspector.ownCzTitle')}>
               <label>
                 <input type="checkbox" disabled />
                 {qmarkOf(c.piece) ? <img src={qmarkOf(c.piece)!} alt="" width={36} height={36} /> : <span className="noimg" />}
@@ -343,7 +384,7 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
       {uninspected.length > 0 && (
         <ul className="pieces">
           {uninspected.map((p) => (
-            <li key={p.id} className="piece unknown" title="Right of Inspection (ASLRB A12.16): its units are Known, not shown">
+            <li key={p.id} className="piece unknown" title={t('panels.stackInspector.uninspectedTitle')}>
               <label>
                 <input type="checkbox" disabled />
                 <UninspectedRow env={env} standIn={p} book={lastSeen} />
@@ -355,16 +396,16 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
       {standIns.length > 0 && (
         <ul className="pieces">
           {standIns.map((p) => (
-            <li key={p.id} className="piece unknown" title={(env.statics as Statics).scenario.ruleset === 'full-asl' ? 'A concealed enemy stack may not be inspected (ASLRB A12.11): fire at it as Area Fire, or move in and find out (A12.15)' : 'A concealed enemy stack may not be inspected (SK4 8.3.2): fire at it as Area Fire, or move in and find out'}>
+            <li key={p.id} className="piece unknown" title={t((env.statics as Statics).scenario.ruleset === 'full-asl' ? 'panels.stackInspector.standInTitleFull' : 'panels.stackInspector.standInTitle')}>
               <label>
                 <input type="checkbox" disabled />
                 {qmarkOf(p) ? <img src={qmarkOf(p)!} alt="" width={36} height={36} /> : <span className="noimg" />}
                 <span className="pname">
-                  <span className={`nat nat-${(env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? ''}`}>{nationName(env, (env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? '')}</span> concealed stack
+                  {tx('panels.stackInspector.concealedStack', { nation: <span className={`nat nat-${(env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? ''}`}>{nationName(env, (env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? '')}</span> })}
                   <span className="muted small">
                     {(env.statics as Statics).scenario.ruleset === 'full-asl'
-                      ? `${typeof p.tags['counters'] === 'number' ? ` · ${p.tags['counters']} counter${p.tags['counters'] === 1 ? '' : 's'} high, "?" included` : ''}${standInNote(p)} · not a Known unit, cannot be inspected (ASLRB A12.11)`
-                      : `${typeof p.tags['counters'] === 'number' ? ` · one "?" over ${p.tags['counters']} counter${p.tags['counters'] === 1 ? '' : 's'}` : ''} · cannot be inspected (SK4 8.3.2)`}
+                      ? `${typeof p.tags['counters'] === 'number' ? ` · ${t('panels.stackInspector.countersHigh', { count: p.tags['counters'] })}` : ''}${standInNote(p)} · ${t('panels.stackInspector.notKnown')}`
+                      : `${typeof p.tags['counters'] === 'number' ? ` · ${t('panels.stackInspector.oneOver', { count: p.tags['counters'] })}` : ''} · ${t('panels.stackInspector.cannotInspect')}`}
                   </span>
                 </span>
               </label>
@@ -378,7 +419,7 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
           {/* An unpossessed weapon: its own row (an <li> already). */}
           {loose.map((s) => row(s))}
           {snipersHere}
-          {units.length === 0 && loose.length === 0 && standIns.length === 0 && uninspected.length === 0 && ownCzBySide.length === 0 && snipers.length === 0 && <li className="muted">Empty</li>}
+          {units.length === 0 && loose.length === 0 && standIns.length === 0 && uninspected.length === 0 && ownCzBySide.length === 0 && snipers.length === 0 && <li className="muted">{t('panels.stackInspector.empty')}</li>}
         </ul>
       ) : (
         [
@@ -398,15 +439,15 @@ export function StackInspector({ env, hex, selected, onToggle, actingSide, swWit
               <h4 className="loc-head">
                 {level ? <img src={markerImage(`Lev${level}`) ?? ''} alt="" width={18} height={18} /> : null}
                 {isCaveLoc(loc) ? <img src={markerImage('Cave') ?? ''} alt="" width={18} height={18} /> : null}
-                {isCaveLoc(loc) ? 'Cave Location (+2 TEM)' : level ? `Level ${level}` : locs.some(isCaveLoc) ? `Hill (level ${h?.elevation ?? 1})` : 'Ground level'}
-                {level && m['melee'] ? <span className="tag tag-melee">Melee</span> : null}
-                {level && m['cc'] ? <span className="tag tag-cc">Close Combat</span> : null}
+                {isCaveLoc(loc) ? t('panels.stackInspector.caveLocation') : level ? t('panels.stackInspector.level', { level }) : locs.some(isCaveLoc) ? t('panels.stackInspector.hill', { level: h?.elevation ?? 1 }) : t('panels.stackInspector.groundLevel')}
+                {level && m['melee'] ? <span className="tag tag-melee">{t('panels.stackInspector.melee')}</span> : null}
+                {level && m['cc'] ? <span className="tag tag-cc">{t('panels.stackInspector.closeCombat')}</span> : null}
               </h4>
               <ul className="pieces">
                 {inLoc.map((u) => [...heldTopDown(u).map((s) => row(s, true)), row(u)])}
                 {/* An unpossessed weapon: its own row (an <li> already). */}
                 {looseHere.map((s) => row(s))}
-                {inLoc.length === 0 && looseHere.length === 0 && <li className="muted">Empty</li>}
+                {inLoc.length === 0 && looseHere.length === 0 && <li className="muted">{t('panels.stackInspector.empty')}</li>}
               </ul>
             </div>
           );

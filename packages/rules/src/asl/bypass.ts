@@ -54,7 +54,9 @@ declare module '@asl/engine' {
  * A hexside of a whole hex that lies along the map edge is bypassed along like any other, and is named by the offboard
  * hex beyond it (`sideHex`); the half of a half hex beyond the edge is not on the map and has no hexside to go along.
  *
- * Not here (later steps): A12.42 concealment, vehicles (VBM), roadblocks (B29.4), mines. (Rubble, Wire and a Blaze bar Bypass: `bypassable`, `sideFree`.)
+ * Concealment in the obstacle (A12.151, A12.42) and roadblock vertices (B29.4 EX) are handled below; mines in `asl/mines.ts`
+ * (B28.44: Bypass along a building hexside is no exemption from the attack). Not here: Vehicle Bypass Movement (VBM, Chapter D).
+ * (Rubble, Wire and a Blaze bar Bypass: `bypassable`, `sideFree`.)
  */
 
 const BYPASS_TERRAIN = (id: string) => id === 'woods' || id.startsWith('building');
@@ -347,7 +349,7 @@ function bypassSteps(env: QueryEnv, ms: MoveState): { type: 'move.step'; to: Loc
 // ------------------------------------------------------------------------------------------------ fire
 
 /** The units of the moving stack in the target Location that are in Bypass there, with the hexsides each went along. */
-function bypassTargets(env: QueryEnv, target: LocId): Map<PieceId, number[]> {
+export function bypassTargets(env: QueryEnv, target: LocId): Map<PieceId, number[]> {
   const out = new Map<PieceId, number[]>();
   const ms = moveState(env);
   if (!ms || !isGroundLoc(target)) return out;

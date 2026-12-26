@@ -1,5 +1,6 @@
 import type { Engine, GameState, LoggedEvent, Piece, PieceId, SideId } from '@asl/engine';
 import { UNINSPECTED, UNKNOWN_DEF_ID, locKey } from '@asl/rules';
+import { t, type MessageKey } from '../i18n';
 
 /*
  * The "last seen" list of an enemy stack this seat may not inspect (full ASL A12.16): what the seat was last shown of it,
@@ -26,21 +27,40 @@ export interface SeenEntry {
   counters: SeenCounter[];
 }
 
-/** What a seat has seen of the enemy: each inspected stack under every counter in it, each showing under its Location. */
+/** An enemy counter as the seat last saw it: the log names it so once it is out of sight. */
+export interface SeenPiece {
+  defId: string;
+  side: SideId;
+}
+
+/**
+ * What a seat has seen of the enemy: each inspected stack under every counter in it, each showing under its Location,
+ * and each enemy counter it was shown (`pieces`, a top counter of a stack it may not inspect included).
+ */
 export interface LastSeenBook {
   byPiece: Record<PieceId, SeenEntry>;
   byLoc: Record<string, SeenEntry>;
+  pieces: Record<PieceId, SeenPiece>;
 }
 
-export const emptyBook = (): LastSeenBook => ({ byPiece: {}, byLoc: {} });
+export const emptyBook = (): LastSeenBook => ({ byPiece: {}, byLoc: {}, pieces: {} });
 
 const isStandIn = (p: Piece) => p.defId === UNKNOWN_DEF_ID;
 export const isUninspectedStandIn = (p: Piece | undefined): boolean => !!p && isStandIn(p) && p.tags[UNINSPECTED] === true;
 
+/**
+ * The blank counters beneath an enemy stand-in, as the pile and the stack card show them: the stack's height shows, not
+ * what is in it. The Starter Kit's "?" sits on the `counters` it hides (SK4 8.3.2); in full ASL a concealed stand-in's
+ * count is the stack's whole height, the "?" itself included (ASLRB A12.11), so one fewer lies beneath it; an uninspected
+ * stack's stand-in is only the counters beneath its top one (A12.16).
+ */
+export const blanksBeneath = (p: Piece, fullAsl: boolean): number =>
+  isStandIn(p) && typeof p.tags['counters'] === 'number' ? Math.max(0, (p.tags['counters'] as number) - (fullAsl && p.tags['concealed'] === true && !isUninspectedStandIn(p) ? 1 : 0)) : 0;
+
 /** The piece standing in the Location a piece is in: itself, or the unit holding or guarding it. */
 function rootOf(view: GameState, p: Piece): Piece {
   let cur = p;
-  for (let k = 0; k < 8 && (cur.loc.kind === 'held' || cur.loc.kind === 'guarded'); k++) {
+  for (let k = 0; k < 8 && (cur.loc.kind === 'held' || cur.loc.kind === 'guarded' || cur.loc.kind === 'aboard'); k++) {
     const by = view.pieces[cur.loc.by];
     if (!by) break;
     cur = by;
@@ -56,7 +76,12 @@ export function noteView(book: LastSeenBook, view: GameState, viewer: SideId | n
   const at = { turn: view.turn, phase: view.phase, attacker: view.attacker };
   const stacks = new Map<string, Piece[]>();
   const partial = new Set<string>();
+  let pieces = book.pieces;
   for (const p of Object.values(view.pieces)) {
+    if (p.side !== viewer && !isStandIn(p) && (pieces[p.id]?.defId !== p.defId || pieces[p.id]?.side !== p.side)) {
+      if (pieces === book.pieces) pieces = { ...book.pieces };
+      pieces[p.id] = { defId: p.defId, side: p.side };
+    }
     const root = rootOf(view, p);
     if (root.side === viewer || root.loc.kind !== 'hex') continue;
     const key = `${root.side}:${locKey(root.loc)}`;
@@ -78,7 +103,8 @@ export function noteView(book: LastSeenBook, view: GameState, viewer: SideId | n
     if (byPiece === book.byPiece) byPiece = { ...book.byPiece };
     for (const p of pieces) byPiece[p.id] = entry;
   }
-  return noteShown(byPiece === book.byPiece ? book : { ...book, byPiece }, at, events, viewer);
+  const next = byPiece === book.byPiece && pieces === book.pieces ? book : { ...book, byPiece, pieces };
+  return noteShown(next, at, events, viewer);
 }
 
 /** The book after the momentary showings (`asl.cz.shown`) among `events` made to `viewer` (the stack's enemy), dated `at`. */
@@ -131,8 +157,8 @@ export function rebuildBook(engine: Engine, empty: GameState, steps: readonly { 
 
 /** "Turn 2, German MPh": when an entry was seen. */
 export function seenWhen(e: SeenEntry, sideName: (side: SideId) => string): string {
-  return `Turn ${e.turn}, ${sideName(e.attacker)} ${e.phase}`;
+  return t('game.lastSeen.when', { turn: e.turn, side: sideName(e.attacker), phase: e.phase });
 }
 
 /** The stack card's line for a stack this seat may not inspect (A12.16). */
-export const UNINSPECTED_TEXT = 'Out of the LOS of your Good Order ground units: not inspectable (A12.16)';
+export const UNINSPECTED_TEXT = 'game.lastSeen.uninspected' as const satisfies MessageKey;

@@ -18,6 +18,7 @@ import { T2 } from '../sk2/status';
 import { FP, type AttackResolvedFn, type AttackResolvedInfo } from '../sk1/fire';
 import { ecDrm, gustDir, noWindHex, windAt, windDirectionDrm, windOf } from './wind';
 import { noteOriginalDr } from '../common/dice';
+import { standingHindranceOn } from '../common/losHeights';
 
 /*
  * Fire in full ASL (ASLRB B25, with B24.6, B24.7, B24.72, B24.721, B24.8 for Flame clearance and A26.16 for Control).
@@ -101,7 +102,8 @@ export interface FireLoc {
   blaze?: BlazeRecord;
   flames: FlameRecord[];
 }
-export type FireSource = 'kindle' | 'ft' | 'he' | 'dc' | 'wp' | 'spread' | 'heavy' | 'gust' | 'rubble' | 'ssr' | 'mol';
+/** `wreck`: spread from a burning wreck (ASLRB B25.14, `asl/wreckBlaze.ts`). */
+export type FireSource = 'kindle' | 'ft' | 'he' | 'dc' | 'wp' | 'spread' | 'heavy' | 'gust' | 'rubble' | 'ssr' | 'mol' | 'wreck' | 'bombardment' | 'rcl';
 
 export const fireState = (env: QueryEnv): Record<LocId, FireLoc> => (env.state.ext[FIRE_EXT] as Record<LocId, FireLoc> | undefined) ?? {};
 export const fireAt = (env: QueryEnv, loc: LocId): FireLoc | undefined => fireState(env)[loc];
@@ -206,7 +208,8 @@ export const FIRE_PROC = {
 } as const;
 export type KindleMolFn = (ctx: Ctx, unit: PieceId, loc: LocId) => boolean;
 export interface TryFlameOpts {
-  source: 'ft' | 'he' | 'dc' | 'wp';
+  /** 'rcl': a recoilless rifle's Backblast on an Original 11 (ASLRB C12.4). */
+  source: 'ft' | 'he' | 'dc' | 'wp' | 'rcl';
   /**
    * A FT's Flame (B25.12): the EC DRM applies in rubble too, but not in a building (official Q&A to B25.12 [Gen25.1; An89;
    * An95w; An96]: "Does the EC DRM modify the DR ... in a building hex? In a Rubble hex? A. No. Yes.").
@@ -218,6 +221,8 @@ export interface TryFlameOpts {
   drm?: number;
   /** The `drm`'s parts as shown in the DR's explanation (by default the number alone). */
   explain?: string[];
+  /** A DR already made that serves as the Flame DR (a WP FFE's resolution DR, ASLRB C3.76); none: one is rolled. */
+  dice?: [number, number];
 }
 export type TryFlameFn = (ctx: Ctx, loc: LocId, opts: TryFlameOpts) => boolean;
 
@@ -227,7 +232,7 @@ function tryFlameBase(ctx: Ctx, loc: LocId, opts: TryFlameOpts): boolean {
   const ec = opts.noEc ? 0 : opts.ecInRubble && !inBuilding(ctx, loc) ? ecDrm(ctx) : ecDrm(ctx, loc);
   const fort = isFortified(ctx, loc) ? -1 : 0;
   const drm = ec + fort + (opts.drm ?? 0);
-  const roll = ctx.roll(`Flame DR in ${loc}`);
+  const roll = opts.dice ? { total: opts.dice[0] + opts.dice[1], dice: opts.dice } : ctx.roll(`Flame DR in ${loc}`);
   const flame = roll.total + drm >= n.kindle;
   // The Fortified -1 is secret until it changes the outcome (B23.94, read with B23.911 as the +1 TEM): only then is it
   // shown in the DR, and the Location revealed.
@@ -841,7 +846,7 @@ export const aslFireModule: RuleModule = {
           const add = Math.max(0, cap - already(h));
           if (add > 0) parts.push({ label: out ? `+${add} firing out of a Blaze` : `+${add} Blaze (smoke)`, hex: h, drm: add });
         };
-        const on = (h: HexId) => blazeSmokeOn(env, h, c.from, c.to, ablaze.get(h)!, blazeSmokeLevels(env, h));
+        const on = (h: HexId) => columnOnLos(env, h, c.from, c.to, ablaze.get(h)!, blazeSmokeLevels(env, h));
         if (ablaze.has(from)) {
           const o = on(from);
           if (o.on) push(from, o.within);
@@ -1177,7 +1182,7 @@ export function clearanceDrm(env: QueryEnv, loc: LocId, units: PieceId[], direct
  * At an end hex the LOS spans the heights from that end to the other end's (A24.4 EX: firing down through, but not out
  * of, the smoke in its own hex); elsewhere it is the thread's height there.
  */
-function blazeSmokeOn(env: QueryEnv, hex: HexId, from: LocId, to: LocId, base: number, levels: number): { on: boolean; within: boolean } {
+export function columnOnLos(env: QueryEnv, hex: HexId, from: LocId, to: LocId, base: number, levels: number): { on: boolean; within: boolean } {
   const ground = statics(env).map.hex(hex)?.elevation ?? 0;
   const [hf, ht] = [heightOf(env, from) - ground, heightOf(env, to) - ground];
   const covers = (y: number) => base <= y && y < base + levels;
@@ -1185,7 +1190,24 @@ function blazeSmokeOn(env: QueryEnv, hex: HexId, from: LocId, to: LocId, base: n
     const [lo, hi] = [Math.min(hf, ht), Math.max(hf, ht)];
     return { on: lo < base + levels && hi >= base, within: hex === hexOfLoc(from) && covers(hf) };
   }
+  // Standing on the ground of its hex it hinders a LOS from above as an obstacle of its height would block it (A24.61 EX).
+  if (base === 0) return { on: groundSmokeOn(env, hex, from, to, levels), within: false };
   return { on: covers(threadHeight(env, hex, from, to) - ground), within: false };
+}
+
+/**
+ * Whether SMOKE standing on the ground of `hex`, `levels` high (two, A24.4; a Blaze's four), hinders a LOS between `from`
+ * and `to` that passes the hex (neither end's): as an obstacle of its height would block it, by the Blind Hexes it casts
+ * (A24.61 EX, A6.4; Smoke is Inherent Terrain, B.6). SMOKE whose base is above its hex's ground (an upper building level,
+ * drift from a higher source) is judged by the thread's height in the hex instead (`threadHeight`).
+ */
+export function groundSmokeOn(env: QueryEnv, hex: HexId, from: LocId, to: LocId, levels: number): boolean {
+  const map = statics(env).map;
+  const ground = map.hex(hex)?.elevation ?? 0;
+  const [hf, ht] = [heightOf(env, from), heightOf(env, to)];
+  const [high, low] = hf >= ht ? [hexOfLoc(from), hexOfLoc(to)] : [hexOfLoc(to), hexOfLoc(from)];
+  const o = { hex, terrain: 'smoke', top: ground + levels, hexLevel: ground, range: map.distance(high, hex) };
+  return standingHindranceOn(o, Math.max(hf, ht), Math.min(hf, ht), map.hex(low)?.elevation ?? 0, map.distance(hex, low));
 }
 
 /**
@@ -1244,10 +1266,16 @@ export function forfeitControl(env: QueryEnv, next: ControlState): ControlState 
   const hexes = { ...next.hexes };
   const buildings = { ...next.buildings };
   const locations = { ...(next.locations ?? {}) };
+  const ground = { ...(next.ground ?? {}) };
   let changed = false;
+  // A forfeited hex takes its ground Location with it (A26.16 "every Location/hex/building").
   const setHex = (h: HexId, side: SideId) => {
     if (hexes[h] !== side) {
       hexes[h] = side;
+      changed = true;
+    }
+    if (h in ground) {
+      delete ground[h];
       changed = true;
     }
   };
@@ -1342,6 +1370,8 @@ export function forfeitControl(env: QueryEnv, next: ControlState): ControlState 
   if (!changed) return next;
   const out: ControlState = { ...next, hexes, buildings };
   if (Object.keys(locations).length) out.locations = locations;
+  if (Object.keys(ground).length) out.ground = ground;
+  else delete out.ground;
   return out;
 }
 

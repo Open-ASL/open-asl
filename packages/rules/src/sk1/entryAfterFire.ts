@@ -1,5 +1,5 @@
 import type { Ctx, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
-import { byId, statics } from '../common/pieces';
+import { hasLeftMap, byId, statics } from '../common/pieces';
 import { setTags } from './status';
 
 /*
@@ -66,7 +66,7 @@ export const entryAfterFireModule: RuleModule = {
       const turn = ctx.state.turn + (p.turnsAfter ?? 1);
       ctx.emit('ssr.entryAfterFire', { force: p.force, side: force.side, turn, firedOn: ctx.state.turn, firer: holder.id });
       for (const w of Object.values(ctx.state.pieces).sort(byId)) {
-        if (w.tags['force'] !== fi || w.loc.kind !== 'offboard' || w.loc.hex || w.loc.edge === 'exited') continue;
+        if (w.tags['force'] !== fi || w.loc.kind !== 'offboard' || w.loc.hex || hasLeftMap(w)) continue;
         setTags(ctx, w.id, { entryTurn: turn });
       }
     };
@@ -76,9 +76,10 @@ export const entryAfterFireModule: RuleModule = {
         event,
         handler: (ctx, ev) => fired(ctx, [...ev.payload.attack.parts].sort()[0]),
       });
-    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos'])
+    // A Canister shot too (full ASL, ASLRB C8.4).
+    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos', 'sk2.ordnance.canister'])
       r.on<{ weapon: PieceId }>({
-        id: `ssr.entry-after-fire.${event === 'sk2.ordnance.shot' ? 'shot' : 'shot-noLos'}`,
+        id: `ssr.entry-after-fire.${event === 'sk2.ordnance.shot' ? 'shot' : event === 'sk2.ordnance.noLos' ? 'shot-noLos' : 'canister'}`,
         event,
         handler: (ctx, ev) => fired(ctx, ev.payload.weapon),
       });

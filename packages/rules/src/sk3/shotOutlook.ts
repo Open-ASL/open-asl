@@ -3,7 +3,7 @@ import type { FireMode } from '../sk1/fire';
 import { withoutSecrets } from '../sk1/fire';
 import { firstFireView, moveState, movingInfo } from '../sk1/movement';
 import { ammoColumn, isSmokeAmmo } from '../sk2/ammo';
-import { shotContext, toHitNumber, type OrdnanceShot } from '../sk2/ordnance';
+import { caseKPerUnit, chartThOutcome, shotContext, thCaseLabel, toHitNumber, type OrdnanceShot } from '../sk2/ordnance';
 import { vehicle } from './status';
 import { toKillNumbers } from './toKill';
 import type { Facing } from './facing';
@@ -40,11 +40,22 @@ export interface ShotOutlook {
    * what is beneath is not the firer's to know, so no To Kill is read; a real vehicle, a Gun and a Dummy read alike.
    */
   concealedTarget?: true;
+  /** A Deliberate Immobilization attempt (full ASL, ASLRB C5.72): a hull hit Immobilizes, nothing else has an effect, no To Kill DR. */
+  deliberateImmobilization?: true;
   /**
    * Full ASL: a "?" stands beside Known units in the target Location (ASLRB A12.13, A12.121 EX): the units beneath it are
    * hit only on an original DR at most this (Case K's +2, C6.2).
    */
   caseKHitOn?: number;
+  /** Full ASL: the C3 Basic TH# and the C4 modifications that make `th` the Modified TH# (ASLRB C3.3, C4.5). */
+  basic?: number;
+  thMods?: string[];
+  /**
+   * Full ASL: what an Original 2 does when it needs a subsequent dr (ASLRB C3.6, C3.7): `improbable`, no Final DR can hit
+   * (dr 1 CH, 2 turret, 3 hull); `lowestOnly`, only the Original 2 hits (CH on a dr 1, else a normal hit); `itt`, an
+   * Original 2 short of a CH on the Infantry Target Type (CH on a dr of 1 or at most `half`).
+   */
+  originalTwo?: { kind: 'improbable' | 'lowestOnly' | 'itt'; half?: number };
 }
 
 export function shotOutlook(env: QueryEnv, shot: OrdnanceShot, mode: FireMode, side: SideId, moving?: PieceId[]): ShotOutlook {
@@ -71,6 +82,10 @@ export function shotOutlook(env: QueryEnv, shot: OrdnanceShot, mode: FireMode, s
     const caseK = env.query('ordnance.caseK', { sc, targets: [] }, { present: false, units: [] });
     const tkn = tvd ? toKillNumbers(env, sc) : null;
     const also = env.query('ordnance.alsoAttacks', sc, []);
+    // An Original 2 that waits on a subsequent dr (full ASL, ASLRB C3.6, C3.7): read with the dice 1-1.
+    const final2 = thn ? 2 + drm.value + env.query('ordnance.thExtra', { sc, dice: [1, 1] as [number, number] }, 0) : 0;
+    const two = thn ? env.query('ordnance.thOutcome', { sc, original: 2, final: final2, th: thn.th, ch: thn.ch }, chartThOutcome(sc, 2, final2, thn.th, thn.ch)) : null;
+    const originalTwo = two?.needsDr && thn ? (final2 > thn.th ? { kind: 'improbable' as const } : shot.targetType === 'ITT' && !sc.def.latw ? { kind: 'itt' as const, half: Math.floor(thn.th / 2) } : { kind: 'lowestOnly' as const }) : null;
     const fp = (shot.targetType === 'ITT' || shot.targetType === 'ATT') && !isSmokeAmmo(sc.ammo) ? ammoColumn(env, sc.def, sc.ammo, shot.targetType, false) : null;
     return {
       illegal,
@@ -78,7 +93,7 @@ export function shotOutlook(env: QueryEnv, shot: OrdnanceShot, mode: FireMode, s
       red: thn?.red ?? false,
       ch: thn?.ch ?? null,
       drm: drm.value,
-      parts: drm.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label!),
+      parts: drm.trace.filter((t) => !t.suppressedBy && t.label).map((t) => thCaseLabel(env, sc, t.id, t.label!)),
       hitOn: thn ? thn.th - drm.value : null,
       caChange: sc.spines,
       nonStopped,
@@ -86,7 +101,10 @@ export function shotOutlook(env: QueryEnv, shot: OrdnanceShot, mode: FireMode, s
       ...(fp !== null ? { ift: { fp, ch: ammoColumn(env, sc.def, sc.ammo, shot.targetType as 'ITT' | 'ATT', true) } } : {}),
       ...(shot.targetType === 'VTT' ? { tk: tvd && tkn ? { target: tvd.name, tk: tkn.tk, hull: tkn.hull, turret: tkn.turret, turretType: tvd.turret } : null } : {}),
       ...(unseen ? { concealedTarget: true as const } : {}),
-      ...(caseK.present && thn ? { caseKHitOn: thn.th - drm.value - 2 } : {}),
+      ...(shot.deliberateImmobilization ? { deliberateImmobilization: true as const } : {}),
+      ...(caseK.present && thn && caseKPerUnit(shot.targetType, sc.ammo) ? { caseKHitOn: thn.th - drm.value - 2 } : {}),
+      ...(thn?.basic !== undefined ? { basic: thn.basic, thMods: (thn.mods ?? []).map((m) => m.label) } : {}),
+      ...(originalTwo ? { originalTwo } : {}),
     };
   } catch (e) {
     return { ...none, illegal: illegal ?? (e as Error).message };

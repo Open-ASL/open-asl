@@ -223,6 +223,7 @@ export const firePhasesModule: RuleModule = {
             clear((p) => p.side !== ctx.state.attacker && (p.tags[T.firedSw] === true || p.tags[T.swDestroyed] !== undefined), {
               [T.firedSw]: null,
               [T.firedSwAs]: null,
+              [T.swUsed]: null,
               [T.swDestroyed]: null,
             });
             clear((p) => p.side !== ctx.state.attacker && p.tags[T.mgHelped] !== undefined, { [T.mgHelped]: null });
@@ -237,6 +238,7 @@ export const firePhasesModule: RuleModule = {
             clear((p) => p.side === ctx.state.attacker && (p.tags[T.firedSw] === true || p.tags[T.swDestroyed] !== undefined), {
               [T.firedSw]: null,
               [T.firedSwAs]: null,
+              [T.swUsed]: null,
               [T.swDestroyed]: null,
             });
             clear((p) => p.side === ctx.state.attacker && p.tags[T.mgHelped] !== undefined, { [T.mgHelped]: null });
@@ -244,7 +246,7 @@ export const firePhasesModule: RuleModule = {
           case 'CCPh':
             clear(
               (p) =>
-                [T.pinned, T.pinnedThisTurn, T.ownFpForfeit, T.ftDcUsed, T.rallyTried, T.rphAction, T.moved, T.advancedInto].some(
+                [T.pinned, T.pinnedThisTurn, T.ownFpForfeit, T.ftDcUsed, T.rallyTried, T.rphAction, T.moved, T.recoveredHere, T.advancedInto].some(
                   (k) => p.tags[k] !== undefined,
                 ),
               {
@@ -255,6 +257,7 @@ export const firePhasesModule: RuleModule = {
                 [T.rallyTried]: null,
                 [T.rphAction]: null,
                 [T.moved]: null,
+                [T.recoveredHere]: null,
                 [T.advancedInto]: null,
               },
             );
@@ -324,5 +327,7 @@ export function resolveDcBase(ctx: Ctx, dc: Piece, opts?: { areaFire?: string })
     side: ctx.state.attacker,
     ...(rubbled ? { rubbled: true } : {}),
   });
-  ctx.emit('piece.eliminated', { id: dc.id, reason: 'DC detonated' });
+  // An Original DR at or above the X# is no attack at all (SK1 4.3: "attacks ... on any original IFT DR less than 12 (its
+  // X#; 10 for non-elite use)"); the DRM never enters into it. The log says which it was.
+  ctx.emit('piece.eliminated', { id: dc.id, reason: detonated ? 'DC detonated' : `no attack: Original DR ${roll.total} ≥ its X# ${x} (SK1 4.3)` });
 }

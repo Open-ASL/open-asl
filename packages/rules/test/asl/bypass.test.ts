@@ -267,7 +267,7 @@ describe('Bypass movement (ASLRB A4.3, A4.31)', () => {
       const m = ms(engine, r.state);
       expect(m.bypass).toBeUndefined();
       expect(m.hex).toBe('uQ4');
-      expect(m.spent['g'] ?? 0).toBe(0);
+      expect(m.spent['g']).toBe(0);
       expect(engine.currentDecision(r.state)!.owner).toBe('ge');
       // Now known: refused up front, and the stack may still move on normally.
       expect(check(engine, r.state, { type: 'move.step', to: 'uR3', bypass: via })).toMatch(/Wire/);
@@ -637,7 +637,9 @@ describe('Broken or pinned in Bypass; hidden Guns; Guns (Q7, Q10, Q15)', () => {
       startPhase: 'MPh',
       pieces: [squad(), { id: 'c1', def: 'br.228c', side: 'br', hex: 'uR3', tags: { hip: true } }, { id: 'g40', def: 'br.AA40L', side: 'br', heldBy: 'c1', tags: { ca: 0, hip: true, emplaced: true } }],
     });
-    const b = step(engine, start(engine, state), { to: 'uR3', bypass: ['uR4'] });
+    let b = step(engine, start(engine, state), { to: 'uR3', bypass: ['uR4'] });
+    // The Gun may fire within its hex at the stack in Bypass (ASLRB C5.5): it declines.
+    while (engine.currentDecision(b)?.owner === 'br') b = act(engine, b, { type: 'defPass' }).state;
     expect(b.pieces['g40']!.tags['hip']).toBe(true);
     expect(ms(engine, b).bypass).toBeDefined();
     const inside = act(engine, b, { type: 'move.step', to: 'uR3' }).state;

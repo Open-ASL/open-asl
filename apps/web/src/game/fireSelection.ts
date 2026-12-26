@@ -1,6 +1,7 @@
 import type { HexId, Piece, PieceId, QueryEnv, SideId } from '@asl/engine';
 import type { FireMode } from '@asl/rules';
-import { UNKNOWN_DEF_ID, defOf, enemyVehicleAt, fireGroupContiguous, fireMarker, firedMarker, hexOf, hexOfLoc, isGoodOrder, isRofShot, leaderSwBar, mmc, ordnanceOf, personnelInHex, smc, statics, swHeldBy, unitsInHex, vehicle, vehicleIfe } from '@asl/rules';
+import { UNKNOWN_DEF_ID, defOf, heroOwnFpForfeit, enemyVehicleAt, fireGroupContiguous, fireMarker, firedMarker, hexOf, hexOfLoc, isCz, isGoodOrder, isRofShot, leaderSwBar, mmc, ordnanceOf, personnelInHex, smc, statics, swHeldBy, unitsInHex, vehicle, vehicleIfe } from '@asl/rules';
+import { t, type MessageKey } from '../i18n';
 
 /**
  * What a click on an own stack picks up in a fire phase, so the stack is ready to shoot as
@@ -33,10 +34,12 @@ export function fireSelectable(env: QueryEnv, here: Piece[], opts: { firstFire: 
   const ifeReady = (p: Piece) => !!vehicleIfe(env, p) && !p.tags['malf'] && !p.tags['maDisabled'];
   const pick = (ps: Piece[]) =>
     ps.filter((p) => isGoodOrder(env, p)).flatMap((p) => (!done(p) && (!vehicle(env, p) || ifeReady(p)) ? [p.id, ...swReady(p)] : swReady(p)));
+  // Concealment "?" counters are never firers (ASLRB A12.1) and have no combat counter def.
+  const units = here.filter((p) => !isCz(p));
   // Beside Infantry that may fire, a vehicle and the weapons it holds stay out: its MG/IFE form Fire Groups only with
   // each other (SK4 3.2), and it fires from its own entries (MA, MGs, IFE + MGs). A vehicle alone in the hex is picked up.
-  const infantry = pick(here.filter((p) => !vehicle(env, p)));
-  return infantry.length ? infantry : pick(here);
+  const infantry = pick(units.filter((p) => !vehicle(env, p)));
+  return infantry.length ? infantry : pick(units);
 }
 
 /**
@@ -51,15 +54,42 @@ export function leaderSwBarred(env: QueryEnv, ids: PieceId[], mode: FireMode): s
     const holder = p?.loc.kind === 'held' ? env.state.pieces[p.loc.by] : undefined;
     if (!holder || !smc(env, holder)) return null;
     // In the DFPh his SW fires under his marker (SK4 3.3.3): directing Final Fire marks him Final Fire, which bars it.
-    const bar = leaderSwBar(env, holder, mode) ?? (mode === 'final' && fireMarker(holder) === 'final' ? 'A leader marked Final Fire cannot use a SW (SK1 4.0)' : null);
+    const bar = leaderSwBar(env, holder, mode) ?? (mode === 'final' && fireMarker(holder) === 'final' ? t('game.fireSelection.leaderFinal') : null);
     if (!bar) return null;
     why ??= bar;
   }
   return why;
 }
 
+/**
+ * The units of a Fire selection (`ids`, units with the weapons ticked) whose own inherent FP is forfeit this phase whatever
+ * the target and who fire no weapon of the selection: a hero who has used a SW this phase (ASLRB A15.23; a SW he destroyed
+ * counts as a use, A9.73). They stay out of the stack's attack; the rest fire.
+ */
+export function ownFpLeftOut(env: QueryEnv, ids: PieceId[]): PieceId[] {
+  const holds = (u: PieceId) => ids.some((w) => { const l = env.state.pieces[w]?.loc; return l?.kind === 'held' && l.by === u; });
+  return ids.filter((id) => !!heroOwnFpForfeit(env, id) && !holds(id));
+}
+
+/**
+ * Why a "Fire" entry's selection may not fire at all because every unit in it has forfeited its own FP this phase
+ * (`ownFpLeftOut`) and no weapon of it remains: the entry is greyed with the reason (ASLRB A15.23). Null when anything
+ * in the selection may still fire, the forfeited units being left out of that attack.
+ */
+export function ownFpForfeitBarred(env: QueryEnv, ids: PieceId[]): string | null {
+  const out = ownFpLeftOut(env, ids);
+  if (!out.length) return null;
+  return ids.some((id) => !out.includes(id)) ? null : heroOwnFpForfeit(env, out[0]!);
+}
+
+/**
+ * What the full ASL "Destroy" entries say (ASLRB A9.73): a SW or Gun destroyed by its possessor counts as a use of a SW, so
+ * a hero forfeits his own FP (A15.23). The Starter Kit entries keep their SK1 4.0 hints.
+ */
+export const DESTROY_HINT_ASL = 'game.fireSelection.destroyHintAsl' as const satisfies MessageKey;
+
 /** Why units waiting offboard cannot fire (SK4 3.3): their Fire and Add to fire group entries are greyed with it. */
-export const OFFBOARD_NO_FIRE = 'Units offboard may not fire: they may do nothing but move, in the MPh, until they enter the map (SK4 3.3)';
+export const OFFBOARD_NO_FIRE = 'game.fireSelection.offboardNoFire' as const satisfies MessageKey;
 
 /**
  * Why a stack cannot join the declared fire group, or null when it can: every firing hex must be next to another one
@@ -69,14 +99,14 @@ export const OFFBOARD_NO_FIRE = 'Units offboard may not fire: they may do nothin
 export function addToGroupBlocked(env: QueryEnv, selected: Iterable<PieceId>, own: PieceId[]): string | null {
   const sel = [...selected];
   // Units waiting offboard "may not perform any action while offboard except move during the MPh" (SK4 3.3).
-  if ([...sel, ...own].some((id) => env.state.pieces[id]?.loc.kind === 'offboard')) return OFFBOARD_NO_FIRE;
+  if ([...sel, ...own].some((id) => env.state.pieces[id]?.loc.kind === 'offboard')) return t(OFFBOARD_NO_FIRE);
   // As the engine counts firers: the units, and a SW's holder; a leader who only directs is not one (ASLRB A7.5: a
   // leader alone is a link only when he fires a SW).
   const firers = [...sel, ...own].filter((id) => {
     const p = env.state.pieces[id];
     return !!p && (p.loc.kind === 'held' || !smc(env, p));
   });
-  return fireGroupContiguous(env, firers) ? null : 'Not next to the fire group: each firing hex must be adjacent to another with a squad, HS or crew in it (SK1 3.2). Add a stack in between first';
+  return fireGroupContiguous(env, firers) ? null : t('game.fireSelection.notAdjacent');
 }
 
 /**
@@ -133,12 +163,24 @@ export function withinRange<D extends { units: PieceId[]; target: HexId }>(env: 
  * one may direct is the rules' call (`directorIllegal`), shown on the entry.
  */
 /**
+ * Whether a weapon still holds the ROF it kept (SK1 1.2.4). A weapon keeping ROF stays unmarked; one marked First Fire in the
+ * MPh may keep it on its DFPh shot and stays marked First Fire (SK4 3.2.2; its record reads 'final'). The record outlives a
+ * later shot that loses the ROF, which marks the weapon: then it does not hold it (a Final Fire marker ends it, SK4 1.2.4.1).
+ */
+function keepsRof(w: Piece): boolean {
+  const kept = w.tags['rofFired'];
+  if (kept === undefined) return false;
+  const m = fireMarker(w);
+  return !m || (m === 'first' && kept === 'final');
+}
+
+/**
  * The weapons of a "Fire" selection that kept their ROF, when the selection holds more than them (their holder's own FP,
  * another unit): fired alone they are the ROF shot a leader who directed them may direct again (SK4 1.2.3 "to direct ROF
  * ... attacks"; `isRofShot`), which the selection as a whole is not. Null when there are none, or when they are all of it.
  */
 export function rofRepeat(env: QueryEnv, units: PieceId[]): PieceId[] | null {
-  const sws = units.filter((id) => env.state.pieces[id] && defOf(env, env.state.pieces[id]!).kind === 'sw' && env.state.pieces[id]!.tags['rofFired'] !== undefined);
+  const sws = units.filter((id) => env.state.pieces[id] && defOf(env, env.state.pieces[id]!).kind === 'sw' && keepsRof(env.state.pieces[id]!));
   if (!sws.length) return null;
   const carriers = swCarriers(env, units);
   return isRofShot(env, { units: [], sw: units.filter((id) => !carriers.includes(id)) }) ? null : sws;

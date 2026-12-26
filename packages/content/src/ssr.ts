@@ -1,6 +1,12 @@
 import type { QueryEnv, RuleModule } from '@asl/engine';
 import {
   placeBlaze,
+  OBA_MODULE,
+  aslObaModule,
+  aslNightModule,
+  NIGHT_MODULE,
+  BOMBARD_MODULE,
+  aslBombardmentModule,
   placeFlame,
   CAVES_MODULE,
   cavesModule,
@@ -139,11 +145,21 @@ import {
   aslPrisonersModule,
   LAX_MODULE,
   STEALTHY_MODULE,
+  SPECIAL_STATUS_MODULE,
+  aslSpecialStatusModule,
+  ELR_UNDERSCORED_MODULE,
+  aslDisruptionModule,
   NO_CONCEALMENT_MODULE,
   aslNoConcealmentModule,
   aslAmmoShortageModule,
   aslFanaticModule,
   aslStealthModule,
+  EARLY_WAR_DOCTRINE_MODULE,
+  ELITE_FORMATION_MODULE,
+  LATE_WAR_SS_MODULE,
+  GURKHA_MODULE,
+  ANZAC_MODULE,
+  aslNationalityModule,
 } from '@asl/rules';
 
 /**
@@ -434,8 +450,12 @@ export interface SetUpBrokenParams {
   side: string;
   /** The side's MMC and SMC set up in these hexes begin play broken, with a DM counter. */
   hexes: string[];
+  /** Leave them without DM, for an SSR that says they begin broken but does not mark them DM. */
+  noDm?: true;
   /** Full ASL: Disrupted too (ASLRB A19.12). */
   disrupted?: true;
+  /** Only units of these counter types (as they stand when play begins); every MMC and SMC there when absent. */
+  defs?: string[];
 }
 
 /** SSR "Units set up in ... begin play broken" (a test bed's start for rout practice): broken and DM as play begins. */
@@ -455,11 +475,41 @@ const setUpBrokenModule: RuleModule = {
           if (s.module !== 'set-up-broken') continue;
           const q = s.params as unknown as SetUpBrokenParams;
           for (const p of Object.values(ctx.state.pieces).sort((a, b) => (a.id < b.id ? -1 : 1)))
-            if (p.side === q.side && p.loc.kind === 'hex' && q.hexes.includes(p.loc.hex) && (mmc(ctx, p) || smc(ctx, p))) setTags(ctx, p.id, { broken: true, dm: true, ...(q.disrupted ? { disrupted: true } : {}) });
+            if (p.side === q.side && p.loc.kind === 'hex' && q.hexes.includes(p.loc.hex) && (mmc(ctx, p) || smc(ctx, p)) && (!q.defs || q.defs.includes(p.defId))) setTags(ctx, p.id, { broken: true, ...(q.noDm ? {} : { dm: true }), ...(q.disrupted ? { disrupted: true } : {}) });
         }
       },
     });
     r.event({ type: 'ssr.setUpBroken', apply: (d) => void (d.ext['ssr.setUpBroken'] = true) });
+  },
+};
+
+export interface SetUpImmobilizedParams {
+  side: string;
+  /** The side's vehicles set up in these hexes begin play Immobilized. */
+  hexes: string[];
+}
+
+/** A side's vehicles set up in given hexes begin play Immobilized (SSR), as the first Player Turn begins, as `set-up-broken` is applied. */
+const setUpImmobilizedModule: RuleModule = {
+  id: 'ssr.set-up-immobilized',
+  summary: 'A side’s vehicles set up in given hexes begin play immobilized (SSR).',
+  requires: ['sk1.scenario', 'sk3.vehicles'],
+  install(r) {
+    r.on<{ turn: number }>({
+      id: 'ssr.set-up-immobilized.apply',
+      event: 'turn.playerTurn',
+      handler(ctx) {
+        if (ctx.state.turn !== 1 || ctx.state.ext['ssr.setUpImmobilized']) return;
+        ctx.emit('ssr.setUpImmobilized', {});
+        for (const s of statics(ctx).scenario.ssr) {
+          if (s.module !== 'set-up-immobilized') continue;
+          const q = s.params as unknown as SetUpImmobilizedParams;
+          for (const p of Object.values(ctx.state.pieces).sort((a, b) => (a.id < b.id ? -1 : 1)))
+            if (p.side === q.side && p.loc.kind === 'hex' && q.hexes.includes(p.loc.hex) && defOf(ctx, p).kind === 'vehicle') setTags(ctx, p.id, { immob: true });
+        }
+      },
+    });
+    r.event({ type: 'ssr.setUpImmobilized', apply: (d) => void (d.ext['ssr.setUpImmobilized'] = true) });
   },
 };
 
@@ -804,6 +854,18 @@ const redrawTerrainModule: RuleModule = {
 
 export const SSR_MODULES: Record<string, RuleModule> = {
   text: textModule,
+  /**
+   * Full ASL Offboard Artillery (ASLRB C1): the scenario's batteries, each with its nationality, caliber, ammunition,
+   * Pre-Registration and the radio or Field Phone that represents it (or an Offboard Observer); params `ObaParams`.
+   */
+  [OBA_MODULE]: aslObaModule,
+  /**
+   * Full ASL pre-game Bombardment (ASLRB C1.8): params `BombardParams` (the firer; the boards it may fall on). A core full-ASL
+   * rule, installed once, inside the Sniper and Bore Sighting steps.
+   */
+  [BOMBARD_MODULE]: aslBombardmentModule,
+  /** Full ASL Night (ASLRB E1): params `NightParams` (the Base NVR); NVR, Gunflashes, IR Illumination and IR fire. */
+  [NIGHT_MODULE]: aslNightModule,
   /** SK4 8.2: PTO Terrain is in effect (woods are jungle, brush bamboo, orchards palm trees, grain kunai, hut clusters huts, no roads); params `{ light?: boolean }`. */
   [PTO_TERRAIN_MODULE]: ptoModule,
   'terrain-override': terrainOverrideModule,
@@ -826,6 +888,8 @@ export const SSR_MODULES: Record<string, RuleModule> = {
   [SET_DC_MODULE]: setDcSsrModule,
   /** A side's units set up in given hexes begin play broken, with DM; params `SetUpBrokenParams`. */
   'set-up-broken': setUpBrokenModule,
+  /** A side's vehicles set up in given hexes begin play immobilized; params `SetUpImmobilizedParams`. */
+  'set-up-immobilized': setUpImmobilizedModule,
   /** Full ASL: a side's units set up in given hexes begin play berserk (ASLRB A15.4); params `SetUpBerserkParams`. */
   'set-up-berserk': setUpHobModule,
   /** Full ASL: a side's leaders (by counter type or setup hex) are heroic (ASLRB A15.21); params `HeroicParams`. */
@@ -857,6 +921,23 @@ export const SSR_MODULES: Record<string, RuleModule> = {
   [NO_CONCEALMENT_MODULE]: aslNoConcealmentModule,
   /** Full ASL: units of a side (by counter type) are Lax (ASLRB A11.18); params `StealthParams`. */
   [LAX_MODULE]: aslStealthModule,
+  /**
+   * Full ASL: named counters of a side have special status (ASLRB A1.5, H1.22-H1.24): Assault Fire, Spraying Fire,
+   * underscored Morale, Stealth, Sappers (B28.8), Commandos, Assault Engineers; params `SpecialStatusParams`.
+   */
+  [SPECIAL_STATUS_MODULE]: aslSpecialStatusModule,
+  /** Full ASL: a SSR's ELR ≤ 4 for a side's underscored units, who then suffer Unit Replacement normally (ASLRB A19.132); params `ElrUnderscoredParams`. */
+  [ELR_UNDERSCORED_MODULE]: aslDisruptionModule,
+  /** Full ASL: the German OB is "Late War SS" (ASLRB A25.111): the scenario's SS counters take its progression (`lateWarSsCounters`); params `NationalitySsrParams`. */
+  [LATE_WAR_SS_MODULE]: aslNationalityModule,
+  /** Full ASL: Russian Early War Doctrine (ASLRB A25.212): -1 CC vs 4-2-6/2-2-6, AFV move before Infantry; params `NationalitySsrParams`. */
+  [EARLY_WAR_DOCTRINE_MODULE]: aslNationalityModule,
+  /** Full ASL: a side's weapons/AFV of a SS or Guards formation, Depletion Numbers +1 (ASLRB A25.11, A25.2); params `EliteFormationParams`. */
+  [ELITE_FORMATION_MODULE]: aslNationalityModule,
+  /** Full ASL: a side's units (by counter type) are Gurkhas (ASLRB A25.43): Hand-to-Hand at their option, Commandos, Stealthy, no RtPh surrender or Disruption; params `TroopSsrParams`. */
+  [GURKHA_MODULE]: aslNationalityModule,
+  /** Full ASL: a side's units (by counter type) are ANZAC (ASLRB A25.44): Stealthy unless Green; params `TroopSsrParams`. */
+  [ANZAC_MODULE]: aslNationalityModule,
   /** SK2: a mixed side's leaders pay a DRM to rally or direct another nationality; params `CrossNationalityLeadershipParams`. */
   'cross-nationality-leadership': crossNationalityLeadershipModule,
   /** SK2: Guns may not use HIP; params `NoHipParams`. */

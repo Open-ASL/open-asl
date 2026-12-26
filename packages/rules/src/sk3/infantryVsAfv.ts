@@ -2,7 +2,7 @@ import type { Ctx, HexId, Piece, PieceId, RuleModule } from '@asl/engine';
 import { hexOf, otherSide, statics } from '../common/pieces';
 import { locOf, type LocId } from '../common/location';
 import type { IftResult } from '../common/statics';
-import { FP, FT_LONG_OBSTRUCTED, afphMarker, attackFp, buildAttack, firerLos, ftLongRangeObstructed, iftColumn, leaveResidual, weaponRange, type FireDeclaration, type FireMode, type FireOutcome, type ResolveFireFn } from '../sk1/fire';
+import { FP, afphMarker, attackFp, buildAttack, firerLos, iftColumn, leaveResidual, weaponRange, type FireDeclaration, type FireMode, type FireOutcome, type ResolveFireFn } from '../sk1/fire';
 import { FPP, type ResolveDcFn } from '../sk1/firePhases';
 import { T, drmNotes, mmc, pieceOf, setTags, sw } from '../sk1/status';
 import { facingOf, hitLocation, type Facing } from './facing';
@@ -34,6 +34,8 @@ declare module '@asl/engine' {
      * the hit location and Target Facing (C3.9; Q&A to A22.34 & C3.9), from the same hex the rear (D3.2).
      */
     'ft.vsAfv.aspect': { ctx: { vehicle: PieceId; from: HexId; dice: [number, number] }; value: { location: 'hull' | 'turret'; facing: Facing } };
+    /** Whether a FT To Kill DR of this Original total destroys the AFV whatever its DRM: never in the Starter Kit; full ASL's 2 (ASLRB C7.344). */
+    'ft.vsAfv.autoKill': { ctx: { dr: number }; value: boolean };
     /** The Final TK# of a FT To Kill attempt beyond SK4 4.2's (½ Long Range, +1 CE, +2 OT): full ASL's Case A (C7.21). */
     'ft.vsAfv.tk': { ctx: { vehicle: PieceId; location: 'hull' | 'turret'; facing: Facing }; value: number };
     /**
@@ -116,13 +118,6 @@ export function ftVsVehicle(ctx: Ctx, decl: FireDeclaration, mode: FireMode, opt
     ctx.emit('sk1.fire.noLos', { attack: { mode, target: decl.target, parts: [ft.id] }, from: [fromLoc], blockedBy: [los.blockedBy ?? 'blocked'], dr: roll.dice as [number, number], cowered: false });
     return ftFired(ctx, ft, holder, mode, x, roll.total, roll.dice as [number, number], {}, 0);
   }
-  // A FT at Long Range through an obstructed LOS makes no attack (ASLRB A22.32): its DR is still made, for its X#, and it
-  // has fired for all purposes (A6.11; SK1 3.2), as when a LOS proves blocked.
-  if (long && ftLongRangeObstructed(ctx, fromLoc, decl, los)) {
-    const roll = ctx.roll(`FT at ${named} (Long Range, LOS obstructed)`);
-    ctx.emit('sk1.fire.noLos', { attack: { mode, target: decl.target, parts: [ft.id] }, from: [fromLoc], blockedBy: [FT_LONG_OBSTRUCTED], dr: roll.dice as [number, number], cowered: false, obstructed: true });
-    return ftFired(ctx, ft, holder, mode, x, roll.total, roll.dice as [number, number], {}, 0);
-  }
   // DRM to the TK DR (none in the Starter Kit), judged on what the firer may know.
   const moving = !!v && (opts?.moving?.includes(v.id) ?? false);
   const drmRes = ctx.explain('ft.vsAfv.drm', { ft: ft.id, vehicle: unseen ? null : v!.id, target: decl.target, from: fromLoc, hindrance: los.hindrance, moving, unseen: !!unseen }, 0);
@@ -140,10 +135,11 @@ export function ftVsVehicle(ctx: Ctx, decl: FireDeclaration, mode: FireMode, opt
     const finalTk = tkRes.value;
     // The HE & Flame table knows no hull or turret in the Starter Kit. Below the Final TK# the AFV is destroyed; a DR equal to
     // it "eliminates the AFV" too (ASLRB C7.5; the ASLSK AFV Destruction Table's FT column: "= Final TK#: ELIM"), never a
-    // Shock: SK4 7.10 names no FT among the causes of Shock, and a FT never Immobilizes. The burning wreck below the TK#
-    // (C7.6) and the Crew Survival DR on an equal one (C7.5, D5.6) are not in this ruleset: either way the AFV is a wreck and
-    // its crew is lost. An Original 12 is a Dud (C7.35) whatever the DRM.
-    const result = dr === 12 ? 'dud' : dr + drm <= finalTk ? 'kill' : 'none';
+    // Shock: SK4 7.10 names no FT among the causes of Shock, and a FT never Immobilizes. In the Starter Kit either way the AFV is
+    // a wreck and its crew is lost; full ASL burns it below the TK# and rolls Crew Survival on an equal one (C7.5, C7.6, D5.6;
+    // `asl/vehicleKills.ts`). An Original 12 is a Dud (C7.35) whatever the DRM.
+    // Full ASL: "Any Original FT TK DR of 2 results in a burning wreck" (C7.344), whatever the DRM (`ft.vsAfv.autoKill`).
+    const result = dr === 12 ? 'dud' : dr + drm <= finalTk || ctx.query('ft.vsAfv.autoKill', { dr }, false) ? 'kill' : 'none';
     // Specific Collateral Attack (SK4 7.12; ASLRB A22.34, D.8A): a predesignated FT attack that does not destroy the AFV
     // attacks its CE crew with the same Original DR on the FT's IFT FP (24, 12 at Long Range), with only the CE DRM. Neither
     // the To Kill DR nor this attack cowers (official Q&A to A7.9 & A22.34), and it is no new DR for a Sniper (Q&A to A14.1

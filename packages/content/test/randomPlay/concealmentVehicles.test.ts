@@ -134,6 +134,7 @@ describe('Concealed vehicles and Guns in random play (ASLRB A12.2, A12.11, A12.3
         [315, 'cz58-force'],
         [318, 'cz58-hinder'],
         [320, 'cz58-hinder'],
+        [321, 'cz58-hinder'],
         [313, 'hip-rout'],
         [316, 'hip-rout'],
       ];

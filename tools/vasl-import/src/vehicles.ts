@@ -110,15 +110,20 @@ type Dispenser = NonNullable<VehicleDef['smoke']>[number];
  * superscripted date, as Special Ammo does: "sD5^4+^" is sD5 from 1944 (SK4 Japanese Vehicle Notes: "sD becomes
  * available in 1944—as signified by the superscript '4+'"), "sN7^4^/8^5^" sN7 from 1944 and sN8 from 1945.
  */
-export function parseVehicleInfo(info: string): { cs?: number; smoke: Dispenser[]; specialAmmo: SpecialAmmoDef[] } {
+export function parseVehicleInfo(info: string): { cs?: number; csRed?: boolean; csPassengersOnly?: boolean; smoke: Dispenser[]; specialAmmo: SpecialAmmoDef[]; noIntensive: boolean } {
   const smoke: Dispenser[] = [];
   let cs: number | undefined;
+  let csRed = false;
+  let csPassengersOnly = false;
   const rest: string[] = [];
   for (const raw of info.split(',')) {
     const tok = raw.trim();
-    const c = /^r?CS\s*(\d+)$/.exec(tok);
+    // "CS 5"; "rCS 5" a red CS# (ASLRB D5.7 Brew Ups); "cs 3" lower case, for Passengers/Riders only (D5.6).
+    const c = /^(r?)(CS|cs)\s*(\d+)$/.exec(tok);
     if (c) {
-      cs = Number(c[1]);
+      cs = Number(c[3]);
+      csRed = c[1] === 'r';
+      csPassengersOnly = c[2] === 'cs';
       continue;
     }
     const d = /^s([DMPN])(\d+)\*?((?:\^[^/^]*\^?)?(?:\/\d+\^[^/^]*\^?)*)$/.exec(tok);
@@ -142,7 +147,10 @@ export function parseVehicleInfo(info: string): { cs?: number; smoke: Dispenser[
     }
     rest.push(tok);
   }
-  return { ...(cs !== undefined ? { cs } : {}), smoke, specialAmmo: parseGunInfo(rest.join(',')).specialAmmo };
+  // "No IF" on the counter back: the MA may not use Intensive Fire (ASLRB C5.6; SK4 3.2.4). A qualified note ("No IF 45L",
+  // "No IF^75^") limits only a secondary armament or a period, and is not read.
+  const { specialAmmo, noIntensive } = parseGunInfo(rest.join(','));
+  return { ...(cs !== undefined ? { cs } : {}), ...(csRed ? { csRed: true } : {}), ...(csPassengersOnly ? { csPassengersOnly: true } : {}), smoke, specialAmmo, noIntensive };
 }
 
 export type ParsedVehicle = Omit<VehicleDef, 'id' | 'nationality' | 'name' | 'crewMorale' | 'cvp' | 'ceDrm'>;
@@ -153,14 +161,32 @@ export type ParsedVehicle = Omit<VehicleDef, 'id' | 'nationality' | 'name' | 'cr
  * MP, MA, ROF, B# and MGs come from their labelled blocks.
  */
 export function parseVehicleSvg(front: string, info: string): ParsedVehicle | null {
-  const frontArmor = armorBlock(front, 'Front Armor');
-  const sideArmor = armorBlock(front, 'Side/Rear Armor');
-  const rearArmor = armorBlock(front, 'Rear Armor');
+  // An unarmored vehicle prints two ★ where an AFV prints its AF (ASLRB D1.21); their colours are its Target Size (D1.7:
+  // red large, white small, as an AF's).
+  const star = (comment: string) => {
+    const b = block(front, comment);
+    const t = /<text\b([^>]*)>(?:<tspan([^>]*)>)?\s*★\s*(?:<\/tspan>)?<\/text>/.exec(b);
+    if (!t) return null;
+    const style = (t[2] ?? '') + t[1]!;
+    return { af: 0, red: isRed(style), dot: /fill:\s*white/i.test(style), turret: null };
+  };
+  const frontStar = star('Front Armor');
+  const unarmored = !!frontStar;
+  const frontArmor = frontStar ?? armorBlock(front, 'Front Armor');
+  const sideArmor = star('Side/Rear Armor') ?? armorBlock(front, 'Side/Rear Armor');
+  const rearArmor = unarmored ? null : armorBlock(front, 'Rear Armor');
   // "15", or "*15" with the asterisk in a tspan of its own (the PzKpfw VG; VASL's note "12:Stall").
   const mv = /<text\b([^>]*)>\s*(?:<tspan[^>]*>\s*(?:&#x002A;|\*)\s*<\/tspan>)?\s*(\d+)\s*<\/text>/.exec(block(front, 'Movement'));
   if (!frontArmor || !sideArmor || !mv) return null;
   const movement = block(front, 'Movement');
   const tracked = !/<circle/.test(movement);
+  // The symbol behind the MP (ASLRB D1.12-D1.15): an oval Fully Tracked, one circle an Armored Car, a circle and an oval
+  // a Halftrack, two circles (a figure eight) a Truck.
+  const shapes = [...movement.matchAll(/<(circle|rect|ellipse)\b/g)].map((m) => m[1]);
+  const movementType = shapes.filter((x) => x === 'circle').length >= 2 ? 'truck' : shapes.includes('circle') && shapes.some((x) => x !== 'circle') ? 'halftrack' : null;
+  // "#PP" (Passenger capacity) and "T#" (Towing Number), ASLRB D1.5. The SdKfz 7 prints its T# as "T-4": the 4 is read.
+  const pp = /(\d+)PP/.exec(texts(block(front, 'PP #')).join(''))?.[1];
+  const tow = /^T-?(\d+)$/.exec(texts(block(front, 'Towing #')).join(''))?.[1];
   const redMp = isRed(mv[1]!);
   const turret: TurretType = /One Man Turret/.test(front) ? '1MT' : block(front, 'Restricted Slow Turret') ? 'RST' : block(front, 'Slow Turret') ? 'ST' : block(front, 'Fast Turret') ? 'T' : 'NT';
   // MA: "76L", "88LL", "75*", "12.7" (a MG-only MA), with an IFE "(24)" in its own block or
@@ -213,6 +239,10 @@ export function parseVehicleSvg(front: string, info: string): ParsedVehicle | nu
   return {
     kind: 'vehicle',
     tracked,
+    ...(movementType ? { movementType } : {}),
+    ...(unarmored ? { unarmored: true as const } : {}),
+    ...(pp ? { pp: Number(pp) } : {}),
+    ...(tow ? { tow: Number(tow) } : {}),
     mp: Number(mv[2]),
     ...(redMp ? { redMp: true } : {}),
     groundPressure,
@@ -232,6 +262,7 @@ export function parseVehicleSvg(front: string, info: string): ParsedVehicle | nu
             ...(ife ? { ife: Number(ife) } : {}),
             ammo: { he: !/<!-- underline -->/.test(maBlock), ap: !/<!-- overline -->/.test(maBlock) },
             ...(notes.specialAmmo.length ? { specialAmmo: notes.specialAmmo } : {}),
+            ...(notes.noIntensive ? { noIntensive: true } : {}),
           },
         }
       : {}),
@@ -249,6 +280,8 @@ export function parseVehicleSvg(front: string, info: string): ParsedVehicle | nu
     ...(openTopped ? { openTopped: true } : {}),
     ...(notes.smoke.length ? { smoke: notes.smoke } : {}),
     ...(notes.cs !== undefined ? { cs: notes.cs } : {}),
+    ...(notes.csRed ? { csRed: true } : {}),
+    ...(notes.csPassengersOnly ? { csPassengersOnly: true } : {}),
     ...(note ? { note: Number(note) } : {}),
   };
 }

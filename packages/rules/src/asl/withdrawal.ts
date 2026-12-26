@@ -1,8 +1,10 @@
 import type { Action, Ctx, Decision, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { askCaptureChoiceNow } from './capture';
+import { FFE_ENTER, installFfeEnter, type FfeEnterFn } from './ffeEnter';
 import { byId, otherSide, personnelAt, swHeldBy } from '../common/pieces';
 import { adjacentLocs, hexOfLoc, isAt, isGroundLoc, locExists, locOf, locationAt, type LocId } from '../common/location';
 import { advanceTerms } from '../sk1/advance';
+import { CONTROL_UPDATED, controlDenies, controlGains, storedControl, type ControlUpdatedFn } from '../sk1/scenario';
 import {
   CCP,
   CC_DECLARE,
@@ -370,6 +372,32 @@ function withdrawUnits(ctx: Ctx, units: PieceId[], to: LocId, reason: WithdrawRe
     ctx.emit('piece.moved', { id: w.id, loc: locationAt(from) });
     dropped.push(w.id);
   }
+  // Withdrawing after its Infiltration or Ambush DR eliminated every enemy unit in the Location, the side keeps Control
+  // of it (Q&A to A11.2 & A26.11): taken now, as the CC counter holds the Location's Control until the CC is over.
+  const takes =
+    (reason === 'infiltration' || reason === 'ambush') &&
+    units.some((u) => controlGains(ctx, pieceOf(ctx, u), isGroundLoc(from) ? 'hex' : 'location', null)) &&
+    !Object.values(ctx.state.pieces).some((p) => p.side !== side && isAt(p, from) && controlDenies(ctx, p, isGroundLoc(from) ? 'hex' : 'location', null));
+  if (takes) {
+    const prev = storedControl(ctx);
+    // At ground level the hex goes with its Location only where no armed enemy unit is elsewhere in the hex (A26.13);
+    // otherwise the ground Location alone (A26.11).
+    const hexFree = isGroundLoc(from) && !Object.values(ctx.state.pieces).some((p) => p.side !== side && p.loc.kind === 'hex' && p.loc.hex === fromHex && controlDenies(ctx, p, 'hex', null));
+    const ground = (g: Record<HexId, SideId> | undefined) => {
+      const out = { ...(g ?? {}) };
+      delete out[fromHex];
+      return Object.keys(out).length ? { ground: out } : {};
+    };
+    const { ground: _g, ...rest } = prev;
+    void _g;
+    const state = !isGroundLoc(from)
+      ? { ...prev, locations: { ...(prev.locations ?? {}), [from]: side } }
+      : hexFree || prev.hexes[fromHex] === side
+        ? { ...rest, hexes: { ...prev.hexes, [fromHex]: side }, ...ground(prev.ground) }
+        : { ...prev, ground: { ...(prev.ground ?? {}), [fromHex]: side } };
+    ctx.emit('sk1.control', { state });
+    ctx.proc<ControlUpdatedFn>(CONTROL_UPDATED)(ctx);
+  }
   let movers = [...units].sort();
   const was = new Map(movers.map((u) => [u, { broken: isBroken(pieceOf(ctx, u)), pinned: isPinned(pieceOf(ctx, u)) }]));
   const stuck = (u: PieceId) => {
@@ -409,7 +437,11 @@ function withdrawUnits(ctx: Ctx, units: PieceId[], to: LocId, reason: WithdrawRe
   }
   if (isGroundLoc(to)) wireArrive(ctx, movers, toHex);
   ctx.emit('asl.cc.withdrew', { from, to, units: movers, reason, outcome: 'withdrew', ...(dropped.length ? { dropped } : {}) } satisfies CcWithdrewEvent);
-  if (toHex !== fromHex && isGroundLoc(to) && minefieldAt(ctx, toHex)) {
+  // A FFE attacks a unit withdrawing (or a Street Fighter returning) into its Blast Area (C1.51 "during the ... CCPh"; A11.8).
+  ctx.proc<FfeEnterFn>(FFE_ENTER)(ctx, movers, from, to, 'withdraw');
+  ctx.proc<FlushFn>(MP.flushLeaderLoss)(ctx);
+  movers = movers.filter((u) => ctx.state.pieces[u]?.loc.kind === 'hex');
+  if (movers.length && toHex !== fromHex && isGroundLoc(to) && minefieldAt(ctx, toHex)) {
     mineAttack(ctx, { hex: toHex, units: movers, way: 'enter', by: 'advance' });
     ctx.proc<FlushFn>(MP.flushLeaderLoss)(ctx);
   }
@@ -743,6 +775,7 @@ export const aslWithdrawalModule: RuleModule = {
   summary: 'Withdrawal from Melee (announced, -2 per attack, destination at the end of the Location), Infiltration on an Original 2/12, Ambush Withdrawal, broken units bound to withdraw.',
   requires: ['sk1.cc', 'asl.cc', 'asl.mines', 'asl.wire', 'asl.disruption'],
   install(r) {
+    installFfeEnter(r);
     r.procedure<CcFn>(CC_RESUME_RUN, () => (ctx) => stepRun(ctx));
     r.event<{ state: AslCcState | null }>({
       type: 'asl.cc.state',

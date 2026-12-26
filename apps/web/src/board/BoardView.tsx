@@ -2,12 +2,15 @@ import { leaderNamePlacement } from '../game/leaderNameArt';
 import { handleLook } from './handleLook';
 import { useEffect, useRef, useState } from 'react';
 import { berserkMarker, heroicMarker, woundMarker, woundedHeroFace } from '../game/heatOfBattle';
+import { gurkhaHthMarkers } from '../game/gurkha';
 import { Application, Assets, Color, Container, Graphics, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
 import { cubeDistance, cubeNeighbors, type GameState, type HexId, type Piece, type PieceId, type QueryEnv, type SideId } from '@asl/engine';
-import { GEO, leaderName, rmgSpine, stunLabel, coveredArc, defOf, gun as gunDef, gunHex, hexOf as hexOfPiece, inCoveredArc, isCaptured, isWeaponDef, isWreck, spineDirections, swHeldBy, tcaOf, vcaOf, vehicle as vehicleDef, type MapHex, type ObjectiveArea, type Statics, acquisitionOf, gunIdents, ordnanceOf, SMOKE12, SMOKE58, stackOrder, hexOfLoc, levelOfLoc, locKey, smoke12Counters } from '@asl/rules';
+import { GEO, leaderName, rmgSpine, stunLabel, coveredArc, defOf, gun as gunDef, gunHex, hexOf as hexOfPiece, inCoveredArc, isCaptured, isWeaponDef, isWreck, spineDirections, swHeldBy, tcaOf, vcaOf, vehicle as vehicleDef, type MapHex, type ObjectiveArea, type Statics, acquisitionOf, gunIdents, isOrdnance, ordnanceOf, SMOKE12, SMOKE58, stackOrder, hexOfLoc, levelOfLoc, locKey, smoke12Counters } from '@asl/rules';
+import { SHELLHOLE_EXT } from '@asl/rules';
+import { redrawnShellholeMarkersOf } from './shellholeMarkers';
 import { CAVE_GONE, CZ5_DEF_ID, CZ_CA, CZ_DEF_ID, UNKNOWN_DEF_ID, cavesParams, caveLoc, cornerOffset, hexPixel, isCaveLoc, isPillboxLoc, moveState, pillboxCaHexsides, pillboxLoc, shownFireMarker, sideToward, smokeGrenades } from '@asl/rules';
 import { clipPolygonToRect, mapClipRect, playableBounds, playableRect, printedRect, segmentInRect, type CropPlacement } from './crop';
-import { assetUrl, boardImage, counterImage, cxMarker, loadTurrets, markerImage, splitTurret } from '../game/assets';
+import { assetUrl, boardLayers, counterFace, counterImage, cxMarker, loadTurrets, markerImage, splitTurret } from '../game/assets';
 import { qmarkArt } from '../game/cz58Entries';
 import { identColor } from './ident';
 import { useTurretArtwork } from '../settings/turretArtwork';
@@ -21,13 +24,14 @@ import { sniperCounters } from '../game/sniper';
 import { releaseCaptureSource, setCaptureSource } from './capture';
 import { personnelStack } from './stacking';
 import { uninspectedChip, uninspectedTops } from './uninspected';
-import { isUninspectedStandIn } from '../game/lastSeen';
+import { blanksBeneath, isUninspectedStandIn } from '../game/lastSeen';
 import { drawInk, drawStroke, type InkStroke } from './ink';
 import { ART_ATTEMPT_MS, loadArt } from './boardArt';
 import { drawLaneRibbon, laneChips, laneCounterMarker, laneGeometry, type LaneDrawing } from './fireLaneArt';
 import { badgeSpot, clearTip, type PlaceBox, type TipDot } from './tipPlacement';
 import { mgFieldsOfFire } from '../game/mgRules';
 import { recordError } from '../diagnostics/errorLog';
+import { t, type MessageKey } from '../i18n';
 
 const NO_INK: InkStroke[] = [];
 /** A LOS being checked: clear, and blocked from where it is blocked. */
@@ -174,6 +178,11 @@ export interface BoardOverlay {
    * a ribbon from the MG to its counter, the FP chips, the gaps hatched. A lane that goes away fades out.
    */
   fireLanes?: LaneDrawing[] | null;
+  /**
+   * Full ASL Human Wave (ASLRB A25.231): Hex Grains through its target, each a dashed line along its hexes with VASL's HW
+   * Direction counter on `marker`, pointing from `from`'s centre to it; the one chosen (`active`) drawn bright.
+   */
+  hwGrains?: { grain: string; hexes: HexId[]; marker: HexId; from: HexId; active: boolean }[] | null;
 }
 
 export interface HexBadge {
@@ -490,7 +499,8 @@ const faceOf = (p: Piece, nationality?: string, big = false) => {
   // Full ASL: a prisoner shows VASL's prisoner face, the back of its white Unarmed counter, or the POW leader (ASLRB A20.5).
   if (p.loc.kind === 'guarded' || p.tags['prisoner'] === true) return p.defId.startsWith('x.') ? counterImage(p.defId, true) : markerImage('PrisL');
   // Full ASL: a wounded hero is his counter's back, 1-3-8 (ASLRB A17.1); a Set DC its DC counter's back, "Set: 36 FP" (A23.7).
-  return counterImage(p.defId, p.tags['broken'] === true || (p.tags['malf'] === true && p.tags['vca'] === undefined) || woundedHeroFace(p) || p.tags['dcSet'] === true);
+  // Full ASL: a limbered Gun shows its limbered side (ASLRB C10.2).
+  return counterFace(p.defId, p.tags['broken'] === true || (p.tags['malf'] === true && p.tags['vca'] === undefined) || woundedHeroFace(p) || p.tags['dcSet'] === true, p.tags['limbered'] === true);
 };
 
 /** A vehicular MG piece: part of its vehicle, never drawn as a counter of its own. */
@@ -591,7 +601,7 @@ function collapsedHutChit(): Container {
   const h = 36;
   c.addChild(new Graphics().roundRect(-w / 2 + 1, -h / 2 + 2, w, h, 4).fill({ color: 0x000000, alpha: 0.45 }));
   c.addChild(new Graphics().roundRect(-w / 2, -h / 2, w, h, 4).fill({ color: 0x6b4a2b }).stroke({ color: 0xd9c3a3, width: 1.5 }));
-  const tx = new Text({ text: 'HUT\nFALLEN', style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '600', fontSize: 9, fill: 0xf3e6d0, align: 'center', letterSpacing: 0.5 } });
+  const tx = new Text({ text: t('board.boardView.hutFallen'), style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '600', fontSize: 9, fill: 0xf3e6d0, align: 'center', letterSpacing: 0.5 } });
   tx.anchor.set(0.5);
   c.addChild(tx);
   return c;
@@ -614,7 +624,7 @@ function brokenChip(n: number, color = BROKEN_RED, ring = 0xffd0c8, ink = 0xffff
 }
 
 /** A small "HIP" tag on a counter hidden from the enemy, as its owner sees it (full ASL A12.33). */
-function hipChip(label = 'HIP'): Container {
+function hipChip(label = t('board.boardView.hip')): Container {
   const c = new Container();
   const tx = new Text({ text: label, style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '700', fontSize: 9, letterSpacing: 0.5, fill: 0xffd27f } });
   const w = tx.width + 6;
@@ -658,21 +668,21 @@ const TAB_STYLE: Record<VehicleTab['tone'], { fill: number; stroke: number; text
  * malfunctioned or disabled MA or MG 7.10). Motion and the fire markers stay counters.
  */
 export function vehicleTabs(env: { state: GameState; statics: Statics }, p: Piece): VehicleTab[] {
-  const t = p.tags;
-  if (t['vca'] === undefined || t['wreck']) return [];
+  const tags = p.tags;
+  if (tags['vca'] === undefined || tags['wreck']) return [];
   const out: VehicleTab[] = [];
   const openTopped = !!vehicleDef(env as QueryEnv, p)?.openTopped;
-  if (!!t['ce'] !== openTopped) out.push(t['ce'] ? { text: 'CE', tone: 'ce' } : { text: 'BU', tone: 'bu' });
-  if (t['bog'] === 'bogged') out.push({ text: 'BOG', tone: 'bad' });
-  if (t['bog'] === 'mired') out.push({ text: 'MIRED', tone: 'bad' });
-  if (t['immob']) out.push({ text: 'IMM', tone: 'out' });
-  if (t['shock'] === 'shock') out.push({ text: 'SHOCK', tone: 'bad' });
-  if (t['shock'] === 'uk') out.push({ text: 'UK', tone: 'bad' });
-  if (t['stun'] !== undefined) out.push({ text: stunLabel(p, 'Stun'), tone: 'bad' });
-  if (t['recall']) out.push({ text: 'RECALL', tone: 'bad' });
-  if (t['lowAmmo']) out.push({ text: 'LOW AMMO', tone: 'bad' });
-  if (t['maDisabled']) out.push({ text: 'MA', tone: 'out' });
-  else if (t['malf']) out.push({ text: 'MA', tone: 'bad' });
+  if (!!tags['ce'] !== openTopped) out.push(tags['ce'] ? { text: t('board.boardView.tabCe'), tone: 'ce' } : { text: t('board.boardView.tabBu'), tone: 'bu' });
+  if (tags['bog'] === 'bogged') out.push({ text: t('board.boardView.tabBog'), tone: 'bad' });
+  if (tags['bog'] === 'mired') out.push({ text: t('board.boardView.tabMired'), tone: 'bad' });
+  if (tags['immob']) out.push({ text: t('board.boardView.tabImm'), tone: 'out' });
+  if (tags['shock'] === 'shock') out.push({ text: t('board.boardView.tabShock'), tone: 'bad' });
+  if (tags['shock'] === 'uk') out.push({ text: t('board.boardView.tabUk'), tone: 'bad' });
+  if (tags['stun'] !== undefined) out.push({ text: stunLabel(p, 'Stun'), tone: 'bad' });
+  if (tags['recall']) out.push({ text: t('board.boardView.tabRecall'), tone: 'bad' });
+  if (tags['lowAmmo']) out.push({ text: t('board.boardView.tabLowAmmo'), tone: 'bad' });
+  if (tags['maDisabled']) out.push({ text: t('board.boardView.tabMa'), tone: 'out' });
+  else if (tags['malf']) out.push({ text: t('board.boardView.tabMa'), tone: 'bad' });
   for (const w of swHeldBy(env.state, p.id)) {
     const d = defOf(env as unknown as QueryEnv, w);
     if (d.kind !== 'sw' || !d.fixed) continue;
@@ -1129,6 +1139,9 @@ function drawFires(g: Graphics, fires: FireHex[], rubble: RubbleHex[], hexOf: (i
 
 /** Fortified building hexes: a rampart-coloured wash and a thick double outline around the building. */
 const FORT_COLOR = 0x8a3b12;
+/** The badge of a hex whose upper level is fortified: the upper level only, or the ground level and the upper one. */
+const fortifiedLevels = (upperOnly: boolean) => (upperOnly ? t('board.boardView.fortifiedUpper') : t('board.boardView.fortifiedBoth'));
+
 function drawFortified(g: Graphics, labels: Container, hexes: FortifiedHex[], hexOf: (id: HexId) => MapHex | undefined, t: ViewTransform) {
   g.clear();
   labels.removeChildren();
@@ -1161,7 +1174,7 @@ function drawFortified(g: Graphics, labels: Container, hexes: FortifiedHex[], he
     }
     if (f.upper || f.upperOnly) {
       // The upper level is fortified too: a small badge at the top of the hex (map pixels: the layer zooms with the board).
-      const text = new Text({ text: f.upperOnly ? 'F·1' : 'F·G+1', resolution: 3, style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '700', fontSize: 10, letterSpacing: 0.6, fill: 0xf6ecc8 } });
+      const text = new Text({ text: fortifiedLevels(!!f.upperOnly), resolution: 3, style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '700', fontSize: 10, letterSpacing: 0.6, fill: 0xf6ecc8 } });
       const v = t.toView(c.x, c.y - GEO.px.hexHeight * 0.36);
       const w = text.width + 8;
       const h = text.height + 3;
@@ -1181,8 +1194,29 @@ const placementsUnused: Placement[] = [];
  * pieces are held by the vehicle and never drawn, so their state shows on the vehicle.
  */
 /**
+ * Malfunctioned weapons a stack does not show, for its amber chip: a SW under other counters, and a vehicle's MA or MGs
+ * (its counter never shows them: the MGs are part of it, and a malfunctioned MA leaves its face as it is). A wreck's
+ * weapons went with it (SK4 7.4: a wreck is an eliminated vehicle), so they are never counted.
+ */
+export function hiddenMalfunctions(env: { state: { pieces: Record<string, Piece> }; statics: unknown }, stack: Piece[]): number {
+  const s = env.state;
+  return (
+    stack.slice(0, -1).filter((p) => p.tags['malf'] === true && isWeaponDef(defOf(env as never, p))).length +
+    stack
+      .filter((p) => vehicleDef(env as never, p) && !isWreck(p))
+      .reduce((n, v) => n + (v.tags['malf'] === true ? 1 : 0) + Object.values(s.pieces).filter((x) => x.loc.kind === 'held' && x.loc.by === v.id && isFixedMg(defOf(env as never, x)) && x.tags['malf'] === true).length, 0)
+  );
+}
+
+/**
  * Badge markers drawn on a unit for its status tags, bottom first; `moving` is the vehicle now spending MP, if any.
  */
+/**
+ * The marker art drawn by name rather than from a piece's markers (`unitMarkers`): loaded before each redraw, since `texture()`
+ * draws nothing for an image not yet loaded. The Human Wave Direction counter (A25.231) is among them.
+ */
+export const PRELOADED_MARKERS = ['Smk12', 'WP12', 'Smk2', 'Smk2gr', 'Smk3', 'WP1', 'WP1gr', 'WP2', 'Wind1', 'CC', 'Melee', 'H2HCC', 'H2H', 'RFP01', 'RFP02', 'RFP04', 'RFP06', 'RFP08', 'RFP12', 'acq1wh', 'acq2wh', 'Lev1', 'Lev2', 'Cave', 'CaveOG', 'Blaze', 'Flame', 'Rubble', 'Shellhole', 'TI', 'Labor1', 'Labor2', 'Encircled', 'UpperEncircled', 'Disrupted', 'Fanatic', 'Berserk', 'Heroic', 'HeroicB', 'HumanDir', 'HumanWave', 'HumanWaveB', 'Hexgrain'] as const;
+
 /** Full ASL: the units engaged in a Clearance Task, its DR at the end of the CCPh (ASLRB B24.7): a TASK badge on each. */
 const clearingUnits = (s: { ext: Record<string, unknown> }): Set<string> =>
   new Set(((s.ext['asl.clearance'] as { tasks?: { units: string[]; director?: string }[] } | undefined)?.tasks ?? []).flatMap((t) => [...t.units, ...(t.director ? [t.director] : [])]));
@@ -1190,8 +1224,9 @@ const clearingUnits = (s: { ext: Record<string, unknown> }): Set<string> =>
 export function unitMarkers(p: Piece, nationality?: string, moving?: string, ownMark = false, mgs?: string): string[] {
   const m: string[] = [];
   const t = p.tags;
-  // A wreck is debris: the status it had as a vehicle (Immobile, Motion, a malfunctioned MA...) no longer applies.
-  if (t['wreck']) return m;
+  // A wreck is debris: the status it had as a vehicle (Immobile, Motion, a malfunctioned MA...) no longer applies. A burning
+  // one wears VASL's Blaze counter on top (full ASL, ASLRB B25.14).
+  if (t['wreck']) return t['burning'] ? ['Blaze'] : m;
   // A hidden (HIP) unit wears no "?": that is concealment's counter. Its owner sees it drawn faint instead (`hipFaint`).
   // SK4 8.3: the owner's concealed units wear their "?" (the enemy sees a bare "?" stand-in instead). It goes on first,
   // directly on the unit, so its status markers (Pin, CX, TI, fire markers...) sit on top of it and stay in view.
@@ -1223,11 +1258,20 @@ export function unitMarkers(p: Piece, nationality?: string, moving?: string, own
   if (typeof t['labor'] === 'string') m.push(String(t['labor']).endsWith('@-2') ? 'Labor2' : 'Labor1');
   // SK4 8.1.8.6: the Banzai counter for the Player Turn.
   if (t['banzai'] !== undefined) m.push('Banzai');
+  // Full ASL Human Wave (ASLRB A25.23, A25.2321): VASL's Human Wave counter while a HW Unit, its back for the rest of the
+  // Player Turn, and the Range counter ("HW Range").
+  if (t['humanWave'] === 'active') m.push('HumanWave');
+  else if (t['humanWave'] !== undefined) m.push('HumanWaveB');
+  if (t['hwRange'] !== undefined) m.push('Hexgrain');
+  // Full ASL: a Gun carried en portee wears VASL's Portee counter (ASLRB C10.5).
+  if (t['portee'] !== undefined) m.push('Portee');
   // SK3 vehicles (SK4 3.3.2, 7.2, 7.6, 7.7, 7.10).
   if (t['vca'] !== undefined) {
     // The crew's posture and the states that hamper a vehicle are tabs on its counter (`vehicleTabs`), not counters.
     // The Motion counter comes off when the vehicle starts its MPh: it is marked only before or after its MPh (ASLRB D2.4).
     if (t['motion'] && p.id !== moving) m.push('Motion');
+    // Full ASL: its crew bailed out, VASL's Abandoned counter (ASLRB D5.41, D5.5).
+    if (t['abandoned']) m.push('Abandon');
     if (t['bff']) m.push('FireBnd');
     // Only its MGs fired: the vehicle wears their fire counter, so a weapon that fired shows on the board (SK4 7.8);
     // the stack card names which.
@@ -1246,6 +1290,17 @@ export function unitMarkers(p: Piece, nationality?: string, moving?: string, own
  * show: it is then also named by a "?" badge, so a concealed unit still reads as concealed (SK4 8.3).
  */
 export const qmarkCovered = (markers: string[]): boolean => (markers[0]?.startsWith('qmark-') === true || markers[0]?.startsWith('qmarkme-') === true) && markers.length > 1;
+
+/**
+ * The text badges' words, by badge: a badge is named by its English abbreviation, which also picks its colour; "?"
+ * is shown as it is.
+ */
+const BADGE_TEXT = { IF: 'board.boardView.badgeIf', CAPT: 'board.boardView.badgeCapt', HAZ: 'board.boardView.badgeHaz', DUG: 'board.boardView.badgeDug', ROAD: 'board.boardView.badgeRoad', AM: 'board.boardView.badgeAm', BYP: 'board.boardView.badgeByp', SNAP: 'board.boardView.badgeSnap', SMK: 'board.boardView.badgeSmk', WA: 'board.boardView.badgeWa', TASK: 'board.boardView.badgeTask' } as const satisfies Record<string, MessageKey>;
+type BadgeText = (typeof BADGE_TEXT)[keyof typeof BADGE_TEXT];
+const badgeText = (badge: string): string => {
+  const key = (BADGE_TEXT as Partial<Record<string, BadgeText>>)[badge];
+  return key ? t(key) : badge;
+};
 
 /** Text badges for states without marker art (Intensive Fire, a captured Gun). */
 function unitBadges(p: Piece, captured: boolean): string[] {
@@ -1301,7 +1356,7 @@ export function BoardView({
   const appRef = useRef<Application | null>(null);
   const floatingControlTip = useRef<HTMLDivElement | null>(null);
   const world = useRef<Container | null>(null);
-  const layers = useRef<{ objectives: Graphics; highlights: Graphics; fort: Graphics; fortLabels: Container; control: Graphics; ca: Graphics; lanes: Graphics; pieces: Container; laneTop: Container; fx: Container; top: Graphics; threads: Graphics; controls: Container } | null>(null);
+  const layers = useRef<{ objectives: Graphics; highlights: Graphics; fort: Graphics; fortLabels: Container; control: Graphics; ca: Graphics; lanes: Graphics; ground: Container; pieces: Container; laneTop: Container; fx: Container; top: Graphics; threads: Graphics; controls: Container } | null>(null);
   /** The Fire Lanes drawn last, by id (placed ones only): one gone since fades out (ASLRB A9.223). */
   const drawnLanes = useRef(new Map<string, LaneDrawing>());
   const holdFadesRef = useRef(holdFades);
@@ -1671,14 +1726,20 @@ export function BoardView({
         t.position.set(p.x, p.y);
         L.controls.addChild(g, t);
         if (c.tag) {
-          const tag = new Text({ text: c.tag.toUpperCase(), resolution: textRes(), style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '600', fontSize: 9.5 * k, letterSpacing: 0.6 * k, fill: 0x0d120c } });
+          // The same size on screen as a hex badge's pill, so it reads at the default zoom; the hex badges drawn after it
+          // step clear of it and of the dot (`handleBoxes`).
+          const kb = scale >= 1 ? 1 / Math.sqrt(scale) : 1 / scale;
+          const tag = new Text({ text: c.tag.toUpperCase(), resolution: textRes(), style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '600', fontSize: 11 * kb, letterSpacing: 0.8 * kb, fill: 0x0d120c } });
           const ux = off.x / Math.hypot(off.x, off.y);
           const uy = off.y / Math.hypot(off.x, off.y);
           tag.anchor.set(0.5, 0.5);
           tag.position.set(p.x + ux * (r + 6 * k + tag.width / 2) , p.y + uy * (r + 10 * k));
-          const tb = new Graphics().roundRect(tag.x - tag.width / 2 - 4 * k, tag.y - tag.height / 2 - 1.5 * k, tag.width + 8 * k, tag.height + 3 * k, 3 * k).fill({ color: 0x46d16a, alpha: c.disabled ? 0.5 : 0.95 });
+          const box = { x0: tag.x - tag.width / 2 - 4 * k, y0: tag.y - tag.height / 2 - 1.5 * k, x1: tag.x + tag.width / 2 + 4 * k, y1: tag.y + tag.height / 2 + 1.5 * k };
+          const tb = new Graphics().roundRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, 3 * k).fill({ color: 0x46d16a, alpha: c.disabled ? 0.5 : 0.95 });
           L.controls.addChild(tb, tag);
+          handleBoxes.push(box);
         }
+        handleBoxes.push({ x0: p.x - r - 3 * k, y0: p.y - r - 3 * k, x1: p.x + r + 3 * k, y1: p.y + r + 3 * k });
         if (hot && c.hint) tips.push(controlTip(c.hint, p.x + r + 4 * k, p.y - 22 * k, p.x > o.x ? false : true, k, { dots, leftX: p.x - r - 9 * k, rightX: p.x + r + 9 * k }));
         const reach = Math.max(r + 3 * k, 22 * k);
         controlHits.current.push({ c, hit: (vx, vy) => (vx - p.x) ** 2 + (vy - p.y) ** 2 <= reach ** 2, dist: (vx, vy) => Math.hypot(vx - p.x, vy - p.y) });
@@ -1777,7 +1838,7 @@ export function BoardView({
         L.controls.addChild(g, t);
       }
       // The label, just outside the handle along its direction from the hex.
-      const label = new Text({ text: c.tag ?? (c.tone === 'hull' ? 'HULL' : 'TURRET'), resolution: textRes(), style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '600', fontSize: 8.5 * k, letterSpacing: 0.9 * k, fill: hot ? UI.brassHi : tone } });
+      const label = new Text({ text: c.tag ?? (c.tone === 'hull' ? t('board.boardView.hull') : t('board.boardView.turret')), resolution: textRes(), style: { fontFamily: 'Oswald, Impact, sans-serif', fontWeight: '600', fontSize: 8.5 * k, letterSpacing: 0.9 * k, fill: hot ? UI.brassHi : tone } });
       label.anchor.set(0.5, 0.5);
       const lw = label.width + 8 * k;
       const lh = label.height + 3 * k;
@@ -1803,6 +1864,9 @@ export function BoardView({
     const safeTop = badgeSafeTop();
     const tops: number[] = [];
     let mask = '';
+    // The pills already drawn: a second badge on one hex (the moving stack's MF and an order banner there) takes the other
+    // side of the hex, or steps out past the first, rather than covering it.
+    const pillBoxes: PlaceBox[] = [];
     for (const b of latest.current.overlay.badges ?? []) {
       const h = anyHex(b.hex);
       if (!h) continue;
@@ -1823,9 +1887,10 @@ export function BoardView({
       }
       const blocked = !b.at && (hidden || laneCounters.some((c) => Math.abs(c.x - o.x) < pw / 2 + 18 && Math.abs(c.y - above) < ph / 2 + 18));
       const below = o.y + (GEO.px.hexHeight / 2) * Math.max(1, 1 / scale) + ph / 2 + 3 * k;
-      // A pill never covers a handle drawn about its hex, nor the handle's tag: it takes the other side of the hex, or
-      // steps out past them.
-      const y = b.at ? o.y + (COUNTER / 2 / hexRoomRef.current) * Math.max(1, 1 / scale) + ph / 2 + 6 * k : badgeSpot(o.x, pw, ph, blocked ? [below] : b.below ? [below, above] : [above, below], o.y, handleBoxes, 3 * k);
+      // A pill never covers a handle drawn about its hex, nor the handle's tag, nor another pill: it takes the other side of
+      // the hex, or steps out past them.
+      const y = b.at ? o.y + (COUNTER / 2 / hexRoomRef.current) * Math.max(1, 1 / scale) + ph / 2 + 6 * k : badgeSpot(o.x, pw, ph, blocked ? [below] : b.below ? [below, above] : [above, below], o.y, [...handleBoxes, ...pillBoxes], 3 * k);
+      pillBoxes.push({ x0: o.x - pw / 2, y0: y - ph / 2, x1: o.x + pw / 2, y1: y + ph / 2 });
       t.position.set(o.x, y);
       const bg = new Graphics().roundRect(o.x - pw / 2, y - ph / 2, pw, ph, 3 * k).fill({ color: 0x0a0c0a, alpha: 0.92 }).stroke({ color: UI.lineHi, width: 1 * k });
       bg.rect(o.x - pw / 2, y - ph / 2, 3 * k, ph).fill({ color: UI.brass });
@@ -1879,7 +1944,7 @@ export function BoardView({
       art.rotation = t.angle;
       art.position.set(t.origin.x, t.origin.y);
       w.addChild(art);
-      const placeArt = (p: (typeof placements)[number], tex: Texture) => {
+      const placeArt = (p: (typeof placements)[number], tex: Texture, slot: Container) => {
         // Board art may be drawn at a multiple of the VASL geometry (the high-resolution boards);
         // crop in the art's own pixels and scale the sprite back onto the 1800×645 board.
         const k = tex.width / GEO.px.width;
@@ -1895,25 +1960,26 @@ export function BoardView({
           const at = playableRect(p);
           s.position.set(p.x * GEO.px.width + at.x0, p.y * GEO.px.height + at.y0);
         } else s.position.set(p.x * GEO.px.width + src.x0, p.y * GEO.px.height + src.y0);
-        art.addChild(s);
+        slot.addChild(s);
       };
       // Board art is waited for a moment so the counters do not first appear on a blank map, but never longer: a
       // stalled image must not keep the grid and counters from being drawn (see boardArt.ts). Art that lands later
       // is placed under the counters then; art that never lands leaves the map drawn without it, with a notice.
-      const arts = placements.flatMap((p) => {
-        const url = boardImage(p.board);
-        if (!url) return [];
-        return [
-          loadArt(url, (src) => Assets.load<Texture>(src), { onMiss: (src, n) => console.warn(`Board art stalled or failed (attempt ${n + 1}): ${src}`) }).then((tex) => {
+      // A board's layers (its drawing, then overlays such as grain out of season) each get a slot made now, in order,
+      // so a layer that loads first still lies at its own depth.
+      const arts = placements.flatMap((p) =>
+        boardLayers(p).map((url) => {
+          const slot = art.addChild(new Container());
+          return loadArt(url, (src) => Assets.load<Texture>(src), { onMiss: (src, n) => console.warn(`Board art stalled or failed (attempt ${n + 1}): ${src}`) }).then((tex) => {
             if (!tex) return false;
             if (!destroyed) {
-              placeArt(p, tex);
+              placeArt(p, tex, slot);
               wakeRef.current();
             }
             return true;
-          }),
-        ];
-      });
+          });
+        }),
+      );
       const allArt = Promise.all(arts);
       await Promise.race([allArt, new Promise((r) => setTimeout(r, ART_ATTEMPT_MS))]);
       if (destroyed) return;
@@ -1953,6 +2019,9 @@ export function BoardView({
       lanes.eventMode = 'none';
       const laneTop = new Container();
       laneTop.eventMode = 'none';
+      // Effects that settle on the ground (an artillery round's scorch and dust): under the counters.
+      const ground = new Container();
+      ground.eventMode = 'none';
       const pieces = new Container();
       // Stacks are drawn shortest first (see draw), so a tall pile covers the short ones beside it, as on a real board.
       pieces.sortableChildren = true;
@@ -1971,8 +2040,8 @@ export function BoardView({
       const losLayer = new Graphics();
       const heatLayer = new Graphics();
       inkLayer.eventMode = penLayer.eventMode = losLayer.eventMode = heatLayer.eventMode = 'none';
-      w.addChild(fort, fortLabels, highlights, control, ca, lanes, pieces, laneTop, fxLayer, top, threads, controls, barLayer, heatLayer, inkLayer, losLayer, penLayer);
-      layers.current = { objectives: objLayer, highlights, fort, fortLabels, control, ca, lanes, pieces, laneTop, fx: fxLayer, top, threads, controls };
+      w.addChild(fort, fortLabels, highlights, control, ca, lanes, ground, pieces, laneTop, fxLayer, top, threads, controls, barLayer, heatLayer, inkLayer, losLayer, penLayer);
+      layers.current = { objectives: objLayer, highlights, fort, fortLabels, control, ca, lanes, ground, pieces, laneTop, fx: fxLayer, top, threads, controls };
       inkLayers.current = { ink: inkLayer, pen: penLayer, los: losLayer, heat: heatLayer };
       // The danger map stays on the boards' printed area: a half hex at a cropped edge is not washed past the art.
       const heatMask = new Graphics();
@@ -2107,6 +2176,7 @@ export function BoardView({
             w.scale.set(scale);
             w.position.set(x, y);
             drawControls();
+            wakeRef.current();
           },
           hexToClient: (id: HexId) => {
             const h = anyHex(id);
@@ -2271,6 +2341,170 @@ export function BoardView({
   function later(delay: number, fn: () => void) {
     if (delay <= 0) fn();
     else pushAnim({ start: performance.now(), dur: delay, step: () => {}, end: fn });
+  }
+
+  /**
+   * An artillery round landing (ASLRB C1.31, C1.5, C1.71). HE: a white-hot flash and a fireball, a shock ring racing out,
+   * debris thrown up and falling back, a dirty cloud rising; scorch and a haze of dust settle under the counters and
+   * linger. SMOKE/WP: a small burst, then white billows (WP throws burning streamers) that hang over the hex.
+   */
+  /** A mask of the boards' playable area, in `parent`'s coordinates (as the danger map's): artillery stops at the map edge. */
+  function playableMask(parent: Container): Graphics {
+    const m = new Graphics();
+    for (const p of placements) {
+      const r = playableRect(p);
+      const a = xf.current.toView(p.x * GEO.px.width + r.x0, p.y * GEO.px.height + r.y0);
+      const b = xf.current.toView(p.x * GEO.px.width + r.x1, p.y * GEO.px.height + r.y1);
+      m.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)).fill({ color: 0xffffff });
+    }
+    parent.addChild(m);
+    return m;
+  }
+
+  function obaRound(f: Extract<BoardFx, { kind: 'oba' }>) {
+    const L = layers.current;
+    const o0 = fxPos(f.hex);
+    if (!L || !o0) return;
+    const rnd = (i: number) => {
+      const x = Math.sin((f.seed + 1) * 127.1 + i * 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const hexR = GEO.px.hexWidth * (2 / 3);
+    const R = hexR * (f.scale ?? 1);
+    // Rounds do not land dead centre.
+    const o = { x: o0.x + (rnd(1) - 0.5) * hexR * 0.55, y: o0.y + (rnd(2) - 0.5) * hexR * 0.45 };
+    const he = f.style === 'he' || f.style === 'rocket' || f.style === 'spot';
+    const smoky = f.style === 'smoke' || f.style === 'wp';
+    const linger = f.linger ?? (f.style === 'spot' ? 2500 : smoky ? 9000 : 7000);
+    const start = performance.now();
+    // Under the counters: a scorch mark and settling dust (HE), or the cloud's lasting haze (SMOKE/WP).
+    const low = new Graphics();
+    L.ground.addChild(low);
+    // A round on a half hex along the map edge bursts on the map only.
+    const lowMask = playableMask(L.ground);
+    low.mask = lowMask;
+    const blots = Array.from({ length: 7 }, (_, i) => ({ a: rnd(10 + i) * Math.PI * 2, d: rnd(20 + i) * R * 0.45, r: R * (0.22 + rnd(30 + i) * 0.28) }));
+    pushAnim({
+      start,
+      dur: linger + 400,
+      step(t) {
+        const ms = t * (linger + 400);
+        low.clear();
+        const fade = ms < linger * 0.6 ? 1 : Math.max(0, 1 - (ms - linger * 0.6) / (linger * 0.4 + 400));
+        if (he) {
+          const grow = Math.min(1, ms / 260);
+          for (const b of blots) low.circle(o.x + Math.cos(b.a) * b.d, o.y + Math.sin(b.a) * b.d, b.r * grow).fill({ color: 0x1b140e, alpha: (f.style === 'spot' ? 0.18 : 0.34) * fade });
+          // Dust drifting down over the whole hex once the cloud has thinned.
+          const settle = Math.max(0, Math.min(1, (ms - 500) / 1400));
+          if (f.style !== 'spot') low.circle(o0.x, o0.y, hexR * (0.75 + 0.25 * settle)).fill({ color: 0x8c7b5e, alpha: 0.26 * settle * fade });
+        } else {
+          const bloom = Math.min(1, ms / 1400);
+          for (let i = 0; i < 6; i++) {
+            const a = rnd(40 + i) * Math.PI * 2;
+            low.circle(o0.x + Math.cos(a) * R * 0.4 * bloom, o0.y + Math.sin(a) * R * 0.32 * bloom, R * (0.45 + 0.25 * rnd(50 + i)) * (0.4 + 0.6 * bloom)).fill({ color: f.style === 'wp' ? 0xffffff : 0xdcdcd4, alpha: 0.22 * fade });
+          }
+        }
+      },
+      end: () => {
+        low.destroy();
+        lowMask.destroy();
+      },
+    });
+    // Over the counters: the burst itself.
+    const top = new Graphics();
+    const glow = new Graphics();
+    glow.blendMode = 'add';
+    L.fx.addChild(top, glow);
+    const topMask = playableMask(L.fx);
+    const glowMask = playableMask(L.fx);
+    top.mask = topMask;
+    glow.mask = glowMask;
+    const debris = Array.from({ length: f.style === 'spot' ? 6 : 16 }, (_, i) => ({ a: rnd(60 + i) * Math.PI * 2, v: R * (0.9 + rnd(80 + i) * 1.4), up: R * (0.4 + rnd(90 + i) * 0.9), s: 1.2 + rnd(100 + i) * 2.4 }));
+    const sparks = Array.from({ length: 9 }, (_, i) => ({ a: rnd(120 + i) * Math.PI * 2, v: R * (1.2 + rnd(130 + i) * 1.2) }));
+    const puffs = Array.from({ length: smoky ? 10 : 9 }, (_, i) => ({ a: rnd(140 + i) * Math.PI * 2, d: rnd(150 + i), r: 0.55 + rnd(160 + i) * 0.5, c: i % 3 }));
+    const DUR = smoky ? 2200 : f.style === 'spot' ? 1500 : 2300;
+    pushAnim({
+      start,
+      dur: DUR,
+      step(t) {
+        const ms = t * DUR;
+        top.clear();
+        glow.clear();
+        const k = f.style === 'spot' ? 0.6 : smoky ? 0.5 : 1;
+        // The flash: white core, hot orange bloom (additive), gone in a fifth of a second.
+        const flash = Math.max(0, 1 - ms / 200);
+        if (flash > 0) {
+          glow.circle(o.x, o.y, R * (0.9 + 1.1 * (1 - flash)) * k).fill({ color: f.style === 'wp' ? 0xffffff : 0xffb050, alpha: 0.55 * flash });
+          glow.circle(o.x, o.y, R * 0.55 * k).fill({ color: 0xfff6e0, alpha: flash });
+        }
+        // The shock ring racing out, with a dark edge so it reads on pale ground.
+        const ring = Math.min(1, ms / 480);
+        if (ring < 1) {
+          const rr = R * (0.3 + 2.1 * (1 - (1 - ring) ** 2)) * k;
+          top.circle(o.x, o.y, rr + 1.5).stroke({ color: 0x000000, width: 3 * (1 - ring) + 0.5, alpha: 0.3 * (1 - ring) });
+          top.circle(o.x, o.y, rr).stroke({ color: 0xfff3d0, width: 4.5 * (1 - ring) + 0.6, alpha: 0.95 * (1 - ring) });
+        }
+        if (he) {
+          // The fireball turning to dirty smoke as it rises.
+          const fb = Math.min(1, ms / 420);
+          if (ms < 700) {
+            const a = 1 - Math.max(0, (ms - 250) / 450);
+            glow.circle(o.x, o.y - fb * R * 0.25, R * (0.35 + 0.55 * fb) * k).fill({ color: 0xff7a1e, alpha: 0.75 * a });
+            glow.circle(o.x, o.y - fb * R * 0.25, R * (0.2 + 0.3 * fb) * k).fill({ color: 0xffd27a, alpha: 0.85 * a });
+          }
+          // Debris thrown up and falling back.
+          const dp = Math.min(1, ms / 850);
+          if (dp < 1) {
+            for (const d of debris) {
+              const x = o.x + Math.cos(d.a) * d.v * dp * k;
+              const y = o.y + Math.sin(d.a) * d.v * dp * 0.7 * k - d.up * Math.sin(Math.PI * dp) * k;
+              top.rect(x - d.s / 2, y - d.s / 2, d.s, d.s).fill({ color: 0x24180e, alpha: 1 - dp * 0.6 });
+            }
+          }
+          // Sparks streaking out.
+          const sp = Math.min(1, ms / 360);
+          if (sp < 1)
+            for (const s of sparks) {
+              const r1 = s.v * sp * k;
+              const r0 = r1 * 0.55;
+              glow
+                .moveTo(o.x + Math.cos(s.a) * r0, o.y + Math.sin(s.a) * r0)
+                .lineTo(o.x + Math.cos(s.a) * r1, o.y + Math.sin(s.a) * r1)
+                .stroke({ color: 0xffe2a0, width: 1.6, alpha: 1 - sp });
+            }
+        }
+        // The cloud: dirty brown-grey for HE, white for SMOKE/WP, billowing up and thinning.
+        const cp = Math.max(0, (ms - 80) / (DUR - 80));
+        if (cp > 0) {
+          const e = 1 - (1 - Math.min(1, cp * 1.6)) ** 3;
+          const fade = smoky ? 1 - cp * 0.85 : 1 - cp;
+          for (const p of puffs) {
+            const color = smoky ? (f.style === 'wp' ? 0xffffff : 0xe2e2da) : [0x4a3f33, 0x6d6252, 0x8e826c][p.c]!;
+            const x = o.x + Math.cos(p.a) * p.d * R * 0.7 * e * k;
+            const y = o.y + Math.sin(p.a) * p.d * R * 0.45 * e * k - e * R * (smoky ? 0.25 : 0.6) * k;
+            top.circle(x, y, R * p.r * (0.35 + 0.75 * e) * k).fill({ color, alpha: (smoky ? 0.6 : 0.55) * fade });
+          }
+        }
+        if (f.style === 'wp' && ms < 1100) {
+          // WP's burning streamers arcing out.
+          const wp = ms / 1100;
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2 + rnd(170);
+            const len = R * (1 + rnd(180 + i) * 0.7) * Math.min(1, wp * 2);
+            glow
+              .moveTo(o.x, o.y)
+              .quadraticCurveTo(o.x + Math.cos(a) * len * 0.6, o.y - len * 0.7, o.x + Math.cos(a) * len, o.y + Math.sin(a) * len * 0.6 - len * 0.3)
+              .stroke({ color: 0xffffff, width: 2, alpha: 0.9 * (1 - wp) });
+          }
+        }
+      },
+      end: () => {
+        top.destroy();
+        topMask.destroy();
+        glow.destroy();
+        glowMask.destroy();
+      },
+    });
   }
 
   /** A counter burning away where it stood (elimination). */
@@ -2540,6 +2774,10 @@ export function BoardView({
     const now = performance.now();
     if (f.kind === 'sniperLift') {
       sniperLift(f.side, f.on, f.color);
+      return;
+    }
+    if (f.kind === 'oba') {
+      later(f.delay, () => obaRound(f));
       return;
     }
     if (f.kind === 'sniperLine') {
@@ -3328,7 +3566,7 @@ export function BoardView({
       if (split) urls.push(split.hull, split.turret);
       for (const m of markersOf(p)) urls.push(markerImage(m));
     }
-    for (const m of ['Smk12', 'WP12', 'Smk2', 'Smk2gr', 'Smk3', 'WP1', 'WP1gr', 'WP2', 'Wind1', 'CC', 'Melee', 'RFP01', 'RFP02', 'RFP04', 'RFP06', 'RFP08', 'RFP12', 'acq1wh', 'acq2wh', 'Lev1', 'Lev2', 'Cave', 'CaveOG', 'Blaze', 'Flame', 'Rubble', 'TI', 'Labor1', 'Labor2', 'Encircled', 'UpperEncircled', 'Disrupted', 'Fanatic', 'Berserk', 'Heroic', 'HeroicB']) urls.push(markerImage(m));
+    for (const m of PRELOADED_MARKERS) urls.push(markerImage(m));
     for (const c of sniperCounters(s, statics.scenario.sides)) urls.push(markerImage(c.art));
     for (const lane of o.fireLanes ?? []) urls.push(markerImage(laneCounterMarker(lane) ?? `RFP${String(Math.min(12, lane.fp)).padStart(2, '0')}`));
     for (const f of fortifications) urls.push(markerImage(f.marker));
@@ -3405,7 +3643,7 @@ export function BoardView({
         L.highlights.poly(poly).stroke({ color, width: 4, alpha: 1 });
       };
       for (const p of Object.values(s.pieces)) {
-        const a = ordnanceOf(env as never, p) ? acquisitionOf(p) : null;
+        const a = isOrdnance(env as never, p) ? acquisitionOf(p) : null;
         if (!a || p.loc.kind === 'eliminated') continue;
         const at = vehicleDef(env as never, p) ? hexOfPiece(s, p) : gunHex(env as never, p);
         if (!at || at === a.hex) continue;
@@ -3472,7 +3710,7 @@ export function BoardView({
     const idents = gunIdents(s, env);
     const acquired = new Map<HexId, { level: number; area: boolean; letter: string }[]>();
     for (const p of Object.values(s.pieces).sort((a, b) => (a.id < b.id ? -1 : 1))) {
-      if (!ordnanceOf(env as never, p)) continue;
+      if (!isOrdnance(env as never, p)) continue;
       const a = acquisitionOf(p);
       if (!a) continue;
       const list = acquired.get(a.hex) ?? [];
@@ -3482,6 +3720,9 @@ export function BoardView({
     // Burning and rubbled Locations show their chits with or without a stack (full ASL B25, B24).
     const fireByLoc = new Map(fires.map((f) => [f.loc, f] as const));
     const rubbleByHex = new Map(rubble.map((r) => [r.hex, r] as const));
+    // Shellholes (full ASL B2.1, C1.823): VASL's shellhole overlay under the hex's pile, with or without a stack.
+    // A hex an SSR redraws as shellholes gets the same counter where the board art does not show it (B2).
+    const shellHexes = new Set<string>([...((s.ext[SHELLHOLE_EXT] as string[] | undefined) ?? []), ...redrawnShellholeMarkersOf(statics)]);
     for (const f of fires) if (f.loc.includes(':')) leveledHexes.add(hexOfLoc(f.loc));
     // Fortification counters (full ASL): drawn with or without a stack; a pillbox is a Location of its own, its pile set
     // off from the ground's as an upper level's is (B30.1).
@@ -3511,7 +3752,7 @@ export function BoardView({
     const sniperByHex = new Map<string, { side: string; art: string }[]>();
     for (const c of sniperCounters(s, statics.scenario.sides)) sniperByHex.set(c.hex, [...(sniperByHex.get(c.hex) ?? []), { side: c.side, art: c.art }]);
     const sniperDrawn = new Map<string, { box: Container; size: number; tex: Texture }>();
-    const order = [...new Set([...byHex.keys(), ...markedHexes, ...grenadeLocs, ...sniperByHex.keys(), ...laneEnds.keys(), ...acquired.keys(), ...fireByLoc.keys(), ...encByLoc.keys(), ...rubbleByHex.keys(), ...fortByHex.keys(), ...pillboxes.map((f) => pillboxLoc(f.hex)), ...[...caveHexes].flatMap(([h, gone]) => (gone ? [h] : [caveLoc(h)]))])].sort(
+    const order = [...new Set([...byHex.keys(), ...markedHexes, ...grenadeLocs, ...sniperByHex.keys(), ...laneEnds.keys(), ...acquired.keys(), ...fireByLoc.keys(), ...encByLoc.keys(), ...rubbleByHex.keys(), ...shellHexes, ...fortByHex.keys(), ...pillboxes.map((f) => pillboxLoc(f.hex)), ...[...caveHexes].flatMap(([h, gone]) => (gone ? [h] : [caveLoc(h)]))])].sort(
       // A Cave Location's pile and its Cave counter go down first, the hill hex's pile on top of them: units in the cave are
       // under the counter (S70 SSR 2), units on the hill are not.
       (a, b) => { const k = (x: string) => (isCaveLoc(x) ? `${hexOfLoc(x)}\u0000` : `${x}\u0001`); return k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0; },
@@ -3549,7 +3790,7 @@ export function BoardView({
       const setDcs = list.filter((p) => p.tags['dcSet'] === true);
       stack.push(...list.filter((p) => isWeaponDef(defOf(env, p)) && p.tags['dcSet'] !== true));
       const people = list.filter((p) => !isWeaponDef(defOf(env, p)));
-      // A side's vehicle lies under its Infantry (its MGs are part of it, not counters), its "?" under its Known units.
+      // A side's Infantry lie under its vehicle (A5.3: only riders go on top; its MGs are part of it, not counters), its "?" under its Known units.
       let personnel = personnelStack(env as never, people, o.selectedPieces);
       // Units beneath a foxhole, trench or Wire counter are drawn under it, the others on top (ASLRB B27.1, B26.4).
       const entrenchment = !onCorner && !inPillbox ? fortByHex.get(h.id)?.find((f) => f.kind === 'foxhole' || f.kind === 'trench' || f.kind === 'ditch' || f.kind === 'wire') : undefined;
@@ -3564,12 +3805,20 @@ export function BoardView({
         stack.push(...held.filter((x) => defOf(env, x).kind !== 'gun'));
         // Full ASL: its prisoners directly above it, the Guard (ASLRB A20.5).
         stack.push(...Object.values(s.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === p.id).sort((a, b) => (a.id < b.id ? -1 : 1)));
+        // Full ASL: its Passengers on top of the vehicle, each with the weapons it holds, and the weapons lying in it (ASLRB D6.3, D6.31).
+        const aboard = Object.values(s.pieces).filter((x) => x.loc.kind === 'aboard' && x.loc.by === p.id).sort((a, b) => (a.id < b.id ? -1 : 1));
+        stack.push(...aboard.filter((x) => isWeaponDef(defOf(env, x))));
+        for (const x of aboard.filter((y) => !isWeaponDef(defOf(env, y)))) {
+          stack.push(x);
+          stack.push(...Object.values(s.pieces).filter((w) => w.loc.kind === 'held' && w.loc.by === x.id));
+        }
       }
       stack.push(...setDcs);
       // A unit's status markers (and those of the weapons it fired) go on top of the weapons it
       // possesses, i.e. on the last counter of the unit's group, so they are not hidden under them.
       const markersFor = new Map<string, string[]>();
-      for (const p of personnel) {
+      // Passengers (full ASL, ASLRB D6.3) wear their markers as any unit does.
+      for (const p of [...personnel, ...stack.filter((x) => x.loc.kind === 'aboard' && !isWeaponDef(defOf(env, x)))]) {
         const held = stack.filter((x) => x.loc.kind === 'held' && x.loc.by === p.id);
         // A vehicle's MGs fire with it: their markers go on the vehicle.
         const mgs = Object.values(s.pieces).filter((x) => x.loc.kind === 'held' && x.loc.by === p.id && isFixedMg(defOf(env, x)));
@@ -3595,8 +3844,9 @@ export function BoardView({
       const chit = level > 0 ? texture(markerImage(`Lev${level}`)) : inPillbox && pillboxHere ? texture(markerImage(pillboxHere.marker)) : null;
       // The counters of the hex other than an entrenchment's or the pillbox's: Wire in a pillbox hex, a minefield, a roadblock.
       const fortChits = onCorner || inPillbox ? [] : (fortByHex.get(h.id) ?? []).filter((f) => f !== entrenchment && f.kind !== 'pillbox');
-      // An enemy's "?" sits on as many blank counters as it hides (`blankUnder`): each takes its step in the pile.
-      const blankUnder = (p: Piece) => (defOf(env, p).kind === 'unknown' ? ((p.tags['counters'] as number | undefined) ?? 0) : 0);
+      // An enemy's "?" sits on as many blank counters as it hides (`blanksBeneath`, the stack card's count): each takes its
+      // step in the pile.
+      const blankUnder = (p: Piece) => blanksBeneath(p, fullAslCz);
       // A stack this seat may not inspect (full ASL A12.16): its stand-in is only the blank counters beneath the top one.
       const offsets = stackOffsets([...(chit ? [COUNTER] : []), ...stack.flatMap((p) => [...Array<number>(blankUnder(p)).fill(COUNTER), ...(isUninspectedStandIn(p) ? [] : [sizeOf(defOf(env, p), bigQmark(p, fullAslCz))])]), ...Array<number>(8).fill(COUNTER)]);
       // The Level counter shows a little more of itself than a counter in a pile does, so it reads at a glance.
@@ -3616,13 +3866,15 @@ export function BoardView({
           box.addChild(hipChip());
         }
         // Occupied, its contents not inspectable (ASLRB B30.7): the stack card says so too.
-        if (inPillbox && pillboxHere?.occupied) box.addChild(hipChip('OCCUPIED'));
+        if (inPillbox && pillboxHere?.occupied) box.addChild(hipChip(t('board.boardView.occupied')));
         // The Rout Phase: a pillbox the router may make for, or one barred to it (B30.5); the readout and wheel say why.
         if (inPillbox && pillboxHere?.rout) box.addChild(routChip(pillboxHere.rout.chip, pillboxHere.rout.barred));
         L.pieces.addChild(box);
         i++;
       }
       /** A fortification counter in the pile (faint and tagged while hidden from the enemy; a roadblock turned to its hexside). */
+      // A stack this seat may not inspect whose top counter is its entrenchment (A2.9): the chip goes on that counter.
+      const entChip = entrenchment ? stack.map((p) => uninspected.get(p.id)).find((u) => u?.onEntrenchment) : undefined;
       const fortCounter = (f: FortHex) => {
         const ft = texture(markerImage(f.marker));
         if (!ft) return;
@@ -3640,6 +3892,7 @@ export function BoardView({
           box.alpha = 0.62;
           box.addChild(hipChip());
         }
+        if (entChip && f === entrenchment) box.addChild(uninspectedChip(entChip.height));
         L.pieces.addChild(box);
         i++;
       };
@@ -3832,8 +4085,13 @@ export function BoardView({
         }
         // A Gun's identity letter (top left), and text badges for Gun states with no marker art. A
         // vehicle wears its letter only when it is needed: to pair it with its Acquired Target
-        // counter, or to tell it from another vehicle in the same hex (an offboard pile).
-        if (d.kind === 'gun' || (d.kind === 'vehicle' && !isWreck(p) && (acquisitionOf(p) || personnel.some((q) => q.id !== p.id && vehicleDef(env as never, q) && !isWreck(q))))) {
+        // counter, or to tell it from another vehicle in the same hex (an offboard pile). So does a SW that acquires
+        // targets (a Light Mortar, SK4 6.10), whose Acquired Target counter carries the same letter.
+        if (
+          d.kind === 'gun' ||
+          (d.kind === 'vehicle' && !isWreck(p) && (acquisitionOf(p) || personnel.some((q) => q.id !== p.id && vehicleDef(env as never, q) && !isWreck(q)))) ||
+          (d.kind === 'sw' && !!ordnanceOf(env as never, p) && !!acquisitionOf(p))
+        ) {
           const letter = gunIdents(s, env).get(p.id);
           if (letter) box.addChild(identBadge(letter, 9, 9, 8));
         }
@@ -3843,7 +4101,7 @@ export function BoardView({
         if (notInspected) box.addChild(uninspectedChip(notInspected.height));
         badges.forEach((label, k) => {
           const bg = new Graphics().roundRect(size - 26, 2 + k * 14, 24, 12, 3).fill({ color: label === 'CAPT' ? 0xc0392b : label === 'ROAD' ? 0x8a6a2c : label === 'BYP' ? 0xc77d0a : label === 'SNAP' ? 0x2f7fd6 : label === 'SMK' ? 0x5b6670 : label === 'AM' ? 0x1f8a5b : label === 'WA' ? 0x6b5b3e : label === 'TASK' ? 0x7a4bb0 : 0x2a2a2a, alpha: 0.9 });
-          const tx = new Text({ text: label, style: { fontSize: 9, fill: 0xffffff, fontWeight: 'bold' } });
+          const tx = new Text({ text: badgeText(label), style: { fontSize: 9, fill: 0xffffff, fontWeight: 'bold' } });
           tx.position.set(size - 24, 2 + k * 14);
           box.addChild(bg, tx);
         });
@@ -3895,11 +4153,7 @@ export function BoardView({
         chip.position.set(c.x - COUNTER / 2 - 2, c.y + COUNTER / 2 - 2);
         L.pieces.addChild(chip);
       }
-      // Malfunctioned weapons the stack does not show: a SW under other counters, and a vehicle's MA or MGs (its
-      // counter never shows them: the MGs are part of it, and a malfunctioned MA leaves its face as it is).
-      const hiddenMalf =
-        stack.slice(0, -1).filter((p) => p.tags['malf'] === true && isWeaponDef(defOf(env, p))).length +
-        stack.filter((p) => vehicleDef(env as never, p)).reduce((n, v) => n + (v.tags['malf'] === true ? 1 : 0) + Object.values(s.pieces).filter((x) => x.loc.kind === 'held' && x.loc.by === v.id && isFixedMg(defOf(env, x)) && x.tags['malf'] === true).length, 0);
+      const hiddenMalf = hiddenMalfunctions(env, stack);
       if (hiddenMalf > 0) {
         const chip = brokenChip(hiddenMalf, MALF_DARK, MALF_AMBER, MALF_AMBER);
         chip.position.set(c.x - COUNTER / 2 - 2 + (hiddenBroken > 0 ? 18 : 0), c.y + COUNTER / 2 - 2);
@@ -3913,8 +4167,10 @@ export function BoardView({
       for (let i = 0; i < smokeGrenades({ smoke: level === 0 ? own?.['smoke'] : undefined }); i++) locMarkers.push('Smk12');
       for (const g of smoke12Counters(own)) if (g.level === level) locMarkers.push(g.kind === 'wp' ? 'WP12' : 'Smk12');
       for (const c of smoke58Chits(markers)) locMarkers.push(c.marker);
-      if (markers['cc']) locMarkers.push('CC');
-      if (markers['melee']) locMarkers.push('Melee');
+      // Full ASL: a Gurkha Hand-to-Hand CC shows the H-t-H CC and H-t-H Melee counters (ASLRB A25.43, J2.31).
+      const hth = gurkhaHthMarkers(markers);
+      if (markers['cc']) locMarkers.push(hth ? 'H2HCC' : 'CC');
+      if (markers['melee']) locMarkers.push(hth ? 'H2H' : 'Melee');
       if (markers[CAVE_GONE] && caveHexes.has(hex)) locMarkers.push('CaveOG');
       const rfp = markers['residualFp'] as number | undefined;
       if (rfp) locMarkers.push(`RFP${String(Math.min(12, rfp)).padStart(2, '0')}`);
@@ -3923,6 +4179,7 @@ export function BoardView({
       // Hindrance follows from the Blaze itself).
       const rb = !onCorner && level === 0 ? rubbleByHex.get(hex) : undefined;
       if (rb) locMarkers.unshift('Rubble');
+      if (!onCorner && level === 0 && shellHexes.has(hex)) locMarkers.unshift('Shellhole');
       const fire = onCorner ? undefined : fireByLoc.get(hex);
       if (!onCorner) for (const m of encByLoc.get(hex) ?? []) locMarkers.push(m);
       if (fire) {
@@ -4131,6 +4388,32 @@ export function BoardView({
       L.top.stroke({ color: DRIFT_LINE, width: 2, alpha: 0.9, cap: 'round' });
       if (pts[0]) L.top.circle(pts[0].x, pts[0].y, 10).stroke({ color: DRIFT_LINE, width: 2, alpha: 0.9 });
     }
+    // Full ASL Human Wave (ASLRB A25.231): each Hex Grain dashed along its hexes, its HW Direction counter turned to point
+    // along it (the arrow of VASL's counter points right at no rotation).
+    const dirTex = o.hwGrains?.length ? texture(markerImage('HumanDir')) : null;
+    for (const gr of o.hwGrains ?? []) {
+      const pts = gr.hexes.map((x) => anyHex(x)).filter((x): x is NonNullable<typeof x> => !!x).map(center);
+      for (let i = 1; i < pts.length; i++) dashedLine(L.top, pts[i - 1]!.x, pts[i - 1]!.y, pts[i]!.x, pts[i]!.y, 9, 7);
+      L.top.stroke({ color: 0xff3b30, width: gr.active ? 3 : 1.5, alpha: gr.active ? 0.95 : 0.45, cap: 'round' });
+      const hm = anyHex(gr.marker);
+      const hf = anyHex(gr.from);
+      if (!dirTex || !hm || !hf) continue;
+      const at = center(hm);
+      const fromAt = center(hf);
+      const size = 46;
+      const counter = new Container();
+      const sp = new Sprite(dirTex);
+      sp.anchor.set(0.5);
+      sp.width = size;
+      sp.height = size;
+      counter.addChild(sp);
+      counter.alpha = gr.active ? 1 : 0.7;
+      if (gr.active) L.top.circle(at.x, at.y, size * 0.62).stroke({ color: 0xffffff, width: 2.5, alpha: 0.9 });
+      counter.position.set(at.x, at.y);
+      counter.rotation = Math.atan2(at.y - fromAt.y, at.x - fromAt.x);
+      counter.zIndex = Number.MAX_SAFE_INTEGER;
+      L.pieces.addChild(counter);
+    }
     // A Mild Breeze (full ASL B25.5, A24.61): the VASL Wind counter on the board, at its top-left corner, turned to the wind. Its art is the printing alone, so it is laid on a white counter of its own.
     const wt = o.windCounter ? texture(markerImage('Wind1')) : null;
     const corner = o.windCounter && wt ? cornerHex() : null;
@@ -4155,16 +4438,16 @@ export function BoardView({
 
   return (
     <div ref={host} className="board-host">
-      <button ref={finder} type="button" className="board-finder" style={{ display: 'none' }} title="The map is off screen: click to bring it back" onClick={fitView}>
+      <button ref={finder} type="button" className="board-finder" style={{ display: 'none' }} title={t('board.boardView.finder')} onClick={fitView}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden>
           <path d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
       {artMissing && (
         <div className="board-art-missing" role="status">
-          Map art did not load.{' '}
+          {t('board.boardView.artMissing')}{' '}
           <button type="button" onClick={() => window.location.reload()}>
-            Reload
+            {t('board.boardView.reload')}
           </button>
         </div>
       )}

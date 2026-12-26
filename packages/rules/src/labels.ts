@@ -48,7 +48,8 @@ export function defLabel(d: CounterDef): string {
       return `${d.fp}${d.smoke ? SUPERSCRIPT[d.smoke] ?? `^${d.smoke}` : ''}-${d.range}-${d.morale}${d.kind === 'hs' ? ' HS' : d.kind === 'crew' ? ' crew' : ''}`;
     case 'leader':
       if (d.hero) return `${d.hero.fp}-${d.hero.range}-${d.morale} hero`;
-      return `${d.morale}${d.leadership > 0 ? '+' : '-'}${Math.abs(d.leadership)} leader`;
+      // The Commissar counters (ASLRB A25.22): "9-0 Commissar".
+      return `${d.morale}${d.leadership > 0 ? '+' : '-'}${Math.abs(d.leadership)} ${d.commissar ? 'Commissar' : 'leader'}`;
     case 'sw':
       // A Light Mortar by its caliber, as the chart names it: "50* MTR".
       return d.type === 'MTR' && d.ordnance ? `${d.ordnance.caliber}${d.ordnance.barrel ?? ''} MTR` : d.type;
@@ -74,9 +75,17 @@ export function leaderName(env: { statics: unknown }, p: Piece | undefined): str
 }
 
 const LEADER_NAMES = [
+  ['al.L80', 'Arijs'],
   ['am.L80', 'Franklund'],
   ['am.L81', 'Sgt Ulen'],
   ['am.L91', 'Stewart'],
+  ['am.L92', 'Hagan'],
+  ['br.L80', 'Ambrose'],
+  ['ge.L70', 'Wily'],
+  ['ge.L81', 'Xavier'],
+  ['ge.L91', 'Marell'],
+  ['ru.L80', 'Owlx'],
+  ['ru.L81', 'Kluykov'],
 ] as const;
 
 /** The same recognition name before a game exists, for a counter in the briefing's OB. */
@@ -106,14 +115,9 @@ export function pieceLabel(env: { statics: unknown; state: GameState }, p: Piece
 }
 
 /**
- * Does the scenario's map have several boards? Then two hexes may share a name (board x's M4 and board y's M4), so a hex
- * keeps its board letter wherever a player reads it, as the cards write it ("yM4").
- */
-const severalBoards = (env: { statics: unknown }): boolean => ((env.statics as { scenario?: ScenarioDef } | undefined)?.scenario?.boards.length ?? 1) > 1;
-
-/**
  * A hex as players name it: on a map of one board without its board letter (yN5 → N5), on a map of several boards with it
- * (yN5), since another board has an N5 too. A full ASL Location id names its level, e.g. uK4:1 → K4 level 1.
+ * (yN5), since another board has an N5 too (two hexes may share a name, so a hex keeps its board letter wherever a player
+ * reads it, as the cards write it). A full ASL Location id names its level, e.g. uK4:1 → K4 level 1.
  */
 export function hexName(env: { statics: unknown }, hex: string): string {
   return scenarioHexName((env.statics as { scenario?: ScenarioDef } | undefined)?.scenario, hex);
@@ -147,7 +151,8 @@ function whereIs(env: { statics: unknown; state: GameState }, p: Piece): string 
 
 /** Any dotted token that might be a piece id, e.g. "ge.1.0.ge.467.1" or "ge.1.0.ge.467.1.sw1". */
 const ID_RE = /\b[a-z]{2}\.[A-Za-z0-9.]+/g;
-const HEX_RE = /\b[a-z]([A-Z]{1,2}\d{1,2})\b/g;
+/** A hex id ("yN5"), or a full ASL Location id ("uK4:1", "uK4:pb"). */
+const HEX_RE = /\b[a-z][A-Z]{1,2}\d{1,2}(?::(?:\d+|pb|cave|roof|bridge)\b)?(?!\w)/g;
 /**
  * A scenario piece's id spells its counter ("am.0.2.am.747.1": side, force, unit, counter, number). One the view in hand
  * does not hold is a piece out of the reader's sight: it is named "?", never by its id (ASLRB A12.1 footnote 18).
@@ -157,8 +162,8 @@ const unseen = (tok: string) => (SCENARIO_ID_RE.test(tok) ? '?' : tok);
 
 /**
  * Engine messages name pieces by id ("ge.1.0.ge.467.1") and hexes with their board letter
- * ("yN5"). Rewrite them for people: "German 4-6-7 in N5", "N5" (on a map of several boards "yN5", as hexName),
- * nation names for side codes.
+ * ("yN5", a Location "uK4:1"). Rewrite them for people: "German 4-6-7 in N5", "N5" (on a map of several boards "yN5", as
+ * hexName), "K4 level 1", nation names for side codes.
  */
 export function humanize(env: { statics: unknown; state: GameState }, text: string): string {
   return text
@@ -171,7 +176,7 @@ export function humanize(env: { statics: unknown; state: GameState }, text: stri
       const at = whereIs(env, p);
       return (at ? `${pieceLabel(env, p)} in ${at}` : pieceLabel(env, p)) + rest;
     })
-    .replace(HEX_RE, (id: string, h: string) => (severalBoards(env) ? id : h))
+    .replace(HEX_RE, (id: string) => hexName(env, id))
     .replace(new RegExp(`\\((${NAT_RE})\\)`, 'g'), (_, s: string) => `(${sideNameOf(env, s)})`)
     .replace(new RegExp(`\\bCC (${NAT_RE})\\b`, 'g'), (_, s: string) => `CC: ${sideNameOf(env, s)}`);
 }

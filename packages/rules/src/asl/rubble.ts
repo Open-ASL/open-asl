@@ -119,7 +119,7 @@ export function isBuildingLoc(env: QueryEnv, loc: LocId): boolean {
  * the fortification goes (B24.5), Flames go out and a Blaze there (or `burning` rubble) burns on as rubble (B24.6);
  * then the falling rubble DR if the hex has an upper level (B24.12).
  */
-export function rubbleLocation(ctx: Ctx, loc: LocId, opts: { by: 'he' | 'dc' | 'collapse' | 'falling'; burning?: boolean; kind?: 'stone' | 'wood' }) {
+export function rubbleLocation(ctx: Ctx, loc: LocId, opts: { by: 'he' | 'dc' | 'collapse' | 'falling' | 'bombardment'; burning?: boolean; kind?: 'stone' | 'wood' }) {
   const hex = hexOfLoc(loc);
   const from = levelOfLoc(loc);
   const existing = rubbleAt(ctx, hex);

@@ -11,6 +11,7 @@ import { JAY_EXAMPLE_SCENARIOS } from './scenarios/jayExamples';
 import { ASL_SCENARIOS } from './scenarios/aslTest';
 import { PRODUCTS, productById, type ProductDef } from './products';
 import { COUNTERS } from './counters';
+import { boardArtLayers } from './boardArt';
 
 /** Whether a scenario fields Infantry only: no Gun and no vehicle in any force (weapons carried included). */
 export const infantryOnly = (s: ScenarioDef): boolean =>
@@ -104,5 +105,19 @@ export function searchScenarios(query: ScenarioQuery, from: ScenarioDef[] = ALL_
     if (!words.length) return true;
     const hay = scenarioHaystack(s);
     return words.every((w) => hay.includes(w));
+  });
+}
+
+/**
+ * The art layers of each of a scenario's boards (`boardArtLayers`), with the board art of the current catalogue's
+ * scenario of the same id: a saved game keeps the scenario as it was recorded, but its art is presentation only, so a
+ * game recorded before a board got its scenario drawing (or one since redrawn) shows today's drawing.
+ */
+export function scenarioBoardArt(sc: ScenarioDef): string[][] {
+  const now = scenarioById(sc.id);
+  return sc.boards.map((b, i) => {
+    const cur = now?.boards[i];
+    const art = cur && cur.board === b.board ? cur.art : b.art;
+    return boardArtLayers(sc, { board: b.board, ...(art ? { art } : {}) });
   });
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RuleModule } from '@asl/engine';
-import { aslCoreModules, moveState, piecesModule, turnModule, type HexTerrainSpec } from '../../src';
+import { CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, moveState, piecesModule, turnModule, type HexTerrainSpec } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -97,7 +97,7 @@ describe('Changing level in the MPh (ASLRB B23.4, B23.421, A8.12)', () => {
   it('a single-hex building and open ground have no level to climb to', () => {
     const { engine, state } = game([{ id: 'r', def: 'ru.447', side: 'ru', hex: 'uL4' }, far], { startPhase: 'MPh' });
     const s = act(engine, state, { type: 'move.start', units: ['r'] }).state;
-    expect(steps(engine, s).every((t) => !t.includes(':'))).toBe(true);
+    expect([...new Set(steps(engine, s))].sort()).toEqual(testMap(HOUSE, 'u').neighbors('uL4').sort());
   });
 
   it('Starter Kit: the same house has one Location per hex, and the steps are the neighbouring hexes as before', () => {
@@ -206,6 +206,123 @@ describe('Indirect Fire against every level (ASLRB B23.32, C.1)', () => {
     expect(ev(t.events, 'sk1.fire.attack').length).toBe(1);
   });
 });
+/** `state` with Gun `weapon`'s Covered Arc turned to take in `target` (no Case A). */
+function aimed(engine: ReturnType<typeof makeEngine>['engine'], state: ReturnType<typeof makeEngine>['state'], weapon: string, target: string) {
+  for (const ca of [0, 1, 2, 3, 4, 5]) {
+    const s = { ...state, pieces: { ...state.pieces, [weapon]: { ...state.pieces[weapon]!, tags: { ...state.pieces[weapon]!.tags, ca } } } };
+    if (!engine.validate(s, { type: 'fire.ordnance', shot: { weapon, target, targetType: 'ATT' }, side: 'ge', decisionId: engine.currentDecision(s)!.id } as never)) return s;
+  }
+  return state;
+}
+
+describe('Area Target Type: the units out of the firer\'s LOS (ASLRB C3.33, C3.4)', () => {
+  // Woods screen the lower levels of a three-level house from yK5; its top level is in LOS.
+  const SCREEN: Record<string, HexTerrainSpec> = {
+    yN4: { terrain: 'woods' },
+    yN5: { terrain: 'woods' },
+    yN6: { terrain: 'woods' },
+    yP5: { terrain: 'building-stone', buildingId: 'y-T1', building: { upper: 2, stairwell: 'inherent' }, obstacleHeight: 2.5 },
+  };
+  const below: PieceSpec[] = [
+    { id: 'r0', def: 'ru.447', side: 'ru', hex: 'yP5' },
+    { id: 'r1', def: 'ru.447', side: 'ru', hex: 'yP5', level: 1 },
+  ];
+  const top: PieceSpec = { id: 'r2', def: 'ru.447', side: 'ru', hex: 'yP5', level: 2 };
+  const hidden2: PieceSpec[] = [
+    { id: 'rc', def: 'ru.447', side: 'ru', hex: 'yP5', level: 2, tags: { concealed: true } },
+    { id: 'q', def: CZ_DEF_ID, side: 'ru', hex: 'yP5', level: 2 },
+  ];
+  const fire = (weapon: PieceSpec[], target: string, extra: PieceSpec[], dice: [number, number]) => {
+    const { engine, state } = makeEngine({
+      board: 'y',
+      terrain: SCREEN,
+      scenario: GE_FIRST,
+      modules: [...ASL, ...aslConcealmentModules],
+      pieces: [...weapon, ...below, top, ...extra],
+      counters: { [CZ_DEF_ID]: CZ_DEF },
+      startPhase: 'PFPh',
+      dice: [...dice, ...Array(30).fill(6)],
+    });
+    const w = weapon[1]!.id;
+    const t = act(engine, aimed(engine, state, w, target), { type: 'fire.ordnance', shot: { weapon: w, target, targetType: 'ATT' } });
+    const shot = ev(t.events, 'sk2.ordnance.shot')[0]!;
+    return { shot, attacked: ev(t.events, 'sk1.fire.attack').map((a) => (a['attack'] as { target: string }).target).sort() };
+  };
+  const mortar: PieceSpec[] = [
+    { id: 'u', def: 'ge.467', side: 'ge', hex: 'yK5' },
+    { id: 'm', def: 'ge.MTR', side: 'ge', heldBy: 'u' },
+  ];
+  const gun: PieceSpec[] = [
+    { id: 'gc', def: 'ge.228c', side: 'ge', hex: 'yK5' },
+    { id: 'gg', def: 'ge.AT75L', side: 'ge', heldBy: 'gc', tags: { ca: 0 } },
+  ];
+
+  it('a mortar hit attacks every level, those out of its LOS too, when no target there was harder to hit', () => {
+    const r = fire(mortar, 'yP5:2', [], [1, 1]);
+    expect(r.attacked).toEqual(['yP5', 'yP5:1', 'yP5:2']);
+  });
+
+  it('a mortar hit that missed the concealed unit\'s Case K number attacks only the Location in its LOS; one that met it, every level', () => {
+    // The highest Original DR that hits the Known squad: a 12 misses either way.
+    const base = fire(mortar, 'yP5:2', hidden2, [6, 6]).shot;
+    const known = (base['th'] as number) - (base['drm'] as number);
+    const pair = (n: number): [number, number] => [Math.min(6, n - 1), n - Math.min(6, n - 1)];
+    expect((base['caseK'] as { th: number } | undefined)?.th).toBe((base['th'] as number) - 2);
+    const missedK = fire(mortar, 'yP5:2', hidden2, pair(known));
+    expect(['hit', 'ch']).toContain(missedK.shot['outcome']);
+    expect(missedK.attacked).toEqual(['yP5:2']);
+    const metK = fire(mortar, 'yP5:2', hidden2, pair(known - 2));
+    expect(metK.attacked).toEqual(['yP5', 'yP5:1', 'yP5:2']);
+  });
+
+  it('a non-mortar\'s hit attacks the levels in its LOS only', () => {
+    const r = fire(gun, 'yP5:2', [], [1, 1]);
+    expect(r.attacked).toEqual(['yP5:2']);
+  });
+});
+
+describe('Area Target Type by Direct Fire: every level of the hex in the firer\'s LOS (ASLRB C3.33)', () => {
+  it('a Gun\'s hit on the ground level of a Two Story House attacks the level above in its LOS too; the Starter Kit only the target Location', () => {
+    const pieces: PieceSpec[] = [
+      { id: 'gc', def: 'ge.228c', side: 'ge', hex: 'uO4' },
+      { id: 'gg', def: 'ge.AT75L', side: 'ge', heldBy: 'gc', tags: { ca: 0 } },
+      { id: 'down', def: 'ru.447', side: 'ru', hex: 'uK4' },
+      { id: 'up', def: 'ru.447', side: 'ru', hex: 'uK4', level: 1 },
+    ];
+    const run = (modules: RuleModule[]) => {
+      const { engine, state } = makeEngine({ board: 'u', terrain: HOUSE, scenario: GE_FIRST, modules, dice: [1, 1, ...Array(30).fill(4)], pieces });
+      const t = act(engine, aimed(engine, state, 'gg', 'uK4'), { type: 'fire.ordnance', shot: { weapon: 'gg', target: 'uK4', targetType: 'ATT' } });
+      return ev(t.events, 'sk1.fire.attack').map((a) => (a['attack'] as { target: string }).target).sort();
+    };
+    expect(run(ASL)).toEqual(['uK4', 'uK4:1']);
+    expect(run(SK)).toEqual(['uK4']);
+  });
+
+  it('the Infantry Target Type attacks the target Location alone, never an AFV; either Type may fire at an empty hex (C3.41)', () => {
+    const pieces: PieceSpec[] = [
+      { id: 'gc', def: 'ge.228c', side: 'ge', hex: 'uO4' },
+      { id: 'gg', def: 'ge.AT75L', side: 'ge', heldBy: 'gc', tags: { ca: 0 } },
+      { id: 'down', def: 'ru.447', side: 'ru', hex: 'uK4' },
+      { id: 'up', def: 'ru.447', side: 'ru', hex: 'uK4', level: 1 },
+      { id: 't34', def: 'ru.T34M43', side: 'ru', hex: 'uK4', tags: { vca: 0, ca: 0 } },
+    ];
+    const { engine, state } = makeEngine({ board: 'u', terrain: HOUSE, scenario: GE_FIRST, modules: ASL, dice: [1, 1, ...Array(30).fill(4)], pieces });
+    const s = aimed(engine, state, 'gg', 'uK4');
+    const t = act(engine, s, { type: 'fire.ordnance', shot: { weapon: 'gg', target: 'uK4', targetType: 'ITT' } });
+    const attacks = ev(t.events, 'sk1.fire.attack');
+    expect(attacks.map((a) => (a['attack'] as { target: string }).target)).toEqual(['uK4']);
+    expect(engine.legalActions(s, 'ge').some((a) => a.type === 'fire.ordnance' && (a['shot'] as { targetType: string; targetUnit?: string }).targetType === 'ITT' && (a['shot'] as { targetUnit?: string }).targetUnit === 't34')).toBe(false);
+    const empty = aimed(engine, state, 'gg', 'uM4');
+    const ok = (targetType: string) => engine.validate(empty, { type: 'fire.ordnance', shot: { weapon: 'gg', target: 'uM4', targetType }, side: 'ge', decisionId: engine.currentDecision(empty)!.id } as never);
+    expect(ok('ITT')).toBeNull();
+    expect(ok('ATT')).toBeNull();
+    // The Starter Kit: the Infantry Target Type needs a Known enemy unit (SK4 6.11).
+    const sk = makeEngine({ board: 'u', terrain: HOUSE, scenario: GE_FIRST, modules: SK, pieces });
+    const skEmpty = aimed(sk.engine, sk.state, 'gg', 'uM4');
+    expect(sk.engine.validate(skEmpty, { type: 'fire.ordnance', shot: { weapon: 'gg', target: 'uM4', targetType: 'ITT' }, side: 'ge', decisionId: sk.engine.currentDecision(skEmpty)!.id } as never)).toBe('No target there');
+  });
+});
+
 
 describe('Rout on the stairs: rout by Location (ASLRB A10.51, B23.4, B23.25)', () => {
   const routTo = (engine: ReturnType<typeof game>['engine'], state: ReturnType<typeof game>['state']) =>

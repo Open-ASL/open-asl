@@ -11,7 +11,8 @@ import { inCoveredArc, spineDirections } from '../sk2/arc';
  * and is entitled to another shot, it may continue to fire during that phase only inside the CA of the prior shot (which,
  * unlike the CA of a Gun [C3.2], includes the MG's own Location regardless of the hexside [if any] crossed by the target unit
  * entering that Location)". "The restricted-CA principles of 9.21 also apply to SW of the INF, RCL and 20L ATR types": in the
- * counter set the Japanese 20mm ATR (the one ATR with a ROF; INF and RCL are Guns with a CA of their own).
+ * counter set the Japanese 20mm ATR (the one ATR with a ROF) and the U.S. RCL (C12.1; INF and the German RCL are Guns with a CA of
+ * their own).
  * - The arc (the `mgCa` tag on the weapon: a hexspine 0-5, or 'up'/'down' after a shot up or down a stairwell of its own hex)
  *   is set by its shot whenever it may fire again that phase (its ROF kept, or Subsequent First Fire/FPF still open, the A9.2
  *   EX): it is simply set by every such shot, a weapon that cannot fire again having no use for it. The firer chooses an arc
@@ -36,7 +37,7 @@ export function fieldOfFireWeapon(env: QueryEnv, id: PieceId): boolean {
   if (!p || p.loc.kind !== 'held') return false;
   const d = weapon(env, p);
   if (!d || d.kind !== 'sw') return false;
-  const kind = (isSwMg(env, id) && (d.type === 'MMG' || d.type === 'HMG')) || (d.type === 'ATR' && !!d.rof);
+  const kind = (isSwMg(env, id) && (d.type === 'MMG' || d.type === 'HMG')) || (d.type === 'ATR' && !!d.rof) || d.type === 'RCL';
   if (!kind) return false;
   const loc = locOf(env.state, p);
   if (!loc) return false;

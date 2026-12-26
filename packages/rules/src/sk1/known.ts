@@ -181,7 +181,7 @@ export function hiddenFrom(env: QueryEnv, state: GameState, viewer: SideId | nul
   while (grew) {
     grew = false;
     for (const p of Object.values(state.pieces)) {
-      if (!hidden.has(p.id) && p.loc.kind === 'held' && hidden.has(p.loc.by)) {
+      if (!hidden.has(p.id) && (p.loc.kind === 'held' || p.loc.kind === 'aboard') && hidden.has(p.loc.by)) {
         hidden.add(p.id);
         grew = true;
       }

@@ -19,7 +19,7 @@ declare module '@asl/engine' {
  * vehicle (`fixed` SW), so the IFT fire machinery treats them like any MG; they are created with the
  * vehicle and never dropped, transferred or recovered. At setup a vehicle is given its Vehicle
  * Covered Arc (and a turret its own arc), may start Crew Exposed (7.7), and one that starts
- * offboard starts in Motion (3.3.2).
+ * offboard starts in Motion (3.3.2), as does one a fixed setup starts in Motion.
  */
 
 const MG_RANGE: Record<VehicleMgKind, number> = { bmg: 8, cmg: 12, aamg: 8, rmg: 8 };
@@ -77,26 +77,31 @@ export function vehicleSetupIllegal(env: QueryEnv, side: string, todo: PieceId[]
       const why = env.query('vehicle.digIn', { vehicle: id, hex }, 'No special rule lets this vehicle dig in');
       if (why) return `${id}: ${why}`;
     }
+    // A unit may set up only where it could be during play (ASLRB A2.9). A BU AFV may enter a building and, once inside,
+    // become CE (SK4 7.7), so a fully tracked AFV may set up there CE or BU. An Open-Topped AFV is always CE, and a CE AFV
+    // may not enter a building (SK4 7.7), so it never could be in one.
     if (isBuildingHex(env, hex)) {
       if (!d.tracked) return `${id}: an Armored Car may not set up in a building`;
-      if (spec.ce) return `${id}: a Crew Exposed AFV may not be in a building`;
+      if (d.openTopped) return `${id}: an Open-Topped AFV is always Crew Exposed and may not be in a building (SK4 7.7)`;
     }
   }
   return null;
 }
 
 /** Give a vehicle its setup facing and CE/BU (SK4 3.3.2); one that starts offboard starts in Motion. */
-function placeVehicle(ctx: Ctx, id: PieceId, spec: NonNullable<SetupAction['vehicles']>[PieceId]) {
+function placeVehicle(ctx: Ctx, id: PieceId, spec: NonNullable<SetupAction['vehicles']>[PieceId] & { motion?: boolean }) {
   const p = ctx.state.pieces[id];
   const d = p && vehicle(ctx, p);
   if (!p || !d) return;
   const tags: Record<string, number | boolean> = { [T3.vca]: spec.vca, [T2.ca]: d.turret === 'NT' ? spec.vca : (spec.tca ?? spec.vca) };
-  if (spec.ce ?? d.openTopped) tags[T3.ce] = true;
+  // An unarmored vehicle has no CE status (ASLRB D5.3): a CE asked for at setup is ignored.
+  if ((spec.ce ?? d.openTopped) && !ctx.query('vehicle.cannotCe', { vehicle: id }, null)) tags[T3.ce] = true;
   if (spec.dugIn) tags[T3.dugIn] = true;
-  // All vehicles that start offboard start in Motion (SK4 3.3.2).
-  if (p.loc.kind === 'offboard') tags[T3.motion] = true;
+  // All vehicles that start offboard start in Motion (SK4 3.3.2), and those a fixed setup starts in Motion.
+  const motion = p.loc.kind === 'offboard' || !!spec.motion;
+  if (motion) tags[T3.motion] = true;
   setTags(ctx, id, tags);
-  ctx.emit('sk3.vehicle.setup', { vehicle: id, vca: spec.vca, tca: tags[T2.ca] as number, ce: !!spec.ce, motion: p.loc.kind === 'offboard' });
+  ctx.emit('sk3.vehicle.setup', { vehicle: id, vca: spec.vca, tca: tags[T2.ca] as number, ce: !!spec.ce, motion });
 }
 
 export const vehiclesModule: RuleModule = {
@@ -155,7 +160,7 @@ export const vehiclesModule: RuleModule = {
         for (const p of Object.values(ctx.state.pieces).sort(byId)) {
           const f = forces[p.tags['force'] as number];
           if (p.loc.kind !== 'hex' || p.tags[T3.vca] !== undefined || f?.setup.kind !== 'hexes' || !vehicle(ctx, p)) continue;
-          placeVehicle(ctx, p.id, { vca: f.setup.vca ?? 0, ...(f.setup.ce ? { ce: true } : {}) });
+          placeVehicle(ctx, p.id, { vca: f.setup.vca ?? 0, ...(f.setup.ce ? { ce: true } : {}), ...(f.setup.motion ? { motion: true } : {}) });
         }
       },
     });

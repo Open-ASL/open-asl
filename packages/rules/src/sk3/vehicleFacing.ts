@@ -5,8 +5,8 @@ import type { FireMode } from '../sk1/fire';
 import { phaseOwner } from '../sk1/firePhases';
 import { fireMarker, isMalf, pieceOf, setTags } from '../sk1/status';
 import { SPINES } from '../sk2/arc';
-import { ACQ_CLEAR, T2, firePhaseKey } from '../sk2/status';
-import { T3, crewCanAct, inMotion, isWreck, stunWord, tcaOf, vcaOf, vehicle } from './status';
+import { acqClearOf, T2, firePhaseKey } from '../sk2/status';
+import { T3, abandonedReason, crewCanAct, inMotion, isAbandoned, isWreck, stunWord, tcaOf, vcaOf, vehicle } from './status';
 import { hullTurnRefusal } from './vehicleMove';
 import { maIllegal } from './vehicleFire';
 import { vehicleMgOf } from './vehicleMg';
@@ -52,7 +52,7 @@ export function faceIllegal(env: QueryEnv, a: { vehicle: PieceId; vca?: number; 
   if (!mode || phaseOwner(env) !== side) return 'A vehicle turns without MP only at the end of your own fire phase';
   if (v.loc.kind !== 'hex') return 'The vehicle is not on the map';
   if (isWreck(v)) return 'A wreck does not turn';
-  if (!crewCanAct(v)) return v.tags[T3.shock] ? 'A Shocked crew cannot act' : `A ${stunWord(v, 'Stunned')} crew cannot act this Player Turn`;
+  if (!crewCanAct(v)) return isAbandoned(v) ? abandonedReason('act') : v.tags[T3.shock] ? 'A Shocked crew cannot act' : `A ${stunWord(v, 'Stunned')} crew cannot act this Player Turn`;
   if (v.tags[T2.caTurned] === firePhaseKey(env)) return 'It has already turned this phase';
   if (a.vca === undefined && a.tca === undefined) return 'Choose a hexspine for the hull or the turret';
   for (const s of [a.vca, a.tca]) if (s !== undefined && (!Number.isInteger(s) || s < 0 || s >= SPINES)) return 'A Covered Arc is a hexspine 0-5';
@@ -110,7 +110,7 @@ export function installVehicleFacing(r: RuleBuilder): void {
       ctx.emit('sk3.vehicle.faced', { vehicle: v.id, ...(a.vca !== undefined ? { vca } : {}), ...(a.tca !== undefined ? { tca } : {}), fromVca, fromTca, ...(ctx.state.phase === 'PFPh' ? { noMove: true } : {}) });
       // The MA's Covered Arc moved: its acquisition is lost, as a Gun's (SK4 6.10).
       const maMoved = tca !== fromTca;
-      setTags(ctx, v.id, { [T3.vca]: vca, [T2.ca]: tca, [T2.caTurned]: firePhaseKey(ctx), ...(ctx.state.phase === 'PFPh' ? { [T2.caLocked]: true } : {}), ...(maMoved ? ACQ_CLEAR : {}) });
+      setTags(ctx, v.id, { [T3.vca]: vca, [T2.ca]: tca, [T2.caTurned]: firePhaseKey(ctx), ...(ctx.state.phase === 'PFPh' ? { [T2.caLocked]: true } : {}), ...(maMoved ? acqClearOf(v) : {}) });
       ctx.popDecision();
       askPhaseOwner(ctx, phaseOwner(ctx));
     },

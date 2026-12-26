@@ -189,7 +189,7 @@ describe('vehicles in weighted random play', () => {
       }
       return a;
     };
-    for (const seed of [119, 120, 121, 133, 134, 140]) {
+    for (const seed of [119, 120, 121, 133, 134, 140, 157]) {
       const check = turnBoundaryCheck(`asl-testbed-vehicles stacking seed ${seed}`);
       const { state, steps } = playRandom(scenario, `vehicle-stacking-${seed}`, {
         // Its units decline the non-OB "?" (A12.12 "may"): the run weighs these rules on the positions it was tuned for.

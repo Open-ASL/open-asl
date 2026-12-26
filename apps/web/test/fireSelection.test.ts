@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState, Piece, PieceId } from '@asl/engine';
 import { ALL_SCENARIOS, DEMO_VEHICLES_SCENARIO, newGame, newSk1Game } from '@asl/content';
-import { defOf } from '@asl/rules';
+import { CZ5_DEF_ID, CZ_DEF_ID, defOf } from '@asl/rules';
 import { act, makeEngine } from '../../../packages/rules/test/fixtures';
 import { aimsAt, beyondRange, fireLeaders, fireSelectable, firstFireLeftOut, leaderSwBarred, rofRepeat, swCarriers, withinRange } from '../src/game/fireSelection';
 import { slow } from '../../../testing/slow';
@@ -104,6 +104,20 @@ describe('fire selection (what a click on an own stack picks up)', () => {
     expect(t2.events.find((e) => e.type === 'sk1.fire.attack')!.payload).toMatchObject({ explain: expect.arrayContaining([expect.objectContaining({ id: 'sk1.drm.leadership' })]) });
     // The MG alone is already the ROF shot: nothing extra to offer.
     expect(rofRepeat(env, ['aMMG'])).toBeNull();
+    // The second shot lost its ROF (the colored die 3 > ROF 2): the MG is marked Prep Fire and is not offered again, though
+    // its record of the earlier ROF stays until the phase ends (SK1 1.2.4).
+    expect(t2.state.pieces['aMMG']!.tags['fire']).toBe('prep');
+    expect(rofRepeat(engine.env(t2.state), selection(engine, t2.state, 'am', 'yP5'))).toBeNull();
+    expect(rofRepeat(engine.env(t2.state), ['a1', 'aMMG'])).toBeNull();
+  });
+
+  it('a weapon marked Final Fire has no ROF left: not offered to fire again (SK1 3.3.1, SK4 1.2.4.1; ASLRB A9.2)', () => {
+    const { engine, state } = makeEngine({ pieces, terrain: opts.terrain, startPhase: 'DFPh' }) as { engine: Engine; state: GameState };
+    const s = { ...state, pieces: { ...state.pieces, aMMG: { ...state.pieces['aMMG']!, tags: { fire: 'final', rofFired: 'first' } } } };
+    expect(rofRepeat(engine.env(s), ['a1', 'aMMG'])).toBeNull();
+    // Marked First Fire in the MPh and keeping ROF on its DFPh shot, it fires again (SK4 3.2.2).
+    const k = { ...state, pieces: { ...state.pieces, aMMG: { ...state.pieces['aMMG']!, tags: { fire: 'first', rofFired: 'final' } } } };
+    expect(rofRepeat(engine.env(k), ['a1', 'aMMG'])).toEqual(['aMMG']);
   });
 
   it('a marked leader is not offered for a shot that is not a kept-ROF weapon firing alone', () => {
@@ -384,6 +398,21 @@ describe('the DFPh: a squad marked First Fire whose MG kept its ROF (SK1 3.4; AS
     const t = act(engine, state, { type: 'fire', decl: { units: [], sw: ['aMMG'], target: 'yN5' } });
     expect(t.events.some((e) => e.type === 'sk1.fire.attack')).toBe(true);
     expect(t.state.pieces['aMMG']!.tags['fire']).toBe('final');
+  });
+
+  it('excludes concealment "?" counters (1/2" and 5/8") from fireSelectable (ASLRB A12.1)', () => {
+    const { engine, state } = makeEngine({
+      pieces: [
+        { id: 'a1', def: 'am.666', side: 'am', hex: 'yP5' },
+      ],
+      startPhase: 'PFPh',
+    }) as { engine: Engine; state: GameState };
+    const czHalf: Piece = { id: 'cz1', defId: CZ_DEF_ID, side: 'am', loc: { kind: 'hex', hex: 'yP5' }, tags: {} };
+    const czFull: Piece = { id: 'cz2', defId: CZ5_DEF_ID, side: 'am', loc: { kind: 'hex', hex: 'yP5' }, tags: {} };
+    const s: GameState = { ...state, pieces: { ...state.pieces, cz1: czHalf, cz2: czFull } };
+    const env = engine.env(s);
+    const here = [s.pieces['a1']!, czHalf, czFull];
+    expect(fireSelectable(env, here, { firstFire: false, phase: 'PFPh' })).toEqual(['a1']);
   });
 });
 

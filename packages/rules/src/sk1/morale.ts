@@ -11,6 +11,7 @@ import {
   isGoodOrder,
   isPinned,
   lendsLeadershipTo,
+  lentLeadership,
   mmc,
   pieceOf,
   setTags,
@@ -33,6 +34,11 @@ declare module '@asl/engine' {
      * ASL adds A1.23's 5 for an underlined MMC, A20.4's Massacre +1 and A16.2's Battlefield Integrity drops.
      */
     'unit.elr': { ctx: { unit: PieceId }; value: number };
+    /**
+     * The counter an MMC failing a MC by more than its ELR is Replaced by: the counter's own `elrReplacement` (the
+     * Nationality Chart's next one, SK1/SK4 5.1). Full ASL adds A19.132's Replacement of an underscored unit by SSR.
+     */
+    'unit.elrReplacement': { ctx: { unit: PieceId }; value: string | null };
     /** A side's current ELR for a nationality (the card's number by default; full ASL as `unit.elr`), for display. */
     'side.elr': { ctx: { side: SideId; nationality: string }; value: number };
     /**
@@ -50,14 +56,29 @@ declare module '@asl/engine' {
      */
     'leaderLoss.inCc': { ctx: { unit: PieceId }; value: boolean };
     /** Whether a unit takes no LLMC/LLTC whatever its Morale (none in the Starter Kit; full ASL: a berserk unit, ASLRB A15.42). */
-    'leaderLoss.exempt': { ctx: { unit: PieceId }; value: boolean };
+    'leaderLoss.exempt': { ctx: { unit: PieceId; kind?: 'LLMC' | 'LLTC' }; value: boolean };
     /**
      * The only units that take the LLMC/LLTC a leader's loss causes, or null for every lower-Morale unit of his Location:
      * by default the stack moving with him under Defensive First Fire (ASLRB A10.2); full ASL also a routing stack.
      */
     'leaderLoss.only': { ctx: { unit: PieceId }; value: PieceId[] | null };
+    /**
+     * Whether a leader checks before every other leader of the group whatever their Morale (none in the Starter Kit; full
+     * ASL: a Commissar, ASLRB A25.221). Such leaders check among themselves in the group's usual order.
+     */
+    'mc.checksFirst': { ctx: { unit: PieceId }; value: boolean };
+    /**
+     * Whether the LLMC/LLTC a leader's loss causes is taken by the units of his Location whatever their Morale, leaders of
+     * higher Morale included (none in the Starter Kit; full ASL: a Commissar, ASLRB A25.221).
+     */
+    'leaderLoss.anyMorale': { ctx: { unit: PieceId }; value: boolean };
     /** Whether the leaders of a group check in order of current Morale (full ASL, ASLRB A10.2) rather than leadership first (SK1 3.2.1). */
     'mc.leadersByMorale': { ctx: Record<string, never>; value: boolean };
+    /**
+     * Whether a leader's DRM applies to a MC/TC whatever its sign (full ASL, ASLRB A10.72: a +1 too, unless another leader
+     * lends a better one), rather than only when it helps (SK1 3.2.1). Read by `lentLeadership`.
+     */
+    'mc.leadershipMandatory': { ctx: Record<string, never>; value: boolean };
     /** Whether a MC passed by exactly its Morale pins the unit (SK1 3.2.1 "a required MC"); full ASL only an IFT MC (ASLRB A7.8). */
     'mc.pinsOnExact': { ctx: { unit: PieceId; reason: string }; value: boolean };
   }
@@ -88,6 +109,11 @@ export interface CheckOptions {
    * result.
    */
   modAfterRoll?: (dice: readonly number[], unit: PieceId) => CheckDrm[];
+  /**
+   * Full ASL: the check's DR is shown only to this side (a hidden or concealed unit's pre-game Bombardment MC, ASLRB C1.82:
+   * its owner records it, and the other side learns only what the result reveals).
+   */
+  secret?: SideId;
 }
 
 /** One DRM of a check decided after the roll (`CheckOptions.modAfterRoll`). */
@@ -150,6 +176,8 @@ interface LeaderLossEntry {
   side: string;
   leaderMorale: number;
   leaderDrm: number;
+  /** Every unit of the Location takes the check whatever its Morale (`leaderLoss.anyMorale`). */
+  anyMorale?: true;
   /** A leader lost to Defensive First Fire at a moving stack: only the units moving with him take the check. */
   only?: PieceId[];
 }
@@ -269,6 +297,7 @@ export const moraleModule: RuleModule = {
             side: p.side,
             leaderMorale: ctx.query('unit.morale', { unit }, l.morale),
             leaderDrm: ctx.query('unit.leadership', { unit }, l.leadership),
+            ...anyMorale(ctx, unit),
             ...lossOnly(ctx, unit),
           },
         });
@@ -319,7 +348,7 @@ export const moraleModule: RuleModule = {
       const morale = ctx.query('unit.morale', { unit, check: opts.reason }, wasBroken ? d.brokenMorale : d.morale);
       const extraRes = ctx.explain('mc.drm', { unit, kind: opts.kind, reason: opts.reason }, 0);
       const extra = extraRes.value;
-      const roll = ctx.roll(`${opts.reason}: ${opts.kind} for ${unit}`);
+      const roll = ctx.roll(`${opts.reason}: ${opts.kind} for ${unit}`, 2, opts.secret ? { secret: opts.secret } : undefined);
       // A PTC (an LLTC among them) is a Task Check (ASLRB A14.1).
       noteOriginalDr(ctx, roll, opts.kind === 'MC' ? 'MC' : 'TC', p.side, unit);
       rolled(roll.total);
@@ -388,11 +417,15 @@ export const moraleModule: RuleModule = {
       const alive = units.filter((id) => ctx.state.pieces[id]?.loc.kind !== 'eliminated');
       // Best leader checks first; a leader who passes unharmed lends his DRM to the others.
       const byMorale = ctx.query('mc.leadersByMorale', {}, false);
+      const first = (id: PieceId) => (ctx.query('mc.checksFirst', { unit: id }, false) ? 0 : 1);
       const leaders = alive
         .filter((id) => smc(ctx, pieceOf(ctx, id)))
         .sort((a, b) => {
           const la = smc(ctx, pieceOf(ctx, a))!;
           const lb = smc(ctx, pieceOf(ctx, b))!;
+          // A leader who checks first whatever his Morale (full ASL's Commissar, A25.221) goes before the others.
+          const order = first(a) - first(b);
+          if (order) return order;
           // Full ASL: "higher Morale Level leaders checking before lower" (A10.2), by current Morale; then the better leader.
           if (byMorale) return ctx.query('unit.morale', { unit: b }, lb.morale) - ctx.query('unit.morale', { unit: a }, la.morale) || la.leadership - lb.leadership || (a < b ? -1 : 1);
           return la.leadership - lb.leadership || lb.morale - la.morale || (a < b ? -1 : 1);
@@ -404,7 +437,7 @@ export const moraleModule: RuleModule = {
       // of an earlier result group of the same attack (`opts.lenders`) are held to it too.
       const lendersTo = (to: PieceId) => lenders.filter((l) => lendsLeadershipTo(ctx, pieceOf(ctx, l), pieceOf(ctx, to)));
       const leadershipFor = (l: PieceId, to: PieceId) => ctx.query('unit.leadership', { unit: l, for: to }, smc(ctx, pieceOf(ctx, l))!.leadership);
-      const lend = (to: PieceId) => Math.min(0, ...lendersTo(to).map((l) => leadershipFor(l, to)));
+      const lend = (to: PieceId) => lentLeadership(ctx, lendersTo(to).map((l) => leadershipFor(l, to)));
       const usable = (id: PieceId) => {
         const p = pieceOf(ctx, id);
         return !isBroken(p) && !isPinned(p) && isGoodOrder(ctx, p);
@@ -419,7 +452,7 @@ export const moraleModule: RuleModule = {
       for (const id of others) {
         const drm = lend(id);
         // A leader lending his modifier to a MC uses it (Concealment loses its "?" for that, SK4 8.3).
-        if (drm < 0 && ctx.query('events.optional', {}, false)) for (const l of lendersTo(id).filter((x) => leadershipFor(x, id) === drm)) ctx.emit('sk1.morale.lent', { leader: l, to: id, drm });
+        if (drm !== 0 && ctx.query('events.optional', {}, false)) for (const l of lendersTo(id).filter((x) => leadershipFor(x, id) === drm)) ctx.emit('sk1.morale.lent', { leader: l, to: id, drm });
         out[id] = ctx.proc<CheckUnitFn>(P.checkUnit)(ctx, id, { ...opts, leaderDrm: drm });
       }
       return out;
@@ -431,13 +464,15 @@ export const moraleModule: RuleModule = {
         if (queue.length === 0) return;
         ctx.emit('sk1.leaderLoss.cleared', {});
         for (const e of queue) {
-          const victims = personnelAt(ctx, e.hex, e.side)
+          // Full ASL: a Passenger leader's loss reaches the Passengers of his vehicle, named in `only` (ASLRB D6.651, A10.2).
+          const aboard = (e.only ?? []).map((id) => ctx.state.pieces[id]).filter((p): p is Piece => !!p && p.side === e.side && p.loc.kind === 'aboard');
+          const victims = [...personnelAt(ctx, e.hex, e.side), ...aboard]
             .filter((p) => {
               if (inCloseCombat(ctx, p.id)) return false;
               if (e.only && !e.only.includes(p.id)) return false;
-              if (ctx.query('leaderLoss.exempt', { unit: p.id }, false)) return false;
+              if (ctx.query('leaderLoss.exempt', { unit: p.id, kind: e.kind }, false)) return false;
               const m = ctx.query('unit.morale', { unit: p.id }, 0);
-              if (m >= e.leaderMorale) return false;
+              if (!e.anyMorale && m >= e.leaderMorale) return false;
               return e.kind === 'LLMC' || isGoodOrder(ctx, p);
             })
             .sort(byId);
@@ -468,6 +503,11 @@ function movingWith(ctx: Ctx, unit: PieceId): { only?: PieceId[] } {
   return stack.includes(unit) ? { only: stack } : {};
 }
 
+/** The entry's `anyMorale` where the leader's loss reaches every unit of his Location (`leaderLoss.anyMorale`). */
+function anyMorale(ctx: Ctx, unit: PieceId): { anyMorale?: true } {
+  return ctx.query('leaderLoss.anyMorale', { unit }, false) ? { anyMorale: true } : {};
+}
+
 /** The units that alone take the Leader Loss check `unit` causes, as the entry's `only` (`leaderLoss.only`). */
 function lossOnly(ctx: Ctx, unit: PieceId): { only?: PieceId[] } {
   const only = ctx.query('leaderLoss.only', { unit }, movingWith(ctx, unit).only ?? null);
@@ -491,6 +531,7 @@ export function eliminate(ctx: Ctx, unit: PieceId, reason: string) {
         side: p.side,
         leaderMorale: ctx.query('unit.morale', { unit }, l.morale),
         leaderDrm: ctx.query('unit.leadership', { unit }, l.leadership),
+        ...anyMorale(ctx, unit),
         ...lossOnly(ctx, unit),
       },
     });
@@ -510,6 +551,8 @@ export function casualtyMc(ctx: Ctx, unit: PieceId, failedBy: number, reason: st
   // Named so a rule pack that turns a plain break into something else (SK4 8.1.3 Step Reduction) leaves this one alone:
   // a Casualty Reduction result applies in the normal manner (SK4 8.1.4).
   ctx.proc<UnitFn>(P.breakUnit)(ctx, unit, 'casualtyMc');
+  // A rule pack may kill the unit instead (SK4 8.1.7: a Japanese leader's original 12 on a MC).
+  if (pieceOf(ctx, unit).loc.kind === 'eliminated') return record('eliminated');
   if (isMmcDef(defOf(ctx, p))) {
     const survives = (defId: string) => {
       const c = statics(ctx).counters[defId];
@@ -544,10 +587,11 @@ export function elrReplacement(ctx: Ctx, unit: PieceId, failedBy: number): { nex
   if (failedBy <= elr) return null;
   const m = mmc(ctx, p);
   const l = smc(ctx, p);
-  if (m && (ctx.query('unit.elrExempt', { unit }, m.elrExempt) || !m.elrReplacement)) return null;
+  const mNext = m ? ctx.query('unit.elrReplacement', { unit }, m.elrReplacement ?? null) : null;
+  if (m && (ctx.query('unit.elrExempt', { unit }, m.elrExempt) || !mNext)) return null;
   // A leader is subject to ELR unless an SSR says otherwise (S18's Commissar).
   if (l && ctx.query('unit.elrExempt', { unit }, false)) return null;
-  const next = m?.elrReplacement ?? l?.elrReplacement;
+  const next = mNext ?? l?.elrReplacement;
   return next ? { next, elr } : null;
 }
 

@@ -740,6 +740,58 @@ export const SFX = {
     burst(c, out, t + 0.05, { type: 'lowpass', freq: 600, freqEnd: 240, dur: 0.55, gain: 0.05, attack: 0.2 });
   },
 
+  /* --- Offboard Artillery (ASLRB C1) --- */
+  /** A shell coming in: a falling whistle that swells as it nears, cut by the hit. */
+  'oba.incoming': (c, out, t) => {
+    tone(c, out, t, { freq: 1900, freqEnd: 700, dur: 1.5, gain: 0.05, attack: 1.2 });
+    whoosh(c, out, t, 2600, 900, 1.5, 0.12);
+  },
+  /** A Fire For Effect (C1.3): a ripple of heavy shells landing across the Blast Area, about 4 s. */
+  'oba.barrage': (c, out, t) => {
+    const v = voice(c, out, 0.85, 1.4);
+    for (let i = 0; i < 7; i++) {
+      const at = t + i * rnd(0.4, 0.65);
+      const k = rnd(0.6, 1);
+      burst(c, v, at, { type: 'lowpass', freq: 3000, freqEnd: 70, dur: 0.9, gain: 1.1 * k, attack: 0.002 });
+      tone(c, v, at, { freq: rnd(55, 70), freqEnd: 26, dur: 0.9, gain: 0.8 * k, attack: 0.002 });
+    }
+    burst(c, out, t + 0.2, { type: 'lowpass', freq: 260, dur: 3.8, gain: 0.25, attack: 0.6 });
+  },
+  /** One heavy shell bursting (a Spotting Round, C1.31): the blast, the ground shaking, debris falling. */
+  'oba.impact': (c, out, t) => {
+    const v = voice(c, out, 1, 1.3);
+    burst(c, v, t, { type: 'highpass', freq: 350, dur: 0.015, gain: 1.6, attack: 0.0004 });
+    burst(c, v, t, { type: 'lowpass', freq: 3500, freqEnd: 50, dur: 1.4, gain: 1.3, attack: 0.002 });
+    tone(c, v, t, { freq: 58, freqEnd: 20, dur: 1.3, gain: 1, attack: 0.002 });
+    for (let i = 0; i < 10; i++) burst(c, out, t + rnd(0.35, 1.5), { type: 'lowpass', freq: rnd(300, 1000), dur: 0.08, gain: 0.1 });
+  },
+  /** The radio keyed for Battery Access or Contact (C1.21, C1.22): a burst of band-limited static and the squelch tail. */
+  'oba.radio': (c, out, t) => {
+    burst(c, out, t, { freq: 1800, q: 1.2, dur: 0.5, gain: 0.12, attack: 0.01 });
+    tone(c, out, t, { freq: 1100, type: 'square', lowpass: 2400, dur: 0.06, gain: 0.03 });
+    burst(c, out, t + 0.52, { freq: 2600, freqEnd: 900, q: 3, dur: 0.12, gain: 0.08 });
+    tone(c, out, t + 0.52, { freq: 1500, freqEnd: 600, type: 'square', lowpass: 2000, dur: 0.1, gain: 0.025 });
+  },
+  /** A Field Phone (C1.23): the magneto cranked, then the bell. */
+  'oba.phone': (c, out, t) => {
+    for (let i = 0; i < 8; i++) burst(c, out, t + i * 0.07, { freq: rnd(700, 1000), q: 3, dur: 0.05, gain: 0.08 });
+    for (let i = 0; i < 10; i++) clang(c, out, t + 0.7 + i * 0.05, 1350, 0.025);
+  },
+  /** The Battery Access chits shaken together in the Draw Pile (C1.211): card on card. */
+  'oba.chitShuffle': (c, out, t) => {
+    for (let i = 0; i < 12; i++) {
+      const at = t + i * rnd(0.04, 0.08);
+      burst(c, out, at, { freq: rnd(1500, 3000), q: 2, dur: 0.025, gain: 0.12 });
+      burst(c, out, at, { type: 'lowpass', freq: 600, dur: 0.02, gain: 0.08 });
+    }
+  },
+  /** One chit drawn and turned face up (C1.211): a slide, then the card set down. */
+  'oba.chitDraw': (c, out, t) => {
+    burst(c, out, t, { freq: 2800, freqEnd: 1400, q: 1, dur: 0.12, gain: 0.08, attack: 0.03 });
+    burst(c, out, t + 0.18, { type: 'lowpass', freq: 700, dur: 0.04, gain: 0.25 });
+    tone(c, out, t + 0.18, { freq: 220, freqEnd: 110, dur: 0.07, gain: 0.12 });
+  },
+
   /* --- announcements --- */
   /** A player pings a hex: two soft sine notes, like a sonar blip. */
   ping: (c, out, t) => {

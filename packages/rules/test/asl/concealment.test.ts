@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Engine, GameState, LoggedEvent, RuleModule } from '@asl/engine';
-import { CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, czAt, czHeight, isDummyStack, piecesModule, realConcealedAt, redactState, turnModule } from '../../src';
+import { CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, caseKPerUnit, czAt, czHeight, isDummyStack, piecesModule, realConcealedAt, redactState, turnModule } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -184,7 +184,7 @@ describe('A12.15 a SMC revealed alone may be overrun (A4.15)', () => {
   const leaderOnly: PieceSpec[] = [{ id: 'l1', def: 'ru.L91', side: 'ru', hex: 'zK5', tags: { concealed: true } }, cz('q1', 'ru', 'zK5'), cz('q2', 'ru', 'zK5')];
   const leaderAndSquad: PieceSpec[] = [{ id: 'l1', def: 'ru.L91', side: 'ru', hex: 'zK5', tags: { concealed: true } }, { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5', tags: { concealed: true } }, cz('q1', 'ru', 'zK5')];
 
-  it('the ATTACKER is asked, on the map at the Location, at double the entry MF; overrunning with nothing else real there removes the Dummies and makes the OVR', () => {
+  it('the ATTACKER is asked, on the map at the Location, at the entry\'s MF only; overrunning with nothing else real there removes the Dummies and makes the OVR (A4.15; Q&A to A4.15 & A12.15: "Additional MF NA")', () => {
     // Detection: the Dummy beneath the top rolls 2, the leader 5 (revealed alone); the OVR NTC 2+1 (woods TEM) vs Morale 7.
     const { engine, t } = enter(leaderOnly, [2, 5, 1, 1, 6, 6, 6, 6]);
     const d = engine.currentDecision(t.state)!;
@@ -192,15 +192,35 @@ describe('A12.15 a SMC revealed alone may be overrun (A4.15)', () => {
     expect(d.owner).toBe('ge');
     // The question shows what the Random Selection revealed (the counter, not its id); the step is suspended until it is
     // answered, and no view holds the suspended resolution.
-    expect(d.data).toMatchObject({ loc: 'zK5', def: 'ru.L91', from: 'zK4', mf: 4 });
-    for (const v of ['ge', 'ru', null] as const) expect(redactState(engine, t.state, v).decisions.at(-1)!.data, String(v)).toEqual({ loc: 'zK5', def: 'ru.L91', from: 'zK4', mf: 4 });
+    expect(d.data).toMatchObject({ loc: 'zK5', def: 'ru.L91', from: 'zK4', mf: 2 });
+    for (const v of ['ge', 'ru', null] as const) expect(redactState(engine, t.state, v).decisions.at(-1)!.data, String(v)).toEqual({ loc: 'zK5', def: 'ru.L91', from: 'zK4', mf: 2 });
     const t2 = act(engine, t.state, { type: 'cz.ovr', ovr: true } as never);
     expect(events(t2, 'asl.cz.ovr')).toHaveLength(1);
     expect(t2.state.pieces['l1']!.tags['concealed']).toBeUndefined();
     expect(events(t2, 'asl.ovr.ntc')).toHaveLength(1);
     expect(czAt(engine.env(t2.state), 'zK5', 'ru')).toHaveLength(0);
     expect(t2.state.pieces['g1']!.loc).toMatchObject({ hex: 'zK5' });
-    expect((t2.state.ext['sk1.move'] as { spent: Record<string, number> }).spent['g1']).toBe(4);
+    expect((t2.state.ext['sk1.move'] as { spent: Record<string, number> }).spent['g1']).toBe(2);
+  });
+
+  it('a failed OVR NTC after the Detection: the squad is returned and done, the entry\'s MF spent where it returns; next MPh it moves normally (Q&A [K33] to A4.15, A12.15)', () => {
+    // Detection: the Dummy 2, the leader 5; the OVR NTC 6+6 +1 (woods) > 7.
+    const { engine, t } = enter(leaderOnly, [2, 5, 6, 6, 6, 6, 6, 6]);
+    let s = act(engine, t.state, { type: 'cz.ovr', ovr: true } as never).state;
+    expect(s.pieces['g1']!.loc).toMatchObject({ hex: 'zK4' });
+    expect(s.pieces['g1']!.tags).toMatchObject({ moved: true, ovrFailed: true });
+    expect(s.pieces['l1']!.loc).toMatchObject({ hex: 'zK5' });
+    // The stack's MPh is over: nothing more for it, the turn goes on.
+    const ms = s.ext['sk1.move'] as { units: string[]; spent: Record<string, number> } | undefined;
+    expect(!ms || ms.units.length === 0 || ms.spent['g1'] === 2).toBe(true);
+    for (let i = 0; i < 60 && !(s.attacker === 'ge' && s.phase === 'MPh' && s.turn === 2); i++) {
+      const d = engine.currentDecision(s)!;
+      const legal = engine.legalActions(s, d.owner);
+      s = act(engine, s, legal.find((x) => x.type === 'endPhase') ?? legal.find((x) => x.type === 'move.end') ?? legal.find((x) => x.type === 'defPass') ?? legal.find((x) => String(x.type).endsWith('pass')) ?? legal[0]!).state;
+    }
+    expect([s.attacker, s.phase]).toEqual(['ge', 'MPh']);
+    expect(s.pieces['g1']!.tags['ovrFailed']).toBeUndefined();
+    expect(engine.legalActions(s, 'ge')).toContainEqual(expect.objectContaining({ type: 'move.start', units: ['g1'] }));
   });
 
   it('overrunning where another real unit is under the "?" reveals it, and the mover is forced back as usual', () => {
@@ -262,6 +282,48 @@ describe('A12.13, A12.121 EX ordnance at a Location of Known and concealed units
     expect(events(t, 'sk2.ordnance.shot')[0]).toMatchObject({ outcome: 'ch', caseK: { hit: true } });
     const attacks = events(t, 'sk1.fire.attack') as { ordnance?: { ch?: boolean } }[];
     expect(attacks.length).toBe(2);
+  });
+});
+
+describe('A12.13 with C3.331: the Area Target Type gives each type its own To Hit number too', () => {
+  // The 50mm mortar at four hexes on the Area Target Type: To Hit 7 (no TEM on an ATT To Hit DR, C3.331); the concealed
+  // 4-5-8's number is 5 (Case K, C6.2). C3.331 EX: "If its TH DR is low enough to hit the concealed squad it will also hit
+  // the other two squads".
+  const shoot = (dice: number[]) => {
+    const { engine, state } = bed(
+      [
+        { id: 'm1', def: 'ge.467', side: 'ge', hex: 'zK9' },
+        { id: 'm', def: 'ge.MTR', side: 'ge', heldBy: 'm1' },
+        { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5' },
+        { id: 'r2', def: 'ru.458', side: 'ru', hex: 'zK5', tags: { concealed: true } },
+        cz('q1', 'ru', 'zK5'),
+      ],
+      { first: 'ge', phase: 'PFPh', dice, terrain: { zK5: { terrain: 'woods' } } },
+    );
+    return act(engine, state, { type: 'fire.ordnance', shot: { weapon: 'm', target: 'zK5', targetType: 'ATT' } } as never);
+  };
+  const hitUnits = (t: { events: unknown[] }) => events(t, 'sk2.ordnance.hit')[0]?.['units'];
+  it('a Final DR of 6 hits the Known 4-4-7 only; the concealed 4-5-8 is not attacked and keeps its "?"', () => {
+    const t = shoot([3, 3, 6, 6]);
+    expect(events(t, 'sk2.ordnance.shot')[0]).toMatchObject({ targetType: 'ATT', th: 7, outcome: 'hit', caseK: { th: 5, hit: false } });
+    expect(hitUnits(t)).toEqual(['r1']);
+    expect(t.state.pieces['r2']!.tags['concealed']).toBe(true);
+  });
+  it('a Final DR of 3 hits both, on one IFT DR', () => {
+    const t = shoot([2, 1, 6, 6]);
+    expect(events(t, 'sk2.ordnance.shot')[0]).toMatchObject({ outcome: 'hit', caseK: { th: 5, hit: true } });
+    expect(hitUnits(t)).toEqual(['r1', 'r2']);
+    expect(events(t, 'sk1.fire.attack')).toHaveLength(1);
+  });
+  it('an Original 2 is a Critical Hit on the Area Target Type, which may fall on the concealed unit once its number is met (C3.7)', () => {
+    const t = shoot([1, 1, 6, 6, 6, 6]);
+    expect(events(t, 'sk2.ordnance.shot')[0]).toMatchObject({ outcome: 'ch', caseK: { hit: true } });
+    // The Critical Hit goes to one unit of those it may reach (Random Selection, C3.71), the concealed one too.
+    expect(events(t, 'sk2.ordnance.hit').filter((h) => h['ch'] === true)).toHaveLength(1);
+    expect(events(t, 'sk2.ordnance.hit').flatMap((h) => h['units'] as string[]).sort()).toEqual(['r1', 'r2']);
+  });
+  it('per unit only on the Infantry and Area Target Types, never with SMOKE or WP (C6.2 EXC) nor on the Vehicle Target Type', () => {
+    expect([caseKPerUnit('ITT', 'HE'), caseKPerUnit('ATT', 'HE'), caseKPerUnit('ATT', 'SMOKE'), caseKPerUnit('ATT', 'WP'), caseKPerUnit('VTT', 'AP')]).toEqual([true, true, false, false, false]);
   });
 });
 

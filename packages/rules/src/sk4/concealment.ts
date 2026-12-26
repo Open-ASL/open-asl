@@ -12,6 +12,7 @@ import { OFFBOARD_SETUP_DECISION, SETUP_PLACED, type SetupAction, type SetupPlac
 import { gun, isBroken, isGoodOrder, mmc, pieceOf, setTags, smc, sw } from '../sk1/status';
 import { isWoodsRoad, terrainOf } from '../sk1/terrain';
 import { REVEAL_GUN } from '../sk2/guns';
+import { heightAdvantageHex } from '../sk2/elevation';
 import { hiddenActs, revealHex } from '../sk2/hip';
 import { isEmplaced, isHidden } from '../sk2/status';
 import { PTO_TERRAIN_MODULE } from './pto';
@@ -155,14 +156,17 @@ const isConcealmentTerrain = (env: QueryEnv, hex: HexId) => env.query('hex.conce
  * Good Order enemy? That is a hex where an enemy could apply the -1 FFMO DRM (SK4 3.6), and "the FFMO DRM is negated if
  * there is a Hindrance between": so Open Ground terrain (or a Woods-Road entered along its road, out of the woods) seen
  * by a Good Order enemy along an unhindered LOS. SMOKE in the hex itself hinders that LOS too (ASLRB A4.6: a Hindrance
- * "between the target and firer or in the target Location itself" negates FFMO).
+ * "between the target and firer or in the target Location itself" negates FFMO). Nor can an enemy below: a unit eligible
+ * for the +1 Height Advantage TEM "is not subject to Interdiction or FFMO" from it (SK4 1.1.1), unless, in the MPh, it
+ * crossed a Crest Line into the hex through the hexside that enemy's LOS crosses (`from`, the hex it moved from).
  */
-function seenInTheOpen(env: QueryEnv, hex: HexId, side: SideId, viaRoad: boolean): boolean {
+function seenInTheOpen(env: QueryEnv, hex: HexId, side: SideId, viaRoad: boolean, from?: HexId | null): boolean {
   const open = env.query('hex.openGround', { hex }, false);
   if (!open && !(viaRoad && isWoodsRoad(env, hex))) return false;
   return enemyLosTo(env, hex, side, 'goodOrder').some((e) => {
-    const los = env.query('los.trace', { from: locOf(env.state, e)!, to: hex }, { clear: true, hindrance: 0, parts: [] });
-    return los.clear && los.hindrance === 0 && (open || !los.woods?.includes(hex));
+    const at = locOf(env.state, e)!;
+    const los = env.query('los.trace', { from: at, to: hex }, { clear: true, hindrance: 0, parts: [] });
+    return los.clear && los.hindrance === 0 && (open || !los.woods?.includes(hex)) && !heightAdvantageHex(env, hex, [at], from ? { from } : undefined);
   });
 }
 
@@ -182,7 +186,7 @@ export const concealmentModule: RuleModule = {
   install(r) {
     r.event<{ units: PieceId[]; hex: string; side: SideId; reason: string }>({ type: 'sk4.concealment.gained', apply() {} });
     r.event<{ units: PieceId[]; hex: string; side: SideId; reason: string }>({ type: 'sk4.concealment.lost', apply() {} });
-    r.event<{ units: PieceId[]; hex: HexId; side: SideId }>({ type: 'sk4.concealment.bounce', apply() {} });
+    r.event<{ units: PieceId[]; hex: HexId; side: SideId; loc?: string }>({ type: 'sk4.concealment.bounce', apply() {} });
     r.event<{ state: ConcealmentState }>({
       type: 'sk4.concealment.state',
       apply(d, p) {
@@ -349,7 +353,8 @@ export const concealmentModule: RuleModule = {
     };
     for (const event of ['sk1.fire.attack', 'sk1.fire.noLos', 'sk1.fire.noDr'])
       r.on<{ attack: { parts: PieceId[]; directors?: PieceId[] } }>({ id: `sk4.concealment.${event}`, event, handler: (ctx, ev) => firedHandler(ctx, ev.payload.attack.parts, ev.payload.attack.directors ?? []) });
-    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos'])
+    // A Canister shot (full ASL, ASLRB C8.4) is fired like any other ordnance shot.
+    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos', 'sk2.ordnance.canister'])
       r.on<{ weapon: PieceId; firer: PieceId; director?: PieceId; dr: [number, number]; range?: number; outcome?: string; noAmmo?: boolean }>({
         id: `sk4.concealment.${event}`,
         event,
@@ -385,6 +390,17 @@ export const concealmentModule: RuleModule = {
       handler(ctx, ev) {
         if (!concealmentActive(ctx) || ev.payload.result.kind === 'none') return;
         dropConcealment(ctx, [ev.payload.unit], 'hit', hexesOf(ctx, [ev.payload.unit]));
+      },
+    });
+    // A WP hit is a NMC for every unit in the Location (SK4 6.2), an MC result as the IFT's NMC is (8.3, Example 2): a
+    // concealed unit there in the LOS of a Good Order enemy loses its "?" before it checks (ASLRB A24.31). Full ASL judges
+    // it by the Concealment Table (`asl.wp`).
+    r.on<{ target: HexId; units: PieceId[] }>({
+      id: 'sk4.concealment.wp',
+      event: 'sk2.ordnance.wp',
+      handler(ctx, ev) {
+        if (!concealmentActive(ctx) || !skOnly(ctx)) return;
+        dropConcealment(ctx, ev.payload.units, 'wpNmc', hexesOf(ctx, ev.payload.units));
       },
     });
     r.on<{ unit: PieceId; target: HexId; dr: number; placed: boolean }>({ id: 'sk4.concealment.smoke', event: 'sk1.move.smoke', handler: (ctx, ev) => concealmentActive(ctx) && dropConcealment(ctx, [ev.payload.unit], 'smoke', hexesOf(ctx, [ev.payload.unit])) });
@@ -468,7 +484,7 @@ export const concealmentModule: RuleModule = {
       const cur = moveState(ctx);
       if (!cur?.hex) return;
       if (!cur.assault) dropConcealment(ctx, cur.units, 'moved', [cur.hex]);
-      else if (seenInTheOpen(ctx, cur.hex, ctx.state.attacker, cur.viaRoad)) dropConcealment(ctx, cur.units, 'open');
+      else if (seenInTheOpen(ctx, cur.hex, ctx.state.attacker, cur.viaRoad, cur.from)) dropConcealment(ctx, cur.units, 'open');
     });
     // `extra` (full ASL only: an entrenchment, a mine entry, an OVR) is passed on untouched.
     r.procedure<MoveEnterFn>(MOVE_ENTER, (next) => (ctx, ms, to, cost, woods, extra) => {
@@ -501,7 +517,7 @@ export const concealmentModule: RuleModule = {
       // back by a hidden unit, the hex it never left (A12.15: the MF are "considered expended in the Location it is returned to").
       const spentIn = cur.hex ?? toHex;
       if (!cur.assault) dropConcealment(ctx, cur.units, 'moved', [spentIn]);
-      else if (seenInTheOpen(ctx, spentIn, ctx.state.attacker, cur.viaRoad)) dropConcealment(ctx, cur.units, 'open');
+      else if (seenInTheOpen(ctx, spentIn, ctx.state.attacker, cur.viaRoad, cur.hex ? cur.from : ms.hex)) dropConcealment(ctx, cur.units, 'open');
     });
     // A stack forced back by a hidden unit (SK4 6.4) attempted to enter a hex with enemy concealment: hidden status is
     // concealment (ASLRB A12.3), so the "?" comes off the moving stack (SK4 8.3.2) in the LOS of a Good Order enemy (SK4
@@ -572,7 +588,13 @@ export const concealmentModule: RuleModule = {
       },
       resolve(ctx, a, d) {
         dropConcealment(ctx, a.units, 'voluntary');
-        if (d.kind === CONCEAL_RTPH_DECISION) finishRtphOffer(ctx, d);
+        if (d.kind !== CONCEAL_RTPH_DECISION) return;
+        // Each concealed unit is ignored "until they voluntarily drop Concealment during the RtPh" (SK4 8.3.4): dropping
+        // one hex's "?" leaves the offer open to the others still concealed, until they are kept or none is left.
+        const left = concealRtphUnits(d).filter((id) => ctx.state.pieces[id] && isConcealed(pieceOf(ctx, id)));
+        if (!left.length) return finishRtphOffer(ctx, d);
+        ctx.popDecision(d.id);
+        ctx.pushDecision({ kind: CONCEAL_RTPH_DECISION, owner: d.owner, deadlineClass: 'interrupt', data: { ...d.data, units: left } });
       },
     });
     r.action<Action & { type: 'conceal.keep' }>({
@@ -705,6 +727,8 @@ export const concealmentModule: RuleModule = {
       }
       // Full ASL: Residual FP is not halved vs a concealed unit (ASLRB A12.13 EXC).
       if (attack.ordnance || (attack.residual && !skOnly(env))) return [];
+      // Full ASL, night: fire at a Gunflash beyond the firer's NVR is vs a concealed target, halved once (ASLRB E1.81).
+      if (!skOnly(env) && env.query('fire.seenAsGunflash', { attack }, false)) return attack.targets.filter((u) => !inPillbox(u));
       // Full ASL: "Hidden Status is considered the equal of concealment" (ASLRB A12.3), so a hidden unit is attacked as Area
       // Fire as a concealed one is (A12.13, A7.23: each firer's FP halved, with its EXCs above); the Starter Kit halves an
       // attack on a hidden unit by its own reading (SK4 6.4, `sk2.hip`).

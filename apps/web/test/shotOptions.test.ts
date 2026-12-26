@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CZ5_DEF, CZ5_DEF_ID, CZ_CA, CZ_CLAIM, CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, piecesModule, redactState, sk1CoreModules, sk2CoreModules, sk3CoreModules, turnModule } from '@asl/rules';
 import { GE_VS_BR, RU_VS_GE, act, makeEngine, type PieceSpec } from '../../../packages/rules/test/fixtures';
-import { ASL_TESTBED_SMOKE_SCENARIO, fixtureActions, newGame } from '@asl/content';
-import { directedShotOptions, shotOptions } from '../src/game/ordnance';
+import { ASL_TESTBED_SMOKE_SCENARIO, fixtureActions, newGame, scenarioById } from '@asl/content';
+import { directedShotOptions, fireMenuHint, shotOptions, splitShotOptions } from '../src/game/ordnance';
 
 const extra = [...sk2CoreModules, ...sk3CoreModules];
 const t34 = (tags: Record<string, string | number | boolean> = {}): PieceSpec => ({ id: 't34', def: 'ru.T34M43', side: 'ru', hex: 'yM8', tags: { vca: 0, ca: 0, ...tags } });
@@ -201,6 +201,21 @@ describe('a leader directing ordnance SW from the wheel (SK4 4.5, 4.4; ASLRB A7.
     const env = engine.env(state);
     const base = shotOptions(env, 't34', 'prep');
     expect(directedShotOptions(env, 't34', base)).toEqual(base);
+    expect(fireMenuHint(env, 't34')).toBe('Choose how the Gun fires, then pick the target');
+  });
+
+  it('a hero is no leader: his PSK gets no "directed by" entries of his (A15.2; Q&A to A7.531 & A15.24)', () => {
+    const g = newGame(scenarioById('asl-testbed-hob')!, 'hero-psk');
+    let s = g.state;
+    for (const a of fixtureActions(g.engine, s, 'hob-hero-psk')) s = g.engine.submit(s, a).state;
+    const env = g.engine.env(s);
+    const hero = Object.values(s.pieces).find((p) => p.defId === 'ge.hero')!;
+    const psk = Object.values(s.pieces).find((p) => p.loc.kind === 'held' && p.loc.by === hero.id)!;
+    const base = shotOptions(env, psk.id, 'prep');
+    expect(base.length).toBeGreaterThan(0);
+    expect(directedShotOptions(env, psk.id, base)).toEqual(base);
+    // Its "Fire PSK…" menu is worded for the SW, a Gun's for a Gun.
+    expect(fireMenuHint(env, psk.id)).toBe('Choose how the PSK fires, then pick the target');
   });
 });
 
@@ -213,5 +228,128 @@ describe('the ordnance WP option says who takes the NMC', () => {
     const wp = shotOptions(g.engine.env(s), mtr, 'prep').find((o) => o.ammo === 'WP')!;
     expect(wp.hint).toMatch(/every unit in the Location, friendly ones too, takes a NMC \(not a buttoned-up CT AFV\)/);
     expect(wp.hint).not.toMatch(/units hit take a NMC/);
+  });
+});
+
+describe('full ASL: Case G, a Deliberate Immobilization attempt on the Gun menu (ASLRB C5.7, C5.71)', () => {
+  const asl = [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...aslCoreModules, ...aslConcealmentModules];
+  const tank = (hex: string): PieceSpec => ({ id: 'pz', def: 'ge.pzivf2', side: 'ge', hex, tags: { vca: 3, ca: 3 } });
+  const menu = (pieces: PieceSpec[], full: boolean) => {
+    const { engine, state } = makeEngine({
+      pieces,
+      scenario: { ...RU_VS_GE, firstSide: 'ge', ...(full ? { ruleset: 'full-asl' } : {}) } as never,
+      ...(full ? { modules: asl, counters: { [CZ_DEF_ID]: CZ_DEF, [CZ5_DEF_ID]: CZ5_DEF } } : { extra }),
+      startPhase: 'DFPh',
+    });
+    return shotOptions(engine.env(state), 't34', 'final');
+  };
+
+  it('offered beside each Vehicle Target Type ammunition in full ASL, never in the Starter Kit', () => {
+    const pieces = [t34(), tank('yM5')];
+    const di = menu(pieces, true).filter((o) => o.deliberateImmobilization);
+    expect(di.length).toBeGreaterThan(0);
+    expect(di.every((o) => o.type === 'VTT')).toBe(true);
+    expect(di.some((o) => o.available)).toBe(true);
+    expect(menu(pieces, false).some((o) => o.deliberateImmobilization)).toBe(false);
+  });
+
+  it('the entry names the Basic TK# it must beat the lowest hull AF with; a weapon that may not fire shows that reason', () => {
+    const di = menu([t34(), tank('yM5')], true).filter((o) => o.deliberateImmobilization && o.available);
+    for (const o of di) expect(o.hint).toMatch(/TK/);
+    const ce = menu([t34({ ce: true }), tank('yM5')], true).filter((o) => o.deliberateImmobilization);
+    expect(ce.length).toBeGreaterThan(0);
+    for (const o of ce) {
+      expect(o.available).toBe(false);
+      expect(o.hint).toMatch(/Restricted Slow Traverse/);
+    }
+  });
+
+});
+
+describe('HEAT dates on the shot menu (SK4 6.2)', () => {
+  const inf = (month: number) => {
+    const { engine, state } = makeEngine({
+      pieces: [
+        { id: 'c1', def: 'ge.228c', side: 'ge', hex: 'yK5' },
+        { id: 'g', def: 'ge.INF150s', side: 'ge', heldBy: 'c1', tags: { ca: 0 } },
+        { id: 'b1', def: 'br.457', side: 'br', hex: 'yK3' },
+      ],
+      scenario: { ...GE_VS_BR, date: `1 ${month === 4 ? 'April' : 'May'} 1942`, month } as never,
+      extra,
+      terrain: { yK3: { terrain: 'building-stone' } },
+      startPhase: 'PFPh',
+    });
+    return shotOptions(engine.env(state), 'g', 'prep').filter((o) => o.ammo === 'HEAT');
+  };
+  it('a German Gun lists HEAT disabled before 5/42, saying why, and enabled from then', () => {
+    const before = inf(4);
+    expect(before.length).toBeGreaterThan(0);
+    for (const o of before) {
+      expect(o.available).toBe(false);
+      expect(o.hint).toMatch(/No HEAT before 5\/42.*SK4 6\.2/);
+    }
+    expect(inf(5).some((o) => o.available)).toBe(true);
+  });
+});
+
+describe('full ASL C6.17: the "one MP" shot in Defensive First Fire at a moving vehicle', () => {
+  const SCENARIO = { firstSide: 'ru', sides: [{ side: 'ge', name: 'German', nationality: 'ge', elr: 3 }, { side: 'ru', name: 'Russian', nationality: 'ru', elr: 3 }], forces: [] };
+  const drive = (full: boolean) => {
+    const modules = [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...(full ? [...aslCoreModules, ...aslConcealmentModules] : [])];
+    const { engine, state } = makeEngine({
+      board: 'u',
+      terrain: { uK4: { terrain: 'building-stone', obstacleHeight: 1.5 }, uL4: { terrain: 'woods' } } as never,
+      scenario: { ...SCENARIO, ...(full ? { ruleset: 'full-asl' } : {}) } as never,
+      modules,
+      startPhase: 'MPh',
+      pieces: [{ id: 'c1', def: 'ge.228c', side: 'ge', hex: 'uK3' }, { id: 'g1', def: 'ge.AT75L', side: 'ge', heldBy: 'c1', tags: { ca: 0 } }, { id: 't34', def: 'ru.T34M43', side: 'ru', hex: 'uK5', tags: { vca: 0, ca: 0 } }],
+      counters: { [CZ_DEF_ID]: CZ_DEF },
+      dice: Array(20).fill(6),
+    });
+    let s = act(engine, state, { type: 'vmove.start', vehicle: 't34' }).state;
+    while (engine.currentDecision(s)?.owner === 'ge') s = act(engine, s, { type: 'defPass' }).state;
+    s = act(engine, s, { type: 'move.step', to: 'uL4' }).state;
+    return { engine, s };
+  };
+  const listed = (full: boolean) => {
+    const { engine, s } = drive(full);
+    const env = engine.env(s);
+    return splitShotOptions(env, 'g1', 'first', shotOptions(env, 'g1', 'first'));
+  };
+
+  it('listed beside each available Vehicle shot when the 8 MP in woods give more shots split; never in the Starter Kit', () => {
+    const full = listed(true);
+    const split = full.filter((o) => o.mpSplit);
+    expect(split.length).toBeGreaterThan(0);
+    for (const o of split) {
+      expect(o.type).toBe('VTT');
+      expect(o.label).toMatch(/one MP/);
+      expect(o.available).toBe(true);
+    }
+    expect(listed(false).some((o) => o.mpSplit)).toBe(false);
+  });
+});
+
+describe('full ASL C13.46: the BAZ 45 lists WP', () => {
+  const BAZ45 = { id: 'am.BAZ45', nationality: 'am', kind: 'sw', type: 'BAZ', fp: 8, range: 5, pp: 1, x: 11, latw: { th: [11, 10, 9, 8, 6, 4], tk: 16, specialAmmo: [{ kind: 'WP', steps: [{ n: 6 }] }] } };
+  const list = (full: boolean) => {
+    const modules = [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...(full ? [...aslCoreModules, ...aslConcealmentModules] : [])];
+    const { engine, state } = makeEngine({
+      board: 'u',
+      scenario: { firstSide: 'am', sides: [{ side: 'am', name: 'American', nationality: 'am', elr: 3 }, { side: 'ge', name: 'German', nationality: 'ge', elr: 3 }], date: 'April 1945', month: 4, ...(full ? { ruleset: 'full-asl' } : {}) } as never,
+      modules,
+      startPhase: 'PFPh',
+      counters: { 'am.BAZ45': BAZ45 as never },
+      pieces: [{ id: 's', def: 'am.666', side: 'am', hex: 'uK5' }, { id: 'b', def: 'am.BAZ45', side: 'am', heldBy: 's' }, { id: 'g', def: 'ge.467', side: 'ge', hex: 'uK3' }],
+    });
+    return shotOptions(engine.env(state), 'b', 'prep');
+  };
+
+  it('an Area Target Type WP entry with its Depletion Number in full ASL; none in the Starter Kit', () => {
+    const wp = list(true).filter((o) => o.ammo === 'WP');
+    expect(wp).toHaveLength(1);
+    expect(wp[0]).toMatchObject({ type: 'ATT', available: true });
+    expect(wp[0]!.label).toMatch(/WP.*6/);
+    expect(list(false).some((o) => o.ammo === 'WP')).toBe(false);
   });
 });

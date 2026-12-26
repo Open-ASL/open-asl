@@ -7,7 +7,7 @@ import { PHASE_FIRE_MODE, fireTargets, phaseOwner, swUsedThisPhase } from '../sk
 import { P, type CasualtyFn, type FlushFn, type UnitFn } from '../sk1/morale';
 import { FIRST_FIRE, finishDefensiveFire, firstFireLocations, firstFireTargets, firstFireView, moveState, movingInfo, shotRefusal, shotsLeft } from '../sk1/movement';
 import { T, gun, isCx, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
-import { OP, enemyVehicleAt, swDirectorIllegal, type OrdnanceFireFn, type OrdnancePauseFn, type OrdnanceResumeFn, type OrdnanceShot } from '../sk2/ordnance';
+import { OP, enemyVehicleAt, swDirectorIllegal, type OrdnanceFireFn, type OrdnanceFireOpts, type OrdnancePauseFn, type OrdnanceResumeFn, type OrdnanceShot } from '../sk2/ordnance';
 import { vehicle } from './status';
 import { confiningEnemies } from './vehicleCc';
 
@@ -24,6 +24,10 @@ import { confiningEnemies } from './vehicleCc';
  */
 
 export const PF_DEF = 'ge.PF';
+/** The Panzerfaust klein of the 1943 combat trials (ASLRB C13.3), by SSR only. */
+export const PFK_DEF = 'ge.PFk';
+/** The counter a side's PF shots use (`pf.def`). */
+export const pfDefOf = (env: QueryEnv, side: SideId): string => env.query('pf.def', { side }, PF_DEF);
 const EXT = 'sk3.pf';
 const TRIED = 'pfTried';
 /** An SSR that gives Panzerfausts where the card has no enemy AFV ("by SSR"). */
@@ -61,6 +65,8 @@ export interface PanzerfaustParams {
   shots?: number;
   /** The side the shot count is for; every side when absent. */
   side?: SideId;
+  /** Full ASL: the side's shots are the Panzerfaust klein of the 1943 combat trials (ASLRB C13.3). */
+  pfk?: boolean;
 }
 
 export interface PfShot {
@@ -97,26 +103,30 @@ const germanSquads = (env: QueryEnv, side: SideId) =>
 /** How many PF shots the side may take this scenario, or null when it has no Panzerfausts. */
 export function pfCap(env: QueryEnv, side: SideId): number | null {
   const date = dateOf(env);
-  if (!date || date.year < 1943 || (date.year === 1943 && date.month < 10)) return null;
+  // From October 1943; a PFk by SSR "anytime after July 1943" (ASLRB C13.3).
+  const first = pfDefOf(env, side) === PFK_DEF ? 8 : 10;
+  if (!date || date.year < 1943 || (date.year === 1943 && date.month < first)) return null;
   const sc = statics(env).scenario;
   if (pfDeniedBySsr(sc.ssr, side)) return null;
   const enemy = sc.forces.filter((f) => f.side !== side).flatMap((f) => f.units).some((u) => statics(env).counters[u.def]?.kind === 'vehicle');
-  if (!enemy && !sc.ssr.some((s) => s.module === PANZERFAUST_MODULE)) return null;
-  const squads = germanSquads(env, side);
+  if (!enemy && env.query('pf.needsEnemyAfv', { side }, true) && !sc.ssr.some((s) => s.module === PANZERFAUST_MODULE)) return null;
+  const squads = env.query('pf.capUnits', { side }, germanSquads(env, side));
   if (squads === 0) return null;
   const set = sc.ssr
     .filter((s) => s.module === PANZERFAUST_MODULE)
     .map((s) => s.params as PanzerfaustParams | undefined)
     .find((q) => q?.shots !== undefined && (!q.side || q.side === side));
   if (set) return set.shots!;
-  return date.year < 1944 ? squads : date.year === 1944 ? Math.floor(squads * 1.5) : squads * 2;
+  // Full ASL counts squad-equivalents, which may be a half (ASLRB C13.31: "1½ times (FRD)").
+  return Math.floor(date.year < 1944 ? squads : date.year === 1944 ? squads * 1.5 : squads * 2);
 }
 
 /** PF shots a side has taken. */
 export const pfUsed = (env: QueryEnv, side: SideId): number => ((env.state.ext[EXT] as Record<SideId, number> | undefined) ?? {})[side] ?? 0;
 
-/** The PF's range by date (ASLSK chart p.3): 1 hex until 5/44, 2 from 6/44 to 12/44, 3 from 1/45. */
-export function pfMaxRange(env: QueryEnv): number {
+/** The PF's range by date (ASLSK chart p.3): 1 hex until 5/44, 2 from 6/44 to 12/44, 3 from 1/45; a PFk always 1 (ASLRB C13.32). */
+export function pfMaxRange(env: QueryEnv, side?: SideId): number {
+  if (side !== undefined && pfDefOf(env, side) === PFK_DEF) return 1;
   const d = dateOf(env);
   if (!d || d.year < 1944 || (d.year === 1944 && d.month <= 5)) return 1;
   return d.year === 1944 ? 2 : 3;
@@ -133,6 +143,9 @@ export function pfCheckDrm(env: QueryEnv, unit: PieceId, vsAfv: boolean): { drm:
   if (d.kind === 'hs' || d.kind === 'crew') (drm += 1), notes.push('+1 half-squad/crew');
   if (smc(env, p)) (drm += 2), notes.push('+2 SMC');
   if ((dateOf(env)?.year ?? 0) >= 1945) (drm -= 1), notes.push('-1 1945');
+  // "+1 drm ... if the scenario is set in Aug-Sept 1943" (ASLRB C13.31): only a PFk by SSR is there then.
+  const date = dateOf(env);
+  if (date?.year === 1943 && (date.month === 8 || date.month === 9)) (drm += 1), notes.push('+1 Aug-Sep 1943');
   return { drm, notes };
 }
 
@@ -161,6 +174,21 @@ declare module '@asl/engine' {
      * that made a MOL Check this phase uses no other SW (ASLRB A22.611, A7.353).
      */
     'pf.unitIllegal': { ctx: { unit: PieceId; mode: FireMode; side: SideId }; value: string | null };
+    /** Why this PF shot is refused for a reason of another rule, or null: none in the Starter Kit (full ASL: Backblast, height, C13.8). */
+    'pf.illegal': { ctx: { pf: PfShot; side: SideId; mode: FireMode }; value: string | null };
+    /**
+     * Whether a side's Panzerfausts need an enemy AFV in the scenario (SK4 4.4.2 "in any scenario with an enemy AFV or by SSR"):
+     * true in the Starter Kit. Full ASL makes the PF "a potentially inherent SW of every German Infantry unit" (ASLRB C13.3).
+     */
+    'pf.needsEnemyAfv': { ctx: { side: SideId }; value: boolean };
+    /** The count a side's PF shots are taken from (SK4 4.4.2: the German squads in the OB; ASLRB C13.31: squad-equivalents). */
+    'pf.capUnits': { ctx: { side: SideId }; value: number };
+    /** The counter a side's PF shots use: the PF, or full ASL's PFk by SSR (ASLRB C13.3). */
+    'pf.def': { ctx: { side: SideId }; value: string };
+    /** Whether `unit` is in the order to make a PF check (SK4 4.4.2: Good Order; ASLRB C13.31: "Good Order (or Berserk)"). */
+    'pf.goodOrder': { ctx: { unit: PieceId }; value: boolean };
+    /** Whether an already pinned unit that rolls an Original 6 suffers Casualty Reduction instead of breaking (ASLRB C13.31: berserk or heroic). */
+    'pf.sixCasualty': { ctx: { unit: PieceId }; value: boolean };
   }
 }
 
@@ -176,7 +204,7 @@ export function pfUnitIllegal(env: QueryEnv, side: SideId, unit: PieceId, mode: 
   if (!p || p.side !== side || p.loc.kind !== 'hex') return 'No such unit';
   const d = defOf(env, p);
   if (d.nationality !== 'ge' || !(mmc(env, p) || smc(env, p))) return 'Only German Infantry may fire a Panzerfaust';
-  if (!isGoodOrder(env, p)) return 'The unit is not in Good Order';
+  if (!env.query('pf.goodOrder', { unit }, isGoodOrder(env, p))) return 'The unit is not in Good Order';
   const other = env.query('pf.unitIllegal', { unit, mode, side }, null);
   if (other) return other;
   // "Units which can still fire (e.g., a leader, crew, or half-squad that has not fired or a squad that can still fire
@@ -203,6 +231,18 @@ export function pfUnitIllegal(env: QueryEnv, side: SideId, unit: PieceId, mode: 
   return null;
 }
 
+/**
+ * What a PF check at the moving stack counts against (`shotsLeft`). A squad's PF is a SW of its own beside its inherent FP,
+ * and each PF it tries in the phase is another (SK4 4.4.2: "the use of two SW"), so neither its own FP nor its other SW
+ * bars it on the same MF (SK1 3.3.1 "the same unit or Weapon"; Q&A [K33] to A8.14: a squad may fire its PF and its
+ * inherent FP, in either order, or two PFs, "on the same one point MF/MP expenditure"). Any other unit fires one weapon
+ * or its own FP (SK4 4.0): its PF is the unit firing.
+ */
+export function pfShotKey(env: QueryEnv, unit: PieceId): PieceId {
+  const p = pieceOf(env, unit);
+  return mmc(env, p)?.kind === 'squad' ? `${unit}#pf${swUsedThisPhase(env, p)}` : unit;
+}
+
 /** Why this unit may not try a Panzerfaust at the target now, or null. `mode` is the fire it would be. */
 export function pfIllegal(env: QueryEnv, side: SideId, pf: PfShot, mode: FireMode, moving?: PieceId[]): string | null {
   const unitWhy = pfUnitIllegal(env, side, pf.unit, mode);
@@ -214,7 +254,7 @@ export function pfIllegal(env: QueryEnv, side: SideId, pf: PfShot, mode: FireMod
   const toHex = hexOfLoc(pf.target);
   if (!map.hex(toHex) || !locExists(env, pf.target)) return 'Unknown target hex';
   const range = map.distance(from, toHex);
-  const max = pfMaxRange(env);
+  const max = pfMaxRange(env, side);
   if (range > max) return `A Panzerfaust reaches ${max} hex${max > 1 ? 'es' : ''} at this date`;
   // With an enemy unit in its Location the firer attacks only that Location (SK4 3.2.2.1; ASLRB A7.212).
   const at = locOf(env.state, p);
@@ -237,7 +277,7 @@ export function pfIllegal(env: QueryEnv, side: SideId, pf: PfShot, mode: FireMod
     }
     // Defensive First Fire attacks only the moving unit, never a vehicle that sits in its hex (SK4 3.3.3, ASLRB A8.1).
     if (moving && !moving.includes(v?.id ?? stack!)) return 'Defensive First Fire may attack only the moving unit: that vehicle is not moving';
-    return null;
+    return env.query('pf.illegal', { pf, side, mode }, null);
   }
   if (range === 0) return 'Cannot fire into own hex';
   // Infantry in a building must be Known (SK4 8.3: a concealed stack is no Infantry Target Type target).
@@ -251,7 +291,7 @@ export function pfIllegal(env: QueryEnv, side: SideId, pf: PfShot, mode: FireMod
     if (!u || u.side === side || hexOf(env.state, u) !== toHex || !env.query('piece.visibleTo', { piece: u.id, viewer: side }, true)) return 'No such unit in the target hex';
   }
   if (!gunThere && !(enemy.length && (map.hex(toHex)?.buildingId || env.query('pf.infantryCover', { firer: pf.unit, target: pf.target, units: enemy.map((u) => u.id) }, false)))) return 'A Panzerfaust fires only at a vehicle, a Gun, or Infantry in a building';
-  return null;
+  return env.query('pf.illegal', { pf, side, mode }, null);
 }
 
 /** PF tries the AI/tests can make: each German Infantry unit at each enemy vehicle in reach (and Infantry in buildings, Guns). */
@@ -269,6 +309,8 @@ export function simplePfShots(env: QueryEnv, side: SideId, mode: FireMode, targe
         for (const targetUnit of named.length ? named : [undefined]) {
           const pf: PfShot = { unit: u.id, target, targetType, ...(targetUnit ? { targetUnit } : {}) };
           if (!pfIllegal(env, side, pf, mode, moving)) out.push(pf);
+          // Full ASL: where only the Backblast attack lets it fire (Desperation, a pinned firer in a building; ASLRB C13.8, C13.81).
+          else if (!pfIllegal(env, side, { ...pf, backblast: true }, mode, moving)) out.push({ ...pf, backblast: true });
         }
       }
   return out;
@@ -302,6 +344,14 @@ function recordPfUse(ctx: Ctx, unit: PieceId, mode: FireMode, fired: boolean) {
 
 /** Make the PF check and, if the unit has one, fire it. Whether a PF was fired. */
 function resolvePf(ctx: Ctx, pf: PfShot, mode: FireMode, opts: { moving?: PieceId[]; movingInfo?: ReturnType<typeof movingInfo> } = {}): boolean {
+  const shot = pfCheck(ctx, pf, mode);
+  if (!shot) return false;
+  firePf(ctx, pf, shot, mode, opts);
+  return true;
+}
+
+/** The PF check (SK4 4.4.2): the PF shot the unit then has, its counter created, or null (the use recorded). */
+export function pfCheck(ctx: Ctx, pf: PfShot, mode: FireMode): OrdnanceShot | null {
   const p = pieceOf(ctx, pf.unit);
   const vsAfv = pf.targetType === 'VTT';
   const { drm, notes } = pfCheckDrm(ctx, p.id, vsAfv);
@@ -310,21 +360,26 @@ function resolvePf(ctx: Ctx, pf: PfShot, mode: FireMode, opts: { moving?: PieceI
   const final = dr + drm;
   if (dr === 6) {
     const broken = isPinned(p);
-    ctx.emit('sk3.pf.check', { unit: p.id, dr, drm, final, notes, result: broken ? 'broken' : 'pinned' });
-    if (broken) ctx.proc<UnitFn>(P.breakUnit)(ctx, p.id, 'Panzerfaust check');
+    // A berserk or heroic unit already pinned suffers Casualty Reduction instead (full ASL, ASLRB C13.31).
+    const reduced = broken && ctx.query('pf.sixCasualty', { unit: p.id }, false);
+    ctx.emit('sk3.pf.check', { unit: p.id, dr, drm, final, notes, result: reduced ? 'reduced' : broken ? 'broken' : 'pinned' });
+    if (reduced) {
+      ctx.proc<CasualtyFn>(P.casualtyReduce)(ctx, p.id, 'Panzerfaust check');
+      ctx.proc<FlushFn>(P.flushLeaderLoss)(ctx);
+    } else if (broken) ctx.proc<UnitFn>(P.breakUnit)(ctx, p.id, 'Panzerfaust check');
     else setTags(ctx, p.id, { [T.pinned]: true });
     recordPfUse(ctx, p.id, mode, false);
-    return false;
+    return null;
   }
   if (final >= 4) {
     ctx.emit('sk3.pf.check', { unit: p.id, dr, drm, final, notes, result: 'none' });
     recordPfUse(ctx, p.id, mode, false);
-    return false;
+    return null;
   }
   ctx.emit('sk3.pf.check', { unit: p.id, dr, drm, final, notes, result: 'pf' });
   ctx.emit('sk3.pf.used', { side: p.side, used: pfUsed(ctx, p.side) + 1 });
   const id = `${p.id}.pf${pfUsed(ctx, p.side)}`;
-  ctx.emit('piece.created', { piece: { id, defId: PF_DEF, side: p.side, loc: { kind: 'held', by: p.id }, tags: {} } });
+  ctx.emit('piece.created', { piece: { id, defId: pfDefOf(ctx, p.side), side: p.side, loc: { kind: 'held', by: p.id }, tags: {} } });
   const shot: OrdnanceShot = {
     weapon: id,
     target: pf.target,
@@ -333,6 +388,13 @@ function resolvePf(ctx: Ctx, pf: PfShot, mode: FireMode, opts: { moving?: PieceI
     ...(pf.backblast !== undefined ? { backblast: pf.backblast } : {}),
     ...(pf.director !== undefined ? { director: pf.director } : {}),
   };
+  return shot;
+}
+
+/** Fire the PF shot a PF check gave (`pfCheck`): its To Hit and effects, the firer's Casualty Reduction on a 12, the counter gone. */
+export function firePf(ctx: Ctx, pf: PfShot, shot: OrdnanceShot, mode: FireMode, opts: OrdnanceFireOpts = {}) {
+  const p = pieceOf(ctx, pf.unit);
+  const id = shot.weapon;
   const out = ctx.proc<OrdnanceFireFn>(OP.fire)(ctx, shot, mode, opts);
   // An original 12 (11 or 12 for Inexperienced Infantry) misses and Casualty Reduces the firer.
   const original = out.dr[0] + out.dr[1];
@@ -343,7 +405,6 @@ function resolvePf(ctx: Ctx, pf: PfShot, mode: FireMode, opts: { moving?: PieceI
   }
   if (ctx.state.pieces[id] && ctx.state.pieces[id].loc.kind !== 'eliminated') ctx.emit('piece.eliminated', { id, reason: 'Panzerfaust fired' });
   recordPfUse(ctx, p.id, mode, true);
-  return true;
 }
 
 export const panzerfaustModule: RuleModule = {
@@ -358,7 +419,7 @@ export const panzerfaustModule: RuleModule = {
         d.ext[EXT] = { ...((d.ext[EXT] as Record<SideId, number> | undefined) ?? {}), [p.side]: p.used };
       },
     });
-    r.event<{ unit: PieceId; dr: number; drm: number; final: number; notes: string[]; result: 'pf' | 'none' | 'pinned' | 'broken' }>({ type: 'sk3.pf.check', apply() {} });
+    r.event<{ unit: PieceId; dr: number; drm: number; final: number; notes: string[]; result: 'pf' | 'none' | 'pinned' | 'broken' | 'reduced' }>({ type: 'sk3.pf.check', apply() {} });
     // The PF counter is gone after its one shot: it never malfunctions.
     r.contribute({
       id: 'sk3.pf.breakdown',
@@ -404,7 +465,7 @@ export const panzerfaustModule: RuleModule = {
         return firstFireLocations(env, ms).flatMap((target) => {
           const view = firstFireView(env, ms, target)!;
           return simplePfShots(env, side, 'first', [target], firstFireTargets(env, view))
-            .filter((pf) => shotsLeft(env, view, pf.unit) > 0)
+            .filter((pf) => shotsLeft(env, view, pfShotKey(env, pf.unit)) > 0)
             .map((pf) => ({ type: 'defFire.pf' as const, pf }));
         });
       },
@@ -415,7 +476,7 @@ export const panzerfaustModule: RuleModule = {
         if (!view) return 'Defensive First Fire must target the moving stack';
         const why = pfIllegal(env, a.side, a.pf, 'first', firstFireTargets(env, view));
         if (why) return why;
-        const again = shotRefusal(env, view, a.pf.unit);
+        const again = shotRefusal(env, view, pfShotKey(env, a.pf.unit));
         if (again) return again;
         return null;
       },
@@ -427,10 +488,11 @@ export const panzerfaustModule: RuleModule = {
       const ms = moveState(ctx)!;
       const view = firstFireView(ctx, ms, a.pf.target) ?? ms;
       const targets = firstFireTargets(ctx, view);
+      const key = pfShotKey(ctx, a.pf.unit);
       const fired = resolvePf(ctx, a.pf, 'first', { moving: targets, movingInfo: movingInfo(ctx, view) });
       // The PF check is a SW use even when it yields no shot (SK4 4.4.2): the unit has fired at this location. A
       // leader directs only a shot.
-      finishDefensiveFire(ctx, [a.pf.unit, ...(fired && a.pf.director !== undefined ? [a.pf.director] : [])]);
+      finishDefensiveFire(ctx, [key, ...(fired && a.pf.director !== undefined ? [a.pf.director] : [])]);
     }
     r.procedure<OrdnanceResumeFn>(OP.resume, (next) => (ctx, a, d) => (a.type === 'fire.pf' ? resolveFirePf(ctx, a as PfAction) : a.type === 'defFire.pf' ? resolveDefPf(ctx, a as PfAction) : next?.(ctx, a, d)));
   },

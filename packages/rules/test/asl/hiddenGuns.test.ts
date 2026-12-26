@@ -72,6 +72,18 @@ const allowed = (engine: Engine, s: GameState, hex: string) => engine.env(s).que
 const setupWhy = (engine: Engine, s: GameState, placements: Record<string, string>, extra: Partial<SetupAction> = {}) =>
   engine.env(s).query('setup.illegal', { side: 'ge', todo: Object.keys(placements), action: { type: 'setup.place', side: 'ge', decisionId: 'd', placements, guns: { g: { ca: 3, hip: true } }, ...extra } as SetupAction }, null);
 
+describe('C11.3: a Gun set up non-Emplaced', () => {
+  it('is a full ASL choice, never with HIP (A12.34); the Starter Kit sets up every qualifying Gun Emplaced (SK4 6.3)', () => {
+    const full = { ...scenario, ruleset: 'full-asl' };
+    const make = (modules: RuleModule[], scen: object) => makeEngine({ board: 'z', scenario: scen as never, modules, startPhase: 'PFPh', counters: { [CZ_DEF_ID]: CZ_DEF }, terrain: woods('zK5'), pieces: gunAt('zK5', { hip: false }) });
+    const asl = make(ASL, full);
+    expect(setupWhy(asl.engine, asl.state, { c1: 'zK5' }, { guns: { g: { ca: 3, notEmplaced: true } } })).toBeNull();
+    expect(setupWhy(asl.engine, asl.state, { c1: 'zK5' }, { guns: { g: { ca: 3, hip: true, notEmplaced: true } } })).toMatch(/non-Emplaced may not use HIP \(ASLRB A12\.34\)/);
+    const sk = make(SK, scenario);
+    expect(setupWhy(sk.engine, sk.state, { c1: 'zK5' }, { guns: { g: { ca: 3, notEmplaced: true } } })).toMatch(/sets up Emplaced \(SK4 6\.3\)/);
+  });
+});
+
 describe('A12.34 setup: where an Emplaced Gun and its crew may set up hidden', () => {
   it('in Concealment Terrain always, even in the LOS of a Good Order enemy 4 hexes off', () => {
     const { engine, state } = bed([...gunAt('zK5', { hip: false }), { id: 'w1', def: 'br.457', side: 'br', hex: 'zK9' }], { terrain: woods('zK5') });

@@ -7,7 +7,8 @@ import { interdicted } from '../src/sk1/rout';
 import { sk2CoreModules } from '../src/sk2';
 import { sk3CoreModules } from '../src/sk3';
 import { T3 } from '../src/sk3/status';
-import { RU_VS_GE, act, makeEngine, type PieceSpec } from './fixtures';
+import { COUNTERS, RU_VS_GE, act, makeEngine, type PieceSpec } from './fixtures';
+import type { VehicleDef } from '../src';
 
 /*
  * Infantry against vehicles (SK4 3.7, 3.8, 3.3.4, 3.2.2.1, 4.2, 4.3, 7.13): the PAATC, Close Combat
@@ -166,6 +167,35 @@ describe('Close Combat with a vehicle (SK4 3.8)', () => {
     const drm = env.explain('cc.drm', { hex: 'yM5', attackers: ['b'], targets: ['pziv'], side: 'ru' }, 0);
     expect(drm.value).toBe(-1);
     expect(drm.trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label)).toEqual(expect.arrayContaining(['-1 vs immobile AFV']));
+  });
+
+  it('the -1 for a vehicle without manned MG armament: a Stunned or Shocked crew mans none, a BU AAMG is unmanned (ASLRB A11.51)', () => {
+    const labels = (state: GameState, target: string) =>
+      engine0(state)
+        .explain('cc.drm', { hex: 'yM5', attackers: ['b'], targets: [target], side: 'ru' }, 0)
+        .trace.filter((t) => !t.suppressedBy && t.label)
+        .map((t) => t.label);
+    const engine0 = (state: GameState) => setup([]).engine.env(state);
+    const noMg = '-1 vs vehicle without a usable MG';
+    expect(labels(setup([]).state, 'pziv')).not.toContain(noMg);
+    expect(labels(setup([], { stun: 'fresh' }).state, 'pziv')).toContain(noMg);
+    expect(labels(setup([], { shock: 1 }).state, 'pziv')).toContain(noMg);
+    const stug = (tags: Record<string, string | number | boolean>) => {
+      const g = makeEngine({
+        pieces: [sq('a', 'yM5', 'ru', { advancedInto: 'yM5' }), sq('b', 'yM5', 'ru', { advancedInto: 'yM5' }), { id: 'stug', def: 'ge.aaonly', side: 'ge', hex: 'yM5', tags: { vca: 3, ...tags } }],
+        // A StuG IIIG: its only MG is an AAMG.
+        counters: {
+          'ge.aaonly': { ...(COUNTERS['ge.stgiiigl'] as VehicleDef), id: 'ge.aaonly', mg: { aamg: 2 } },
+          'ge.aaonly.aamg': { ...COUNTERS['ge.stgiiigl.aamg']!, id: 'ge.aaonly.aamg' },
+        },
+        scenario: RU_VS_GE,
+        extra,
+        startPhase: 'CCPh',
+      });
+      return g.engine.env(chooseHex(g.engine, g.state, 'yM5')).explain('cc.drm', { hex: 'yM5', attackers: ['b'], targets: ['stug'], side: 'ru' }, 0).trace.filter((t) => !t.suppressedBy && t.label).map((t) => t.label);
+    };
+    expect(stug({})).toContain(noMg);
+    expect(stug({ ce: true })).not.toContain(noMg);
   });
 });
 
@@ -349,6 +379,49 @@ describe('Melee, Interdiction and Control with vehicles', () => {
     expect(interdicted(still.engine.env(still.state), 'ge', 'yM6', 'yM5').map((p) => p.id)).toEqual(['t34']);
     const motion = makeEngine({ pieces: [t34('yM8', { motion: true }), { id: 'sq', def: 'ge.467', side: 'ge', hex: 'yM5', tags: { broken: true } }], scenario: { ...RU_VS_GE, firstSide: 'ge' }, extra, startPhase: 'RtPh' });
     expect(interdicted(motion.engine.env(motion.state), 'ge', 'yM6', 'yM5')).toHaveLength(0);
+  });
+
+  it('a vehicle interdicts only by a weapon that bears without turning: the BMG through its VCA, the CMG its TCA, the MA only CE (SK4 3.6, 7.8)', () => {
+    // M8 to M6 is straight up the board: spine 0 (and 5) holds it, spine 3 faces away.
+    const at = (tags: Record<string, string | number | boolean>, mgs: Record<string, Record<string, boolean>> = {}) => {
+      const g = makeEngine({ pieces: [t34('yM8', tags), { id: 'sq', def: 'ge.467', side: 'ge', hex: 'yM5', tags: { broken: true } }], scenario: { ...RU_VS_GE, firstSide: 'ge' }, extra, startPhase: 'RtPh' });
+      let s = g.state;
+      for (const [k, t] of Object.entries(mgs)) s = { ...s, pieces: { ...s.pieces, [`t34.${k}`]: { ...s.pieces[`t34.${k}`]!, tags: { ...s.pieces[`t34.${k}`]!.tags, ...t } } } };
+      return interdicted(g.engine.env(s), 'ge', 'yM6', 'yM5').map((p) => p.id);
+    };
+    // Hull and turret facing away, Buttoned Up: every weapon would have to change its CA (a positive DRM).
+    expect(at({ vca: 3, ca: 3 })).toEqual([]);
+    // The turret turned toward it: the CMG bears.
+    expect(at({ vca: 3, ca: 0 })).toEqual(['t34']);
+    // The hull toward it, the turret away: the BMG bears.
+    expect(at({ vca: 0, ca: 3 })).toEqual(['t34']);
+    // The BMG disabled, the turret away: nothing bears.
+    expect(at({ vca: 0, ca: 3 }, { bmg: { mgDisabled: true } })).toEqual([]);
+    // Both MGs out, the MA in arc: only Crew Exposed (a BU MA fires at +1).
+    expect(at({ vca: 0, ca: 0 }, { bmg: { mgDisabled: true }, cmg: { mgDisabled: true } })).toEqual([]);
+    expect(at({ vca: 0, ca: 0, ce: true }, { bmg: { mgDisabled: true }, cmg: { mgDisabled: true } })).toEqual(['t34']);
+    expect(at({ vca: 3, ca: 3, ce: true }, { bmg: { mgDisabled: true }, cmg: { mgDisabled: true } })).toEqual([]);
+  });
+
+  it('a friendly AFV that moved this Player Turn and stopped shields a router after the AFPh; one still in Motion does not (SK4 7.4)', () => {
+    // "If it is a Moving Target, then there is no TEM until it stops and then only after the AFPh."
+    const build = (tags: Record<string, string | number | boolean>) =>
+      makeEngine({
+        pieces: [sq('ru', 'yM2'), sq('ge', 'yM5', 'ge', { broken: true }), pziv('yM6', tags)],
+        terrain: { yM7: { terrain: 'woods' } },
+        scenario: { ...RU_VS_GE, firstSide: 'ge' },
+        extra,
+        startPhase: 'RtPh',
+      });
+    const stopped = build({ movingTarget: true, moved: true });
+    expect(interdicted(stopped.engine.env(stopped.state), 'ge', 'yM6', 'yM5')).toEqual([]);
+    const motion = build({ movingTarget: true, moved: true, motion: true });
+    expect(interdicted(motion.engine.env(motion.state), 'ge', 'yM6', 'yM5').map((p) => p.id)).toEqual(['ru']);
+    // Before the RtPh (its own MPh, the DFPh, the AFPh) the stopped Moving Target gives nothing yet.
+    for (const phase of ['DFPh', 'AFPh']) {
+      const g = makeEngine({ pieces: [sq('ru', 'yM2'), sq('ge', 'yM6', 'ge'), pziv('yM6', { movingTarget: true, moved: true })], scenario: { ...RU_VS_GE, firstSide: 'ge' }, extra, startPhase: phase });
+      expect(g.engine.env(g.state).query('rout.openGroundCovered', { side: 'ge', hex: 'yM6' }, false)).toBe(false);
+    }
   });
 
   it('a wreck or a friendly AFV in an Open Ground hex shields a router there from Interdiction; an enemy AFV does not (SK4 7.4)', () => {

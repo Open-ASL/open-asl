@@ -23,7 +23,30 @@ export async function rasterizeCounter(svg: string, dir: string, src: SvgSource,
   // The module's fonts have no "✽" glyph (VASL's superscript asterisk, as in the Type 89B CHI-RO's "57*" MA): resvg
   // would draw nothing, so it is drawn as a plain asterisk, as the counter prints it.
   cleaned = cleaned.replace(/&#x273D;|✽/g, '&#x002A;');
+  // Nor a "★" glyph: an unarmored vehicle's two ★ beneath its MP (ASLRB D1.21) are drawn as five-pointed stars in the
+  // glyph's colour, centred where the glyph would sit (about 0.37 em above the baseline).
+  cleaned = cleaned.replace(/<text\b([^>]*)>\s*<tspan\b([^>]*)>\s*(?:★|&#x2605;)\s*<\/tspan>\s*<\/text>/g, (m, tAttrs: string, sAttrs: string) => {
+    const x = /\bx="([^"]+)"/.exec(tAttrs)?.[1];
+    const y = /\by="([^"]+)"/.exec(tAttrs)?.[1];
+    const size = Number(/font-size:\s*([\d.]+)px/.exec(sAttrs + tAttrs)?.[1] ?? 7.5);
+    const fill = /fill:\s*([^;"]+)/.exec(sAttrs)?.[1] ?? 'black';
+    if (!x || !y) return m;
+    const r = size * 0.42;
+    const cy = -size * 0.37;
+    const pts = Array.from({ length: 10 }, (_, i) => {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 ? r * 0.4 : r;
+      return `${(rr * Math.cos(a)).toFixed(2)},${(cy + rr * Math.sin(a)).toFixed(2)}`;
+    }).join(' ');
+    return `<svg x="${x}" y="${y}" width="1" height="1" style="overflow:visible"><polygon points="${pts}" style="fill:${fill};stroke:none"/></svg>`;
+  });
   if (opts.transformSvg) cleaned = opts.transformSvg(cleaned);
+  // The module's fonts have no condensed faces: resvg would set "font-stretch:ultra-condensed" text (the Human Wave and
+  // HW Range counters) at full width, off the counter's edges. It is narrowed to CSS's 50% about its centred x instead.
+  cleaned = cleaned.replace(/<text x="50%"([^>]*font-stretch:ultra-condensed[^>]*)>/g, (_m, rest: string) => {
+    const w = Number(/<svg[^>]*\swidth="([\d.]+)"/.exec(cleaned)?.[1] ?? 48);
+    return `<text x="50%" transform="matrix(0.5 0 0 1 ${w / 4} 0)"${rest}>`;
+  });
   // Inline the silhouettes. VASL counter SVGs reference them by relative path
   // (`<image href="svg/ge467S.png">`), which resvg cannot resolve from an in-memory
   // string and silently skips, leaving a counter with numbers but no artwork.

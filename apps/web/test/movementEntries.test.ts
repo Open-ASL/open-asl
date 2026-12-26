@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, GameState } from '@asl/engine';
-import { ASL_TESTBED_MOVEMENT_SCENARIO, fixtureActions, newGame } from '@asl/content';
+import { ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_SHELLHOLES_SCENARIO, fixtureActions, newGame } from '@asl/content';
 import { aslCoreModules, sk2CoreModules, sk3CoreModules, moveState } from '@asl/rules';
 import { act, makeEngine, RU_VS_GE } from '../../../packages/rules/test/fixtures';
 import { describeEvents } from '../src/game/describe';
-import { previewMovingSelection, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveGoesOn, ovrStep, tpbfPanel } from '../src/game/movementEntries';
+import { previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveGoesOn, moveIntoEntry, ovrStep, shellholeOgEntry, tpbfPanel } from '../src/game/movementEntries';
+import { EXIT_ENTRY, EXIT_HINT } from '../src/game/movementEntries';
 
 /*
  * The full ASL movement options as the app offers them (ASLRB A4.134, A4.5, A4.63, A4.15, A4.151, A8.312), on the
  * movement test bed fixtures: the labels, the costs and the reasons a greyed entry shows.
  */
-function load(id: string, seed = 'movement-entries') {
-  const g = newGame(ASL_TESTBED_MOVEMENT_SCENARIO, seed);
+function load(id: string, seed = 'movement-entries', scenario = ASL_TESTBED_MOVEMENT_SCENARIO) {
+  const g = newGame(scenario, seed);
   let state = g.state;
   for (const a of fixtureActions(g.engine, state, id)) state = g.engine.submit(state, a).state;
   const submit = (s: GameState, a: Record<string, unknown>) => {
@@ -88,6 +89,27 @@ describe('movement wheel entries', () => {
     expect(moveState(g.engine.env(after))).toMatchObject({ hex: 'uO9', dash: { road: 'uO9', to: 'uN9' } });
     // Routes of different cost give the end hex the range.
     expect(dashEndHexes([2, 3].map((cost, i) => ({ road: ['uN8', 'uO9'][i]!, to: 'uN9', cost, badge: '', warning: null })))[0]!.badge).toBe('Dash 2–3 MF · 2 roads');
+  });
+
+  it('dash-bypass: CC3 is reached through the CC4 woods or round them in Bypass; the map lists both ways, and the log names the Bypass (A4.63, A4.31; Q&A to A4.63)', () => {
+    const { g, state, submit, unit } = load('dash-bypass');
+    const s = submit(state, { type: 'move.start', units: [unit(state, 'ge', 'ge.447', 1)] });
+    const env = g.engine.env(s);
+    const cc3 = dashEndHexes(dashTargets(env)).find((e) => e.to === 'uCC3')!;
+    expect([cc3.badge, cc3.routes.map((r) => [r.via, r.bypass ?? null])]).toEqual(['Dash 3–4 MF · 3 ways', [['via BB3 · 3 MF', null], ['via CC4 · 4 MF', null], ['Bypass CC4 along CC4-BB3 · 3 MF', ['uBB3']]]]);
+    const d = g.engine.currentDecision(s)!;
+    const t = g.engine.submit(s, { type: 'move.dash', road: 'uCC4', to: 'uCC3', bypass: ['uBB3'], side: d.owner, decisionId: d.id } as Action);
+    expect(describeEvents(g.engine.env(t.state), t.events).map((l) => l.text).join('\n')).toMatch(/Dash(es)? from BB4 in Bypass of CC4 \(along its hexsides with BB3\) to CC3 \(ASLRB A4\.63, A4\.3\)/);
+    expect(dashEntry(g.engine.env(t.state))).toMatchObject({ label: 'Dashing to CC3' });
+    // In Bypass of CC4 the Dash's only next step is CC3: the panel says so and never offers the woods (A4.63).
+    const ms = moveState(g.engine.env(t.state))!;
+    expect(ms.bypass?.hex).toBe('uCC4');
+    expect(dashBypassLine(ms)).toBe('its next step can only be CC3, the end hex of its Dash (ASLRB A4.63)');
+    const d2 = g.engine.currentDecision(t.state)!;
+    expect(g.engine.validate(t.state, { type: 'move.step', to: 'uCC4', side: d2.owner, decisionId: d2.id } as Action)).toBeTruthy();
+    expect(g.engine.validate(t.state, { type: 'move.step', to: 'uCC3', side: d2.owner, decisionId: d2.id } as Action)).toBeNull();
+    // A stack in Bypass without a Dash keeps the A4.32 line.
+    expect(dashBypassLine({ ...ms, dash: undefined } as typeof ms)).toBeNull();
   });
 
   it.each([false, true])('allows ordinary movement into disrupted enemies (with squad: %s) (#338)', (withSquad) => {
@@ -195,5 +217,110 @@ describe('selected moving stack preview (#354)', () => {
     expect(previewMovingSelection(engine, s, undefined, ['s'])).toBe(s);
     const stepped = act(engine, s, { type: 'move.step', units: ['s'], to: 'yM6' }).state;
     expect(moveState(engine.env(stepped))).toMatchObject({ units: ['s'], allowance: { s: 4 }, spent: { s: 2 } });
+  });
+});
+
+describe('a move ends by itself only once MF were spent (SK1 4.0; ASLRB A4.43)', () => {
+  // A German 4-6-7 holding a MMG (5 PP) and a mortar (5 PP) against IPC 3: 4 - 7 = no MF. It starts to move, then drops.
+  const setup = () =>
+    makeEngine({
+      scenario: { ...RU_VS_GE, firstSide: 'ge' },
+      extra: sk2CoreModules,
+      startPhase: 'MPh',
+      pieces: [
+        { id: 'g', def: 'ge.467', side: 'ge', hex: 'yK5' },
+        { id: 'mmg', def: 'ge.MMG', side: 'ge', heldBy: 'g' },
+        { id: 'mtr', def: 'ge.MTR', side: 'ge', heldBy: 'g' },
+        { id: 'r', def: 'ru.447', side: 'ru', hex: 'yA1' },
+      ],
+    });
+
+  it('an overloaded unit at no MF is not ended: it drops its weapons and moves', () => {
+    const { engine, state } = setup();
+    let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    const ms = () => moveState({ state: s } as never)!;
+    expect(ms().allowance['g']).toBeLessThanOrEqual(0);
+    expect(moveEndsItself(ms(), engine.legalActions(s, 'ge'))).toBe(false);
+    s = act(engine, s, { type: 'move.drop', sw: 'mmg' }).state;
+    expect(ms().allowance['g']).toBe(2);
+    s = act(engine, s, { type: 'move.drop', sw: 'mtr' }).state;
+    expect(ms().allowance['g']).toBe(4);
+    s = act(engine, s, { type: 'move.step', to: 'yK4' }).state;
+    expect(s.pieces['g']!.loc).toMatchObject({ hex: 'yK4' });
+  });
+
+  it('a stack that has spent all its MF ends by itself', () => {
+    const { engine, state } = setup();
+    let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
+    s = act(engine, s, { type: 'move.drop', sw: 'mmg' }).state;
+    for (const to of ['yK4', 'yK3']) s = act(engine, s, { type: 'move.step', to }).state;
+    const ms = moveState({ state: s } as never)!;
+    expect(ms.spent['g']).toBe(ms.allowance['g']);
+    expect(moveEndsItself(ms, engine.legalActions(s, 'ge'))).toBe(true);
+  });
+});
+
+describe('the step on the wheel of the hex a moving stack would enter (SK1 3.3)', () => {
+  // A 9-1 moving from N5; a broken 7-4-7 of its own side in N6 (where it may go), an enemy 4-6-7 in N4 (where it may not).
+  const forces = [
+    { side: 'am', units: [], setup: { kind: 'area' as const, description: 'test', hexes: [] } },
+    { side: 'ge', units: [], setup: { kind: 'area' as const, description: 'test', hexes: [] } },
+  ];
+  const setup = () => {
+    const { engine, state } = makeEngine({
+      scenario: { forces, firstSide: 'am' },
+      startPhase: 'MPh',
+      pieces: [
+        { id: 'l', def: 'am.L91', side: 'am', hex: 'yN5' },
+        { id: 'b', def: 'am.747', side: 'am', hex: 'yN6', tags: { broken: true, dm: true } },
+        { id: 'g', def: 'ge.467', side: 'ge', hex: 'yN4' },
+      ],
+    });
+    const s = act(engine, state, { type: 'move.start', units: ['l'], doubleTime: false, assault: false }).state;
+    const env = engine.env(s);
+    const d = engine.currentDecision(s)!;
+    const legal = engine.legalActions(s, 'am') as unknown as Record<string, unknown>[];
+    const check = (a: Record<string, unknown>) => engine.validate(s, { ...a, side: d.owner, decisionId: d.id } as Action);
+    return { engine, s, env, legal, check, ms: moveState(env)! };
+  };
+
+  it('offers the step into a hex holding other units of its side, with its cost; it moves the stack there', () => {
+    const { engine, s, env, legal, check, ms } = setup();
+    const entry = moveIntoEntry(env, ms, 'yN6', true, legal, check)!;
+    expect(entry).toMatchObject({ label: 'Move into N6 · 1 MF', disabled: null });
+    const t = act(engine, s, { type: 'move.step', to: 'yN6' });
+    expect(t.state.pieces['l']!.loc).toEqual({ kind: 'hex', hex: 'yN6' });
+  });
+
+  it('greys the step where it may not go, with the engine’s reason; nothing for the stack’s own hex or a far hex', () => {
+    const { env, legal, check, ms } = setup();
+    const entry = moveIntoEntry(env, ms, 'yN4', true, legal, check)!;
+    expect(entry.label).toBe('Move into N4');
+    expect(entry.disabled).toBe(check({ type: 'move.step', to: 'yN4' }));
+    expect(entry.disabled).toBeTruthy();
+    expect(moveIntoEntry(env, ms, 'yN5', true, legal, check)).toBeNull();
+    expect(moveIntoEntry(env, ms, 'yN9', false, legal, check)).toBeNull();
+  });
+});
+
+describe('the moving stack\'s exit hint names the ways off the map that are there', () => {
+  it('the hex beyond the edge, or the wheel entry by its label; no control "above" (A2.6)', () => {
+    expect(EXIT_HINT).toContain('click the green hex beyond the map edge');
+    expect(EXIT_HINT).toContain(`right-click the stack and choose ${EXIT_ENTRY}`);
+    expect(EXIT_HINT).not.toMatch(/above/);
+  });
+});
+
+describe('the shellhole hex\'s Open Ground entry on the wheel (ASLRB B2.4, B1.13)', () => {
+  it('beside the two-MF step into Q4: "Move into Q4 (as Open Ground) · 1 MF"; none for the open hex R3', () => {
+    const { g, state, check } = load('shellhole-entry', 'movement-entries', ASL_TESTBED_SHELLHOLES_SCENARIO);
+    const env = g.engine.env(state);
+    const ms = moveState(env)!;
+    const legal = g.engine.legalActions(state, 'ge');
+    expect(moveIntoEntry(env, ms, 'uQ4', true, legal, check(state))).toMatchObject({ label: 'Move into Q4 · 2 MF', disabled: null });
+    expect(shellholeOgEntry(env, ms, 'uQ4', true, legal, check(state))).toMatchObject({ label: 'Move into Q4 (as Open Ground) · 1 MF', disabled: null });
+    expect(shellholeOgEntry(env, ms, 'uQ4', true, legal, check(state))!.hint).toMatch(/FFMO/);
+    expect(shellholeOgEntry(env, ms, 'uR3', true, legal, check(state))).toBeNull();
+    expect(shellholeOgEntry(env, ms, 'uR4', true, legal, check(state))).toBeNull();
   });
 });

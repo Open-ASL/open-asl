@@ -25,9 +25,9 @@ import { noteOriginalDr } from '../common/dice';
  * set up so with the counters, or put there here). It is in the same Location as the units on top for every purpose but TEM
  * and weapon Recovery (B27.13; A2.8: "not considered different Locations"), so stacking, targets, CC, Melee and
  * leadership are untouched and only the rules below read the position:
- * - TEM (B27.3): +2 against any attack but CC and a FT, in place of the hex's positive TEM, together with an Air Burst's
- *   -1 (B13.3), reduced by a firer's elevation advantage (B9.33), never with Height Advantage (B10.31). The +4 against an
- *   OVR or OBA attack waits for vehicle Overrun (D7) and Chapter C1 OBA, neither of which exists here. A vehicle beneath a
+ * - TEM (B27.3): +2 against any attack but CC and a FT (+4 against OBA, C1.52), in place of the hex's positive TEM,
+ *   together with an Air Burst's -1 (B13.3), reduced by a firer's elevation advantage (B9.33), never with Height Advantage
+ *   (B10.31). The +4 against an OVR waits for vehicle Overrun (D7). A vehicle beneath a
  *   trench is HD to Direct Fire ordnance instead of taking the +2 (B27.52, `asl/hullDown.ts`).
  * - Moving in and out (B27.4): one MF paid separately in the hex, after the hex's own cost and any Defensive First Fire
  *   it drew (A8.12 makes the MF a First Fire target of its own); two MF for an A-T Ditch (B27.56); nothing while the
@@ -150,8 +150,9 @@ const trenchToTrench = (env: QueryEnv, from: HexId | null | undefined, to: HexId
 /** The cost of a move between connecting trenches: one MF, two uphill, plus one for SMOKE (B27.54). */
 const trenchMoveCost = (env: QueryEnv, from: HexId, to: HexId) => (levelOf(env, to) > levelOf(env, from) ? 2 : 1) + (inSmoke(env, to) ? 1 : 0);
 
-function placeBeneath(ctx: Ctx, units: PieceId[], hex: HexId, beneath: boolean) {
-  const c = entrenchmentAt(ctx, hex);
+/** Puts `units` beneath the entrenchment of `hex` (or out from beneath it); `kind` names a counter about to be placed there. */
+function placeBeneath(ctx: Ctx, units: PieceId[], hex: HexId, beneath: boolean, kind?: EntKind) {
+  const c = kind ? { kind } : entrenchmentAt(ctx, hex);
   for (const id of [...units].sort()) {
     const p = ctx.state.pieces[id];
     if (!p || p.loc.kind !== 'hex' || p.loc.hex !== hex) continue;
@@ -295,6 +296,23 @@ function nextFortId(env: QueryEnv, side: SideId): string {
 // ---------------------------------------------------------------- B27.4: into and out of the entrenchment during the MPh
 
 /** Why the moving stack may not go beneath (`beneath`) or come out from beneath the entrenchment of its hex as a separate MF (B27.4), or null. */
+/** The moving stack goes beneath (or out from beneath) the entrenchment of its hex, a separate MF expenditure (B27.4). */
+export function entrenchmentMove(ctx: Ctx, beneath: boolean) {
+  const ms = moveState(ctx)!;
+  const hex = ms.hex!;
+  const mf = entrenchmentMf(ctx, hex, ctx.state.attacker);
+  // Leaving makes the units more vulnerable, so Residual FP here attacks them again (A8.2); entering never does.
+  spendInPlace(ctx, ms, mf, beneath ? { ent: true } : { residualDrmHere: null });
+  if (!beneath) {
+    const { ent: _was, ...rest } = moveState(ctx)!;
+    void _was;
+    ctx.emit('sk1.move.state', { state: rest });
+  }
+  placeBeneath(ctx, ms.units, hex, beneath);
+  ctx.emit('asl.entrench.move', { units: ms.units, hex, beneath, mf, phase: 'MPh' });
+  afterMfExpenditure(ctx);
+}
+
 export function entrenchmentMoveIllegal(env: QueryEnv, beneath: boolean): string | null {
   const ms = moveState(env);
   if (!ms || !ms.hex || ms.off) return 'No stack is moving on the map';
@@ -409,6 +427,11 @@ export const aslEntrenchmentsModule: RuleModule = {
           let labor: number | undefined;
           if (success) {
             const c = entrenchmentAt(ctx, hex);
+            // The diggers are beneath the counter as it appears (B27.1): they go beneath first, so that no step of the
+            // transition shows the other side a counter its final view hides. A foxhole beneath the top counter of a stack
+            // he may not inspect is not shown to him (A2.9, A12.16): judged with its occupants still outside it, the new
+            // or newly revealed counter would be shown, then taken away when they went beneath.
+            placeBeneath(ctx, [at.unit, ...(at.director ? [at.director] : [])], hex, true, c ? undefined : 'foxhole');
             if (c) {
               // The new foxhole replaces the 1S counter by a 2S or 3S one (B27.12): a counter created in play is placed
               // openly (only setup may be hidden, A12.33), so a hidden foxhole grown this way is revealed.
@@ -422,7 +445,6 @@ export const aslEntrenchmentsModule: RuleModule = {
             // The Task is achieved: the Labor counters for it come off (B24.8), failures earlier in this attempt included.
             for (const p of personnelAt(ctx, a.loc, side)) if (parseLabor(p.tags['labor'])?.task === `entrench:${a.loc}`) setTags(ctx, p.id, { labor: null });
             failed.length = 0;
-            placeBeneath(ctx, [at.unit, ...(at.director ? [at.director] : [])], hex, true);
           } else {
             labor = Math.max(-2, entrenchLabor(ctx, a.loc, joint) - 1);
             failed.push({ unit: at.unit, labor });
@@ -446,21 +468,7 @@ export const aslEntrenchmentsModule: RuleModule = {
         return entrenchmentMoveIllegal(env, beneath) ? [] : [{ type: 'move.entrenchment', beneath }];
       },
       validate: (env, a) => entrenchmentMoveIllegal(env, a.beneath),
-      resolve(ctx, a) {
-        const ms = moveState(ctx)!;
-        const hex = ms.hex!;
-        const mf = entrenchmentMf(ctx, hex, ctx.state.attacker);
-        // Leaving makes the units more vulnerable, so Residual FP here attacks them again (A8.2); entering never does.
-        spendInPlace(ctx, ms, mf, a.beneath ? { ent: true } : { residualDrmHere: null });
-        if (!a.beneath) {
-          const { ent: _was, ...rest } = moveState(ctx)!;
-          void _was;
-          ctx.emit('sk1.move.state', { state: rest });
-        }
-        placeBeneath(ctx, ms.units, hex, a.beneath);
-        ctx.emit('asl.entrench.move', { units: ms.units, hex, beneath: a.beneath, mf, phase: 'MPh' });
-        afterMfExpenditure(ctx);
-      },
+      resolve: (ctx, a) => entrenchmentMove(ctx, a.beneath),
     });
 
     // A stack starts beneath the entrenchment when its units are (B27.4: it leaves for the exit MF).
@@ -743,7 +751,7 @@ export const aslEntrenchmentsModule: RuleModule = {
       label: ({ attack, unit }, env) => {
         const p = pieceOf(env, unit);
         const c = p.loc.kind === 'hex' ? entrenchmentAt(env, p.loc.hex) : null;
-        const notes = [`+2 TEM (${c ? entName(c) : 'entrenchment'})`];
+        const notes = [`+${attack.ordnance?.oba ? 4 : 2} TEM (${c ? entName(c) : 'entrenchment'}${attack.ordnance?.oba ? ' vs OBA' : ''})`];
         const hex = hexOfLoc(attack.target);
         const tem = env.query('hex.tem', { hex: attack.target }, 0);
         if (!attack.ordnance?.airBurst && tem > 0) notes.push(`not with the +${tem} ${terrainOf(env, hex).name} TEM`);
@@ -761,9 +769,9 @@ export const aslEntrenchmentsModule: RuleModule = {
       apply(v, { attack, unit }, env) {
         const hex = hexOfLoc(attack.target);
         const tem = env.query('hex.tem', { hex: attack.target }, 0);
-        // The +4 against an OVR or OBA attack (B27.3) waits for vehicle Overrun (D7) and Chapter C1 OBA (radios, Battery
-        // Access, FFE): neither attack exists here. A scenario's off-board mortar special rule is no C1 OBA and takes the +2.
-        let drm = v + 2 - Math.max(0, elevationReduction(env, attack, hex));
+        // +4 against an OBA attack (B27.3, C1.52); the OVR's +4 waits for vehicle Overrun (D7). A scenario's off-board mortar
+        // special rule is no C1 OBA and takes the +2.
+        let drm = v + (attack.ordnance?.oba ? 4 : 2) - Math.max(0, elevationReduction(env, attack, hex));
         // Not cumulative with other positive TEM (B27.3); an Air Burst's -1 stays (B13.3), as does FFNAM (A8.2's example).
         if (!attack.ordnance?.airBurst) drm -= Math.max(0, tem);
         // No Height Advantage against a unit with a positive TEM (B10.31): the +1 was added for an Open Ground hex.

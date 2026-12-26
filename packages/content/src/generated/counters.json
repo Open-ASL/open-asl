@@ -252,6 +252,36 @@
   "leadership": 1,
   "selfRally": true
  },
+ "ru.L100c": {
+  "id": "ru.L100c",
+  "nationality": "ru",
+  "kind": "leader",
+  "morale": 10,
+  "brokenMorale": 10,
+  "leadership": 0,
+  "selfRally": true,
+  "commissar": true
+ },
+ "ru.L90c": {
+  "id": "ru.L90c",
+  "nationality": "ru",
+  "kind": "leader",
+  "morale": 9,
+  "brokenMorale": 9,
+  "leadership": 0,
+  "selfRally": true,
+  "commissar": true
+ },
+ "ru.L8p1c": {
+  "id": "ru.L8p1c",
+  "nationality": "ru",
+  "kind": "leader",
+  "morale": 8,
+  "brokenMorale": 8,
+  "leadership": 1,
+  "selfRally": true,
+  "commissar": true
+ },
  "am.337h.ae": {
   "id": "am.337h.ae",
   "nationality": "am",
@@ -1041,7 +1071,7 @@
   "fp": 2,
   "range": 4,
   "morale": 8,
-  "brokenMorale": 7,
+  "brokenMorale": 6,
   "selfRally": false,
   "assaultFire": false,
   "elrExempt": false
@@ -1054,7 +1084,7 @@
   "fp": 4,
   "range": 5,
   "morale": 8,
-  "brokenMorale": 8,
+  "brokenMorale": 7,
   "selfRally": false,
   "assaultFire": false,
   "smoke": 3,
@@ -1069,7 +1099,7 @@
   "fp": 2,
   "range": 4,
   "morale": 8,
-  "brokenMorale": 7,
+  "brokenMorale": 6,
   "selfRally": false,
   "assaultFire": false,
   "elrExempt": false,
@@ -1083,7 +1113,7 @@
   "fp": 2,
   "range": 3,
   "morale": 7,
-  "brokenMorale": 6,
+  "brokenMorale": 5,
   "selfRally": false,
   "assaultFire": false,
   "elrExempt": false,
@@ -1097,7 +1127,7 @@
   "fp": 2,
   "range": 2,
   "morale": 7,
-  "brokenMorale": 6,
+  "brokenMorale": 5,
   "selfRally": false,
   "assaultFire": false,
   "elrExempt": false
@@ -1110,7 +1140,7 @@
   "fp": 4,
   "range": 5,
   "morale": 8,
-  "brokenMorale": 8,
+  "brokenMorale": 7,
   "selfRally": false,
   "assaultFire": false,
   "smoke": 1,
@@ -1126,7 +1156,7 @@
   "fp": 4,
   "range": 5,
   "morale": 7,
-  "brokenMorale": 7,
+  "brokenMorale": 6,
   "selfRally": false,
   "assaultFire": false,
   "elrExempt": false,
@@ -1141,11 +1171,70 @@
   "fp": 4,
   "range": 3,
   "morale": 7,
-  "brokenMorale": 7,
+  "brokenMorale": 6,
   "selfRally": false,
   "assaultFire": false,
   "elrExempt": false,
   "reducesTo": "al.227h"
+ },
+ "al.248h.po": {
+  "id": "al.248h.po",
+  "nationality": "al",
+  "kind": "hs",
+  "quality": "E",
+  "fp": 2,
+  "range": 4,
+  "morale": 8,
+  "brokenMorale": 7,
+  "selfRally": false,
+  "assaultFire": false,
+  "elrExempt": false,
+  "elrReplacement": "al.237h.po"
+ },
+ "al.237h.po": {
+  "id": "al.237h.po",
+  "nationality": "al",
+  "kind": "hs",
+  "quality": "1",
+  "fp": 2,
+  "range": 3,
+  "morale": 7,
+  "brokenMorale": 6,
+  "selfRally": false,
+  "assaultFire": false,
+  "elrExempt": false,
+  "elrReplacement": "al.227h"
+ },
+ "al.458.po": {
+  "id": "al.458.po",
+  "nationality": "al",
+  "kind": "squad",
+  "quality": "E",
+  "fp": 4,
+  "range": 5,
+  "morale": 8,
+  "brokenMorale": 8,
+  "selfRally": false,
+  "assaultFire": true,
+  "smoke": 1,
+  "elrExempt": false,
+  "reducesTo": "al.248h.po",
+  "elrReplacement": "al.457.po"
+ },
+ "al.457.po": {
+  "id": "al.457.po",
+  "nationality": "al",
+  "kind": "squad",
+  "quality": "1",
+  "fp": 4,
+  "range": 5,
+  "morale": 7,
+  "brokenMorale": 7,
+  "selfRally": false,
+  "assaultFire": true,
+  "elrExempt": false,
+  "reducesTo": "al.237h.po",
+  "elrReplacement": "al.437"
  },
  "al.L103": {
   "id": "al.L103",
@@ -2376,7 +2465,7 @@
   "fp": 2,
   "range": 4,
   "morale": 8,
-  "brokenMorale": 8,
+  "brokenMorale": 7,
   "selfRally": false,
   "assaultFire": false,
   "elrExempt": true
@@ -2496,6 +2585,19 @@
   "fp": 2,
   "range": 2,
   "morale": 8,
+  "brokenMorale": 7,
+  "selfRally": true,
+  "assaultFire": false,
+  "elrExempt": true
+ },
+ "al.228c.po": {
+  "id": "al.228c.po",
+  "nationality": "al",
+  "kind": "crew",
+  "quality": "E",
+  "fp": 2,
+  "range": 2,
+  "morale": 8,
   "brokenMorale": 8,
   "selfRally": true,
   "assaultFire": false,
@@ -2509,7 +2611,7 @@
   "fp": 1,
   "range": 2,
   "morale": 7,
-  "brokenMorale": 7,
+  "brokenMorale": 6,
   "selfRally": true,
   "assaultFire": false,
   "elrExempt": true
@@ -2648,7 +2750,8 @@
      }
     ]
    }
-  ]
+  ],
+  "ir": true
  },
  "ru.AT45L": {
   "id": "ru.AT45L",
@@ -2813,7 +2916,8 @@
      }
     ]
    }
-  ]
+  ],
+  "hd": true
  },
  "ru.AR76L": {
   "id": "ru.AR76L",
@@ -2949,7 +3053,8 @@
      }
     ]
    }
-  ]
+  ],
+  "mCircled": true
  },
  "ru.AR152s": {
   "id": "ru.AR152s",
@@ -2968,7 +3073,8 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "mCircled": true
  },
  "ru.AA85L": {
   "id": "ru.AA85L",
@@ -2988,7 +3094,8 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "mCircled": true
  },
  "am.MTR81s": {
   "id": "am.MTR81s",
@@ -3040,7 +3147,21 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "specialAmmo": [
+   {
+    "kind": "CANISTER",
+    "steps": [
+     {
+      "n": 7,
+      "from": {
+       "year": 1942,
+       "month": 8
+      }
+     }
+    ]
+   }
+  ]
  },
  "am.AT57L": {
   "id": "am.AT57L",
@@ -3217,8 +3338,21 @@
       "n": 6
      }
     ]
+   },
+   {
+    "kind": "CANISTER",
+    "steps": [
+     {
+      "n": 7,
+      "from": {
+       "year": 1944
+      }
+     }
+    ],
+    "theater": "PTO"
    }
-  ]
+  ],
+  "mCircled": true
  },
  "am.AR155_": {
   "id": "am.AR155_",
@@ -3254,7 +3388,8 @@
      }
     ]
    }
-  ]
+  ],
+  "mCircled": true
  },
  "am.AA37L": {
   "id": "am.AA37L",
@@ -3295,7 +3430,9 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "mCircled": true,
+  "nm": true
  },
  "br.MTR76s": {
   "id": "br.MTR76s",
@@ -3338,7 +3475,12 @@
      }
     ]
    }
-  ]
+  ],
+  "ir": {
+   "from": {
+    "year": 1942
+   }
+  }
  },
  "br.MTR76": {
   "id": "br.MTR76",
@@ -3378,7 +3520,8 @@
      }
     ]
    }
-  ]
+  ],
+  "ir": true
  },
  "br.AT40L": {
   "id": "br.AT40L",
@@ -3398,7 +3541,26 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "lf": {
+   "rof": 2,
+   "b": 11,
+   "mount": "NT",
+   "tkUnlimbered": true
+  },
+  "portee": {
+   "vehicles": [
+    "br.cwt30"
+   ],
+   "from": {
+    "year": 1941
+   },
+   "to": {
+    "year": 1943,
+    "month": 8
+   },
+   "fire": false
+  }
  },
  "br.AT57L": {
   "id": "br.AT57L",
@@ -3457,7 +3619,20 @@
     ],
     "theater": "ETO"
    }
-  ]
+  ],
+  "portee": {
+   "vehicles": [
+    "br.ton3"
+   ],
+   "from": {
+    "year": 1941
+   },
+   "to": {
+    "year": 1943,
+    "month": 8
+   },
+   "fire": true
+  }
  },
  "br.AT7625": {
   "id": "br.AT7625",
@@ -3478,7 +3653,8 @@
   },
   "b": 11,
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "mCircled": true
  },
  "br.AT76LL": {
   "id": "br.AT76LL",
@@ -3530,7 +3706,8 @@
      }
     ]
    }
-  ]
+  ],
+  "mCircled": true
  },
  "br.AR75": {
   "id": "br.AR75",
@@ -3559,7 +3736,20 @@
      }
     ]
    }
-  ]
+  ],
+  "portee": {
+   "vehicles": [
+    "br.ton3"
+   ],
+   "from": {
+    "year": 1941
+   },
+   "to": {
+    "year": 1943,
+    "month": 8
+   },
+   "fire": false
+  }
  },
  "br.AR88": {
   "id": "br.AR88",
@@ -3588,7 +3778,11 @@
      }
     ]
    }
-  ]
+  ],
+  "lf": {
+   "mount": "NT",
+   "tkUnlimbered": true
+  }
  },
  "br.AA40L": {
   "id": "br.AA40L",
@@ -3609,7 +3803,12 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "lf": {
+   "rof": 2,
+   "mount": "360",
+   "tkUnlimbered": true
+  }
  },
  "ge.MTR81s": {
   "id": "ge.MTR81s",
@@ -3641,7 +3840,8 @@
      }
     ]
    }
-  ]
+  ],
+  "ir": true
  },
  "ge.AT37L": {
   "id": "ge.AT37L",
@@ -3700,7 +3900,20 @@
      }
     ]
    }
-  ]
+  ],
+  "portee": {
+   "vehicles": [
+    "ge.opel"
+   ],
+   "from": {
+    "year": 1941
+   },
+   "to": {
+    "year": 1943,
+    "month": 8
+   },
+   "fire": true
+  }
  },
  "ge.AT50L": {
   "id": "ge.AT50L",
@@ -3824,7 +4037,14 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "mCircled": true,
+  "lf": {
+   "barrel": "L",
+   "rof": 1,
+   "b": 11,
+   "mount": "360"
+  }
  },
  "ge.AT88NT": {
   "id": "ge.AT88NT",
@@ -3844,7 +4064,8 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "mCircled": true
  },
  "ge.INF75": {
   "id": "ge.INF75",
@@ -3911,7 +4132,8 @@
      }
     ]
    }
-  ]
+  ],
+  "mCircled": true
  },
  "ge.AA20L4": {
   "id": "ge.AA20L4",
@@ -3933,7 +4155,12 @@
   },
   "b": 11,
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "lf": {
+   "rof": 2,
+   "b": 10,
+   "mount": "NT"
+  }
  },
  "ge.AA20L6": {
   "id": "ge.AA20L6",
@@ -3954,7 +4181,12 @@
    "ap": true
   },
   "repair": 1,
-  "removeOnRepair6": true
+  "removeOnRepair6": true,
+  "lf": {
+   "rof": 2,
+   "b": 11,
+   "mount": "NT"
+  }
  },
  "ge.AA2020": {
   "id": "ge.AA2020",
@@ -4072,7 +4304,13 @@
      }
     ]
    }
-  ]
+  ],
+  "mCircled": true,
+  "lf": {
+   "rof": 1,
+   "b": 11,
+   "mount": "360"
+  }
  },
  "ge.AA88LL41": {
   "id": "ge.AA88LL41",
@@ -4118,7 +4356,14 @@
      }
     ]
    }
-  ]
+  ],
+  "mCircled": true,
+  "lf": {
+   "barrel": "L",
+   "rof": 1,
+   "b": 10,
+   "mount": "NT"
+  }
  },
  "ja.AT47L": {
   "id": "ja.AT47L",
@@ -4187,7 +4432,8 @@
      }
     ]
    }
-  ]
+  ],
+  "hd": true
  },
  "it.AT47": {
   "id": "it.AT47",
@@ -4331,7 +4577,8 @@
      }
     ]
    }
-  ]
+  ],
+  "mCircled": true
  },
  "ge.LMG": {
   "id": "ge.LMG",
@@ -4919,7 +5166,8 @@
       }
      ]
     }
-   ]
+   ],
+   "ir": true
   },
   "fp": 0,
   "range": 45,
@@ -4946,7 +5194,12 @@
       }
      ]
     }
-   ]
+   ],
+   "ir": {
+    "from": {
+     "year": 1942
+    }
+   }
   },
   "fp": 0,
   "range": 11,
@@ -5016,7 +5269,8 @@
       }
      ]
     }
-   ]
+   ],
+   "ir": true
   },
   "fp": 0,
   "range": 16,
@@ -5083,7 +5337,17 @@
     6,
     4
    ],
-   "tk": 16
+   "tk": 16,
+   "specialAmmo": [
+    {
+     "kind": "WP",
+     "steps": [
+      {
+       "n": 6
+      }
+     ]
+    }
+   ]
   }
  },
  "ge.PSK": {
@@ -5143,6 +5407,44 @@
     4
    ],
    "tk": 31
+  }
+ },
+ "ge.PFk": {
+  "id": "ge.PFk",
+  "nationality": "ge",
+  "kind": "sw",
+  "type": "PF",
+  "fp": 12,
+  "range": 1,
+  "pp": 0,
+  "latw": {
+   "th": [
+    10,
+    8
+   ],
+   "tk": 22
+  }
+ },
+ "ru.MOLP": {
+  "id": "ru.MOLP",
+  "nationality": "ru",
+  "kind": "sw",
+  "type": "MOLP",
+  "fp": 4,
+  "range": 4,
+  "pp": 2,
+  "x": 12,
+  "b": 11,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "latw": {
+   "th": [
+    10,
+    9,
+    8,
+    6,
+    4
+   ]
   }
  },
  "ru.T34M43": {
@@ -5823,6 +6125,7 @@
    }
   ],
   "cs": 5,
+  "csRed": true,
   "note": 50,
   "ceDrm": 2,
   "crewMorale": 8,
@@ -6114,7 +6417,8 @@
       }
      ]
     }
-   ]
+   ],
+   "noIntensive": true
   },
   "mg": {
    "bmg": 2,
@@ -6203,7 +6507,8 @@
    "ammo": {
     "he": true,
     "ap": true
-   }
+   },
+   "noIntensive": true
   },
   "mg": {
    "bmg": 1,
@@ -6630,6 +6935,7 @@
    }
   ],
   "cs": 6,
+  "csRed": true,
   "note": 11,
   "ceDrm": 2,
   "crewMorale": 7,
@@ -6712,6 +7018,7 @@
    }
   ],
   "cs": 5,
+  "csRed": true,
   "note": 12,
   "ceDrm": 2,
   "crewMorale": 7,
@@ -6862,7 +7169,17 @@
    "ammo": {
     "he": true,
     "ap": true
-   }
+   },
+   "specialAmmo": [
+    {
+     "kind": "CANISTER",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    }
+   ]
   },
   "mg": {
    "bmg": 2,
@@ -7514,7 +7831,17 @@
    "ammo": {
     "he": true,
     "ap": true
-   }
+   },
+   "specialAmmo": [
+    {
+     "kind": "CANISTER",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    }
+   ]
   },
   "mg": {
    "cmg": 4,
@@ -7531,6 +7858,755 @@
   "openTopped": true,
   "ceDrm": 2,
   "crewMorale": 7,
+  "cvp": 0
+ },
+ "ge.537": {
+  "id": "ge.537",
+  "nationality": "ge",
+  "kind": "squad",
+  "quality": "2",
+  "fp": 5,
+  "range": 3,
+  "morale": 7,
+  "brokenMorale": 7,
+  "selfRally": false,
+  "assaultFire": true,
+  "sprayingFire": true,
+  "smoke": 1,
+  "elrExempt": false,
+  "reducesTo": "ge.237h.vg"
+ },
+ "ge.237h.vg": {
+  "id": "ge.237h.vg",
+  "nationality": "ge",
+  "kind": "hs",
+  "quality": "2",
+  "fp": 2,
+  "range": 3,
+  "morale": 7,
+  "brokenMorale": 6,
+  "selfRally": false,
+  "assaultFire": false,
+  "elrExempt": false
+ },
+ "ge.468.s": {
+  "id": "ge.468.s",
+  "nationality": "ge",
+  "kind": "squad",
+  "quality": "1",
+  "fp": 4,
+  "range": 6,
+  "morale": 8,
+  "brokenMorale": 9,
+  "selfRally": false,
+  "assaultFire": false,
+  "sprayingFire": true,
+  "smoke": 2,
+  "elrExempt": true,
+  "reducesTo": "ge.248h.s"
+ },
+ "ge.Radio": {
+  "id": "ge.Radio",
+  "nationality": "ge",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 8
+    }
+   ]
+  }
+ },
+ "ge.Phone": {
+  "id": "ge.Phone",
+  "nationality": "ge",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "ru.Radio": {
+  "id": "ru.Radio",
+  "nationality": "ru",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 6
+    },
+    {
+     "n": 7,
+     "from": {
+      "year": 1942,
+      "month": 7
+     }
+    },
+    {
+     "n": 8,
+     "from": {
+      "year": 1943,
+      "month": 7
+     }
+    }
+   ]
+  }
+ },
+ "ru.Phone": {
+  "id": "ru.Phone",
+  "nationality": "ru",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "am.Radio": {
+  "id": "am.Radio",
+  "nationality": "am",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 8
+    }
+   ]
+  }
+ },
+ "am.Phone": {
+  "id": "am.Phone",
+  "nationality": "am",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "br.Radio": {
+  "id": "br.Radio",
+  "nationality": "br",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 8
+    }
+   ]
+  }
+ },
+ "br.Phone": {
+  "id": "br.Phone",
+  "nationality": "br",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "it.Radio": {
+  "id": "it.Radio",
+  "nationality": "it",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 8
+    }
+   ]
+  }
+ },
+ "it.Phone": {
+  "id": "it.Phone",
+  "nationality": "it",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "fr.Radio": {
+  "id": "fr.Radio",
+  "nationality": "fr",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 7
+    }
+   ]
+  }
+ },
+ "fr.Phone": {
+  "id": "fr.Phone",
+  "nationality": "fr",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "fi.Radio": {
+  "id": "fi.Radio",
+  "nationality": "fi",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 8
+    }
+   ]
+  }
+ },
+ "fi.Phone": {
+  "id": "fi.Phone",
+  "nationality": "fi",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "ax.Radio": {
+  "id": "ax.Radio",
+  "nationality": "ax",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 7
+    }
+   ]
+  }
+ },
+ "ax.Phone": {
+  "id": "ax.Phone",
+  "nationality": "ax",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "al.Radio": {
+  "id": "al.Radio",
+  "nationality": "al",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 7
+    }
+   ]
+  }
+ },
+ "al.Phone": {
+  "id": "al.Phone",
+  "nationality": "al",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "ja.Radio": {
+  "id": "ja.Radio",
+  "nationality": "ja",
+  "kind": "sw",
+  "type": "Radio",
+  "fp": 0,
+  "range": 0,
+  "pp": 1,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "contact": {
+   "steps": [
+    {
+     "n": 8
+    }
+   ]
+  }
+ },
+ "ja.Phone": {
+  "id": "ja.Phone",
+  "nationality": "ja",
+  "kind": "sw",
+  "type": "Phone",
+  "fp": 0,
+  "range": 0,
+  "pp": 0,
+  "x": 12,
+  "contact": {
+   "steps": [
+    {
+     "n": 11
+    }
+   ]
+  }
+ },
+ "ge.RCL75s": {
+  "id": "ge.RCL75s",
+  "nationality": "ge",
+  "kind": "gun",
+  "type": "RCL",
+  "caliber": 75,
+  "barrel": "*",
+  "rof": 1,
+  "m": 11,
+  "targetSize": "small",
+  "mount": "360",
+  "qsu": true,
+  "gunshield": false,
+  "ammo": {
+   "he": true,
+   "ap": false
+  },
+  "b": 11,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "specialAmmo": [
+   {
+    "kind": "HEAT",
+    "steps": [
+     {
+      "n": 6
+     }
+    ]
+   }
+  ]
+ },
+ "ge.RCL105": {
+  "id": "ge.RCL105",
+  "nationality": "ge",
+  "kind": "gun",
+  "type": "RCL",
+  "caliber": 105,
+  "barrel": "*",
+  "m": 10,
+  "targetSize": "normal",
+  "mount": "360",
+  "qsu": true,
+  "gunshield": false,
+  "ammo": {
+   "he": true,
+   "ap": false
+  },
+  "b": 11,
+  "repair": 1,
+  "removeOnRepair6": true,
+  "specialAmmo": [
+   {
+    "kind": "SMOKE",
+    "steps": [
+     {
+      "n": 6
+     }
+    ]
+   },
+   {
+    "kind": "HEAT",
+    "steps": [
+     {
+      "n": 6
+     }
+    ]
+   }
+  ]
+ },
+ "am.RCL57": {
+  "id": "am.RCL57",
+  "nationality": "am",
+  "kind": "sw",
+  "type": "RCL",
+  "ordnance": {
+   "caliber": 57,
+   "specialAmmo": [
+    {
+     "kind": "WP",
+     "steps": [
+      {
+       "n": 6
+      }
+     ]
+    },
+    {
+     "kind": "HEAT",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    }
+   ]
+  },
+  "fp": 0,
+  "range": 0,
+  "pp": 3,
+  "rof": 1,
+  "b": 11,
+  "repair": 1,
+  "removeOnRepair6": true
+ },
+ "am.RCL75": {
+  "id": "am.RCL75",
+  "nationality": "am",
+  "kind": "sw",
+  "type": "RCL",
+  "ordnance": {
+   "caliber": 75,
+   "specialAmmo": [
+    {
+     "kind": "WP",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    },
+    {
+     "kind": "HEAT",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    }
+   ]
+  },
+  "fp": 0,
+  "range": 0,
+  "pp": 5,
+  "rof": 1,
+  "repair": 1,
+  "removeOnRepair6": true
+ },
+ "ge.opel": {
+  "id": "ge.opel",
+  "nationality": "ge",
+  "name": "Opel 6700",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "unarmored": true,
+  "pp": 21,
+  "tow": 7,
+  "mp": 28,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "normal",
+  "mg": {},
+  "cs": 6,
+  "csPassengersOnly": true,
+  "note": 96,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.sdkfz7": {
+  "id": "ge.sdkfz7",
+  "nationality": "ge",
+  "name": "SdKfz 7",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "halftrack",
+  "unarmored": true,
+  "pp": 19,
+  "tow": 4,
+  "mp": 17,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "normal",
+  "mg": {},
+  "cs": 6,
+  "csPassengersOnly": true,
+  "note": 98,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.sdkfz11": {
+  "id": "ge.sdkfz11",
+  "nationality": "ge",
+  "name": "SdKfz 11",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "halftrack",
+  "unarmored": true,
+  "pp": 16,
+  "tow": 6,
+  "mp": 18,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "mg": {},
+  "cs": 5,
+  "csPassengersOnly": true,
+  "note": 99,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ru.ZIS5": {
+  "id": "ru.ZIS5",
+  "nationality": "ru",
+  "name": "ZIS-5",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "unarmored": true,
+  "pp": 29,
+  "tow": 4,
+  "mp": 21,
+  "groundPressure": "high",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "normal",
+  "mg": {},
+  "cs": 7,
+  "csPassengersOnly": true,
+  "note": 47,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "am.ton212": {
+  "id": "am.ton212",
+  "nationality": "am",
+  "name": "2-1/2 ton truck",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "unarmored": true,
+  "pp": 29,
+  "tow": 5,
+  "mp": 28,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "normal",
+  "mg": {},
+  "cs": 7,
+  "csPassengersOnly": true,
+  "note": 57,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "br.cwt15": {
+  "id": "br.cwt15",
+  "nationality": "br",
+  "name": "15-cwt Truck",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "unarmored": true,
+  "pp": 14,
+  "tow": 9,
+  "mp": 26,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "mg": {},
+  "cs": 5,
+  "csPassengersOnly": true,
+  "note": 81,
+  "ceDrm": 2,
+  "crewMorale": 8,
   "cvp": 0
  }
 }

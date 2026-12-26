@@ -3,12 +3,13 @@ import { defOf, isVehicleDef, otherSide, personnelAt, statics, vehiclesAt } from
 import { adjacentFor, hexOfLoc, isGroundLoc, locOf, parseLoc, type AdjacentPurpose, type LocId } from '../common/location';
 import { cornerBetween, mod6, sideToward } from '../common/hexCorners';
 import { gunHeldBy, isBroken, isGoodOrder, mmc, pieceOf, smc } from '../sk1/status';
-import { storedControl as controlStateOf, type ControlState } from '../sk1/scenario';
+import { controlDenies, controlGains, storedControl as controlStateOf, type ControlState } from '../sk1/scenario';
 import { FP, buildAttack, directorsOf, type ApplyResultFn, type AttackResolvedFn, type FireAttackCtx, type FireDeclaration, type FireMode, type ResolveFireFn } from '../sk1/fire';
 import { eliminate } from '../sk1/morale';
 import type { ShotCtx } from '../sk2/ordnance';
 import { gun } from '../sk1/status';
 import type { IftResult } from '../common/statics';
+import { tkNumber } from '../sk3/toKill';
 import { sw } from '../sk1/status';
 import { T2, isHidden, ordnanceOf } from '../sk2/status';
 import { revealUnit } from '../sk2/hip';
@@ -214,7 +215,7 @@ export function pillboxOrdnanceDm(env: QueryEnv, pb: FortRecord, o: { fromHex: H
   if (apType(o.ammo) && o.weapon) {
     const w = env.state.pieces[o.weapon];
     const def = w ? ordnanceOf(env, w) : null;
-    const tk = def ? statics(env).tables.toKill(def, o.ammo as 'AP' | 'APCR' | 'APDS', o.range ?? 1) : null;
+    const tk = def ? tkNumber(env, def, o.ammo as 'AP' | 'APCR' | 'APDS', o.range ?? 1) : null;
     apIgnores = tk !== null && tk > 2 * dm;
   }
   return { dm, through, apIgnores };
@@ -942,7 +943,7 @@ export const aslPillboxesModule: RuleModule = {
     };
     for (const event of ['sk1.fire.attack', 'sk1.fire.noLos', 'sk1.fire.noDr'])
       r.on<{ attack: { parts: PieceId[] } }>({ id: `asl.pb.known.${event}`, event, handler: (ctx, ev) => fromWithin(ctx, ev.payload.attack.parts) });
-    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos'])
+    for (const event of ['sk2.ordnance.shot', 'sk2.ordnance.noLos', 'sk2.ordnance.canister'])
       r.on<{ weapon: PieceId }>({ id: `asl.pb.known.${event}`, event, handler: (ctx, ev) => fromWithin(ctx, [ev.payload.weapon]) });
     r.on<{ hex: HexId; key: string; value: unknown }>({
       id: 'asl.pb.known.smoke',
@@ -1111,9 +1112,11 @@ export const aslPillboxesModule: RuleModule = {
         for (const pb of pbs) {
           const loc = pillboxLoc(pb.hex);
           if (locations[loc] === undefined) locations[loc] = pb.side;
-          const here = Object.values(env.state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === pb.hex && (!!mmc(env, p) || !!smc(env, p)));
+          // "occupying the hex with an armed Good Order Infantry MMC while the hex is devoid of armed enemy ground units"
+          // (A26.132): who gains and who denies the hex, as for any hex.
+          const here = Object.values(env.state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === pb.hex && controlDenies(env, p, 'hex'));
           const sides = new Set(here.map((p) => p.side));
-          const good = here.filter((p) => !!mmc(env, p) && isGoodOrder(env, p) && !isBroken(p));
+          const good = here.filter((p) => controlGains(env, p, 'hex'));
           if (sides.size !== 1 || !good.length) continue;
           const side = good[0]!.side;
           const want = locations[loc] === side ? side : prev.hexes[pb.hex];

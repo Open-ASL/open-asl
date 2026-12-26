@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState, RuleModule } from '@asl/engine';
-import { CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, hasLos, inspectionCounters, knownEnemyUnits, piecesModule, redactState, turnModule, viewMemo } from '../../src';
+import { CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, hasLos, inspectionCounters, knownEnemyUnits, piecesModule, redactState, stackTopIllegal, turnModule, viewMemo } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -42,6 +42,23 @@ describe('A12.16 Right of Inspection', () => {
     expect(JSON.stringify(ge)).not.toMatch(/"(r1|r2|rl)"/);
     // The owner sees his own stack whole.
     expect(ids(redactState(engine, state, 'ru'))).toEqual(['L1', 'r1', 'r2', 'rl']);
+  });
+
+  it('in Melee: the units sharing the enemy\'s Location are shown whole to him, though Melee leaves him no Good Order unit (A11.19, A.7, A12.16)', () => {
+    // The German 4-6-7 in the Russian stack's Location, both held in Melee: no German unit is in Good Order (A.7), yet a unit
+    // in CC reveals itself before CC attacks are declared there (A11.19), and the German must be able to name each target.
+    const melee = { zK5: { melee: true } };
+    const { engine, state } = bed([G('g1', 'zK5'), G('g2', 'zK2')], { hexMarkers: melee });
+    expect(ids(redactState(engine, state, 'ge'))).toEqual(['L1', 'r1', 'r2', 'rl']);
+    expect(ids(redactState(engine, state, null))).toEqual(['L1', 'r1', 'r2', 'rl']);
+    // Out of Melee and of the LOS (the woods), the same German sees the top counter only.
+    const { engine: e2, state: s2 } = bed([G('g2', 'zK2')]);
+    expect(ids(redactState(e2, s2, 'ge'))).toEqual(['?u:ru:zK5', 'L1']);
+  });
+
+  it('in CC (a CC counter, not yet Melee): the same (A11.19)', () => {
+    const { engine, state } = bed([G('g1', 'zK5', { broken: true })], { hexMarkers: { zK5: { cc: true } } });
+    expect(ids(redactState(engine, state, 'ge'))).toEqual(['L1', 'r1', 'r2', 'rl']);
   });
 
   it('the top counter shows with the weapons it possesses: a SW sits on top of its possessor (A4.43)', () => {
@@ -172,5 +189,144 @@ describe('A12.16 the top counter is the owner\'s to choose ("Put on top")', () =
     expect(put(engine, s, 'h1').why).toMatch(/hidden/);
     expect(put(engine, s, 'rl').why).toMatch(/Only a unit/);
     expect(put(engine, s, 'g1').why).toBe(put(engine, s, 'nosuch').why);
+  });
+});
+
+describe('A2.9, A12.16: an entrenchment counter is part of the stack (B27.1: the units in it beneath it, the others above)', () => {
+  /** An open Russian 2S foxhole in zK5 (placed during play: A12.33 hides only counters set up hidden). */
+  const foxhole = (side = 'ru'): RuleModule => ({
+    id: 'test.foxhole',
+    install(r) {
+      r.setup({ id: 'test.foxhole', run: (ctx) => ctx.emit('asl.fort.placed', { side, counters: [{ id: `${side}.fort1`, side, kind: 'foxhole', hex: 'zK5', hidden: false, capacity: 2 }] }) });
+    },
+  });
+  const IN = { pos: { ent: 'foxhole' as const } };
+  const fbed = (ru: PieceSpec[], o: { phase?: string; owner?: string; terrain?: Record<string, { terrain: string }> } = {}) =>
+    makeEngine({ board: 'z', scenario: SIDES, modules: ASL, startPhase: o.phase ?? 'PFPh', counters: { [CZ_DEF_ID]: CZ_DEF }, terrain: o.terrain ?? WOODS, pieces: [...ru, G('g1', 'zK2')], extra: [foxhole(o.owner)] });
+  const forts = (s: GameState) => ((s.ext['asl.fortifications'] as { counters: { id: string }[] } | undefined)?.counters ?? []).map((c) => c.id);
+  const put = (engine: Engine, s: GameState, unit: string) => stackTopIllegal(engine.env(s), 'ru', unit);
+
+  it('a leader outside a foxhole with a squad in it: the German sees the leader and a height of three, not the foxhole; in his LOS, everything', () => {
+    const ru: PieceSpec[] = [{ id: 'L1', def: 'ru.L91', side: 'ru', hex: 'zK5' }, { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5', ...IN }, { id: 'rl', def: 'ru.LMG', side: 'ru', heldBy: 'r1' }];
+    const { engine, state } = fbed(ru);
+    for (const viewer of ['ge', null]) {
+      const v = redactState(engine, state, viewer);
+      expect(ids(v)).toEqual(['?u:ru:zK5', 'L1']);
+      // The squad, its LMG and the foxhole counter beneath the leader.
+      expect(v.pieces['?u:ru:zK5']!.tags['counters']).toBe(3);
+      expect(v.pieces['?u:ru:zK5']!.loc).toEqual({ kind: 'hex', hex: 'zK5' });
+      expect(forts(v)).toEqual([]);
+    }
+    // The owner sees his whole stack and his foxhole.
+    expect(forts(redactState(engine, state, 'ru'))).toEqual(['ru.fort1']);
+    // In the LOS of a German Good Order unit the stack, foxhole and all, may be inspected.
+    const open = fbed(ru, { terrain: {} });
+    const v = redactState(open.engine, open.state, 'ge');
+    expect(ids(v)).toEqual(['L1', 'r1', 'rl']);
+    expect(forts(v)).toEqual(['ru.fort1']);
+  });
+
+  it('every unit in the foxhole: the foxhole is the top counter, shown, with the stack beneath it and no unit named', () => {
+    const { engine, state } = fbed([{ id: 'L1', def: 'ru.L91', side: 'ru', hex: 'zK5', ...IN }, { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5', ...IN }]);
+    const v = redactState(engine, state, 'ge');
+    expect(ids(v)).toEqual(['?u:ru:zK5']);
+    expect(v.pieces['?u:ru:zK5']!.tags['counters']).toBe(2);
+    expect(v.pieces['?u:ru:zK5']!.loc).toEqual({ kind: 'hex', hex: 'zK5', pos: { ent: 'foxhole' } });
+    expect(forts(v)).toEqual(['ru.fort1']);
+  });
+
+  it('a foxhole the German placed himself he still sees beneath the Russians in it (he knows where his own are)', () => {
+    const { engine, state } = fbed([{ id: 'L1', def: 'ru.L91', side: 'ru', hex: 'zK5' }, { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5', ...IN }], { owner: 'ge' });
+    const v = redactState(engine, state, 'ge');
+    expect(forts(v)).toEqual(['ge.fort1']);
+    expect(v.pieces['?u:ru:zK5']!.tags['counters']).toBe(1);
+  });
+
+  it('"Put on top": a unit in the foxhole is beneath its counter, below a unit outside it; with every unit in it, the foxhole is the top', () => {
+    const a = fbed([{ id: 'L1', def: 'ru.L91', side: 'ru', hex: 'zK5' }, { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5', ...IN }, { id: 'r2', def: 'ru.458', side: 'ru', hex: 'zK5', ...IN }], { phase: 'MPh' });
+    expect(put(a.engine, a.state, 'r1')).toMatch(/In the foxhole: beneath its counter, below the units outside it \(ASLRB A12\.16, B27\.1\)/);
+    // A squad put on top earlier stays beneath the leader outside the foxhole.
+    const s = { ...a.state, pieces: { ...a.state.pieces, r1: { ...a.state.pieces['r1']!, tags: { onTop: 3 } } } };
+    expect(ids(redactState(a.engine, s, 'ge'))).toEqual(['?u:ru:zK5', 'L1']);
+    const b = fbed([{ id: 'L1', def: 'ru.L91', side: 'ru', hex: 'zK5', ...IN }, { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5', ...IN }], { phase: 'MPh' });
+    expect(put(b.engine, b.state, 'r1')).toMatch(/The foxhole counter is the top of the stack/);
+  });
+
+  it('an empty foxhole beneath units all on top of it is one of the counters beneath: not shown, counted in the height (A2.9, B27.1)', () => {
+    // Two units on top: the German sees the top one and a height of two (the other unit and the foxhole).
+    const two = fbed([{ id: 'L1', def: 'ru.L91', side: 'ru', hex: 'zK5' }, { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5' }]);
+    for (const viewer of ['ge', null]) {
+      const v = redactState(two.engine, two.state, viewer);
+      expect(ids(v), `${viewer}`).toEqual(['?u:ru:zK5', 'L1']);
+      expect(v.pieces['?u:ru:zK5']!.tags['counters'], `${viewer}`).toBe(2);
+      expect(forts(v), `${viewer}`).toEqual([]);
+    }
+    // One unit on top: it is the top counter, the foxhole beneath it.
+    const one = fbed([{ id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5' }]);
+    for (const viewer of ['ge', null]) {
+      const v = redactState(one.engine, one.state, viewer);
+      expect(ids(v), `${viewer}`).toEqual(['r1']);
+      expect(forts(v), `${viewer}`).toEqual([]);
+    }
+    // The owner sees his foxhole; in the LOS of a German Good Order unit the stack may be inspected, foxhole and all.
+    expect(forts(redactState(two.engine, two.state, 'ru'))).toEqual(['ru.fort1']);
+    const open = fbed([{ id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5' }], { terrain: {} });
+    expect(forts(redactState(open.engine, open.state, 'ge'))).toEqual(['ru.fort1']);
+    // A lone empty foxhole with no unit in its Location is no stack's: it stays in view.
+    const lone = fbed([{ id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK7' }]);
+    expect(forts(redactState(lone.engine, lone.state, 'ge'))).toEqual(['ru.fort1']);
+    expect(forts(redactState(lone.engine, lone.state, null))).toEqual(['ru.fort1']);
+  });
+
+  it('a unit moves on top of an empty foxhole out of the enemy LOS, then off it: each step of the stream folds into the redacted view', () => {
+    // The German foxhole in zK5 and a German squad beside it; the only Russian is broken, so no Russian sees the stack (A12.16).
+    const mk = (hex: string) => makeEngine({
+      board: 'z', scenario: SIDES, modules: ASL, startPhase: 'MPh', counters: { [CZ_DEF_ID]: CZ_DEF }, terrain: {},
+      pieces: [G('g2', hex), { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zA1', tags: { broken: true } }], extra: [foxhole('ge')],
+    });
+    const { engine, state } = mk('zK6');
+    const play = (s0: GameState, to: string) => {
+      let s = s0;
+      const evs: unknown[] = [];
+      for (const a of [{ type: 'move.start', units: ['g2'] }, { type: 'move.step', to }, { type: 'move.end' }] as Action[]) {
+        const t = act(engine, s, a);
+        evs.push(...t.events);
+        s = t.state;
+      }
+      return { s, evs };
+    };
+    const fortsJson = (s: GameState) => JSON.stringify(s.ext['asl.fortifications'] ?? null);
+    const check = (before: GameState, after: GameState, events: unknown[], shownAfter: boolean) => {
+      for (const viewer of ['ru', null]) {
+        const want = redactState(engine, after, viewer);
+        expect(forts(want), `${viewer}`).toEqual(shownAfter ? ['ge.fort1'] : []);
+        const shown = engine.redactTransition(viewer, (x) => redactState(engine, x, viewer), before, events as never);
+        const folded = engine.applyEvents(redactState(engine, before, viewer), shown);
+        expect(fortsJson(folded), `${viewer}`).toBe(fortsJson(want));
+      }
+      expect(forts(redactState(engine, after, 'ge'))).toEqual(['ge.fort1']);
+    };
+    // No unit in zK5: the lone foxhole is in view.
+    expect(forts(redactState(engine, state, 'ru'))).toEqual(['ge.fort1']);
+    const on = play(state, 'zK5');
+    expect(on.s.pieces['g2']!.loc).toEqual({ kind: 'hex', hex: 'zK5' });
+    check(state, on.s, on.evs, false);
+    // From on top of it back off: the foxhole, alone again, comes back into view.
+    const start = mk('zK5').state;
+    expect(forts(redactState(engine, start, 'ru'))).toEqual([]);
+    const off = play(start, 'zK6');
+    expect(off.s.pieces['g2']!.loc).toEqual({ kind: 'hex', hex: 'zK6' });
+    check(start, off.s, off.evs, true);
+  });
+
+  it('the German moves into the LOS of the stack: the foxhole beneath the leader comes into his view with the units', () => {
+    const { engine, state } = fbed([{ id: 'L1', def: 'ru.L91', side: 'ru', hex: 'zK5' }, { id: 'r1', def: 'ru.447', side: 'ru', hex: 'zK5', ...IN }], { phase: 'MPh' });
+    expect(forts(redactState(engine, state, 'ge'))).toEqual([]);
+    let s = act(engine, state, { type: 'move.start', units: ['g1'] } as never).state;
+    s = act(engine, s, { type: 'move.step', to: 'zK3' } as never).state;
+    s = act(engine, s, { type: 'move.step', to: 'zK4' } as never).state;
+    const v = redactState(engine, s, 'ge');
+    expect(ids(v)).toEqual(['L1', 'r1']);
+    expect(forts(v)).toEqual(['ru.fort1']);
   });
 });

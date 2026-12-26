@@ -5,6 +5,7 @@
 //     every running animation),
 //   - the attack preview and the tracer along the LOS play when fire is declared and resolves,
 //   - a unit moves where it was sent,
+//   - the phase wheel and compact HUD fit on a phone and the turn toggle responds to taps,
 //   - nothing throws or logs an error in the page.
 // Needs `pnpm dev` up (web 5173, auth emulator 9099, functions 5001) and the seeded account
 // (`pnpm seed alice@example.com`). Uses $CHROMIUM, else `chromium`, `chromium-browser` or
@@ -109,6 +110,8 @@ const canvasOk = async (when) => {
   if (s.builds !== builds0 || tag !== 'A') { await shot('canvas-rebuilt'); fail(`${when}: the board canvas was rebuilt (builds ${builds0} → ${s.builds}, canvas tag=${tag})`); }
 };
 const expect = (cond, msg) => { if (!cond) fail(msg); };
+const phone = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+const waitForBoard = () => waitFor("!document.querySelector('.pw-overlay')", 'phase splash to finish');
 
 // ---------------------------------------------------------------- sign in, make a match
 await send('Page.enable');
@@ -147,6 +150,7 @@ await evaluate(`document.querySelector('canvas').dataset.gen = 'A'`);
 builds0 = (await stats()).builds;
 expect(builds0 <= 2, `the board was built ${builds0} times while opening`);
 await shot('opened');
+await waitForBoard();
 
 // ---------------------------------------------------------------- setup
 const emptyHex = async () =>
@@ -170,6 +174,7 @@ for (let round = 0; round < 8; round++) {
   const before = JSON.stringify(g);
   await waitFor(`JSON.stringify({ phase: aslGame.phase, owner: aslGame.owner, kind: aslGame.decision?.kind ?? null, title: document.querySelector('.panel.decision h2')?.textContent ?? '' }) !== ${JSON.stringify(before)}`, `the setup step "${g.title}" to finish`);
   await sleep(400);
+  await waitForBoard();
   await canvasOk(`after setup "${g.title}"`);
   console.log(`setup: ${g.title} ✓`);
 }
@@ -186,6 +191,7 @@ const endPhaseUntil = async (phase) => {
     await settled();
     const g = await game();
     if (g.phase === phase && g.kind === 'phase') return;
+    await waitForBoard();
     expect(g.kind === 'phase', `expected a phase decision on the way to ${phase}, got ${JSON.stringify(g)}`);
     const before = await evaluate(SNAP);
     expect((await clickButton(g.phase === 'RPh' || g.phase === 'RtPh' ? 'Done' : 'End phase')) === 'ok', `no end-phase button in ${g.phase}`);
@@ -197,8 +203,63 @@ const endPhaseUntil = async (phase) => {
   }
   fail(`never reached ${phase}`);
 };
+await phone(320, 568);
 await endPhaseUntil('PFPh');
+await waitFor(`(() => {
+  const rect = (s) => document.querySelector(s)?.getBoundingClientRect();
+  const wheel = rect('.pw-overlay.turn .pw-wheel-wrap');
+  const banner = rect('.pw-banner');
+  const board = rect('.board-pane');
+  return wheel?.width > 0 && wheel.top >= board.top && wheel.bottom <= banner.top &&
+    banner.left >= board.left && banner.right <= board.right && banner.bottom <= rect('.pw-skip').top;
+})()`, 'Prep Fire wheel above the caption inside the 320px board', 5000);
+await shot('phase-320');
+await waitForBoard();
 console.log('phases: reached Prep Fire ✓');
+
+// A tap must reach the toggle even on the narrowest screen.
+const visible = (selector) => evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`);
+const tapToggle = async () => {
+  const point = await evaluate(`(() => {
+    const r = document.querySelector('.hud-toggle').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+};
+await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+for (const [width, height] of [[320, 568], [375, 812]]) {
+  await phone(width, height);
+  await waitFor(`innerWidth === ${width} && document.querySelector('.hud-toggle')?.offsetWidth`, 'mobile turn toggle');
+  for (const selector of ['.scenario-code', '.pip.now .pip-emblem', '.ph.now', '.weather-chip .sky', '.hud .end-btn']) {
+    expect(await visible(selector), `${width}px compact HUD missing ${selector}`);
+  }
+  expect(await evaluate("document.querySelector('.hud .end-btn').textContent.trim() === 'End phase'"), 'expected End phase in Prep Fire');
+  expect(!(await visible('.hud-tools')), 'mobile HUD should start compact');
+  await waitFor(`(() => {
+    const code = document.querySelector('.hud .scenario-code');
+    const rect = (s) => document.querySelector('.hud ' + s).getBoundingClientRect();
+    const end = rect('.end-btn');
+    const weather = rect('.weather-chip');
+    const bar = rect('.hud-bar');
+    const middle = end.top + end.height / 2;
+    return code.scrollWidth <= code.clientWidth && weather.right <= bar.right && bar.right <= end.left &&
+      end.right <= innerWidth && ['.scenario-code', '.ph.now', '.weather-chip'].every(s => {
+        const r = rect(s);
+        return r.top <= middle && r.bottom >= middle;
+      });
+  })()`, `scenario, phase, weather and End phase on one row at ${width}px`);
+  await shot('compact-' + width);
+  await tapToggle();
+  await waitFor("document.querySelector('.hud-tools').offsetHeight", 'expanded turn details');
+  await shot('expanded-' + width);
+  await tapToggle();
+  await waitFor("!document.querySelector('.hud-tools').offsetHeight", 'collapsed turn details');
+}
+await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+await send('Emulation.clearDeviceMetricsOverride');
+expect(await visible('.hud-tools') && !(await visible('.hud-toggle')), 'desktop HUD should stay expanded');
+await canvasOk('after switching between mobile and desktop');
 
 // ---------------------------------------------------------------- fire
 // A stack of plain units (no leader, no weapon, so the wheel's "Fire" is a single entry) with a
@@ -260,6 +321,7 @@ console.log(`fire: resolved; tracer and ${s1.fxPlayed - s0.fxPlayed - 1} more ef
 
 // ---------------------------------------------------------------- movement
 await endPhaseUntil('MPh');
+await waitForBoard();
 // Three squads are piled into one hex by engine orders first, so that the mover beside them has a
 // step that the stacking limit refuses (SK4 2.0: three squad-equivalents); auto-place spreads them out.
 const actJs = (a) => `aslGame.act(${JSON.stringify(a)})`;

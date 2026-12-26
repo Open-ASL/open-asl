@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SideId } from '@asl/engine';
 import type { ScenarioDef, Weather } from '@asl/rules';
 import { NATION } from '../game/describe';
@@ -273,8 +273,10 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
   const attackerNat = scenario.sides.find((s) => s.side === attacker)?.nationality ?? attacker;
   const idx = phases.indexOf(phase);
   const setup = phase === 'setup';
+  const [expanded, setExpanded] = useState(false);
   // The bar wraps onto more rows in a narrow window: what sits under it (the "your call" strip) reads its height.
   const ref = useRef<HTMLDivElement>(null);
+  const codeRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const el = ref.current;
     const pane = el?.parentElement;
@@ -284,8 +286,11 @@ export function Hud({ scenario, length, phases, phase, turn, attacker, acting, s
     return () => ro.disconnect();
   }, []);
   return (
-    <div className="hud" ref={ref}>
+    <div className={expanded ? 'hud' : 'hud compact'} ref={ref}>
       <div className="hud-bar">
+        <button type="button" className="keys-btn hud-toggle" aria-expanded={expanded} aria-label={expanded ? 'Hide turn details' : 'Show turn details'} onClick={() => setExpanded(!expanded)}>
+          {expanded ? '▲' : '▼'}
+        </button>
         <button className="title-block" onClick={onBriefing} title={t('hud.hud.briefingTitle')}>
           <span className="scenario-code">{code}</span>
           <span className="scenario-name">{rest.join(' ')}</span>

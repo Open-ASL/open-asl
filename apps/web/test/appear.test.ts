@@ -8,8 +8,9 @@ import { setupRule } from '../src/panels/Briefing';
  * ASLRB A2.51): the Reinforcements panel and the briefing say where it appears, never an edge.
  */
 describe('a reinforcement that appears on map hexes', () => {
-  it('the Reinforcements panel names its hexes without board letters', () => {
+  it('the Reinforcements panel names its hexes without board letters or numbers', () => {
     expect(appearWords('yX0,yY1,yZ1,yAA2,yBB2,yCC3')).toBe('appears on X0, Y1, Z1, AA2, BB2, CC3');
+    expect(appearWords('3X0,3Y1,24AA2')).toBe('appears on X0, Y1, AA2');
   });
 
   it('the setup panel asks for the map when every unit placed appears there, for both when some do', () => {

@@ -5,6 +5,8 @@ import { hexOfLoc, levelOfLoc, type LocId } from '../common/location';
 
 declare module '@asl/engine' {
   interface QueryCatalog {
+    /** Full ASL accounts for Infantry-only terrain separately for each target, including Passengers. */
+    'terrain.unitTem': { ctx: Record<string, never>; value: boolean };
     /** Effective terrain id of a hex (e.g. grain out of season becomes open ground). */
     /** The terrain of a hex; `loc` names a Location of it other than ground level (a cave, S70 SSR 2), when asked for one. */
     'hex.terrain': { ctx: { hex: HexId; loc?: LocId }; value: string };
@@ -58,6 +60,8 @@ export interface SmokeLosDrm {
 export interface LosPoint {
   vertex?: number;
   side?: number;
+  /** The height of that end when it is not its Location's own (full ASL: a unit on a cliff face, ASLRB B11.42). */
+  height?: number;
 }
 
 export interface LosTrace {
@@ -68,6 +72,11 @@ export interface LosTrace {
   parts: { label: string; hex: HexId; drm: number; terrain?: string }[];
   /** Why the LOS is blocked, if it is. */
   blockedBy?: string;
+  /**
+   * Full ASL: the Location's centre is out of sight and this is the LOS to a unit on a cliff face there, at its corner
+   * (ASLRB B11.42): fire declared along it reaches such units only.
+   */
+  faceOnly?: true;
   /** Blocked only just (see LosResult.near): fire may still be declared along it, and wasted. */
   near?: boolean;
   /** Where the thread met the obstacle, in map pixels, when the LOS data knows (see LosResult.blockedAt). */
@@ -118,6 +127,15 @@ export const terrainOf = (env: QueryEnv, loc: HexId | LocId): TerrainDef => {
   const t = statics(env).terrain[id];
   if (!t) throw new Error(`Unknown terrain "${id}" in ${hex}`);
   return t;
+};
+
+/**
+ * The hex's TEM for a target that is not Infantry (a vehicle, its crew): without a TEM that is for Infantry only
+ * (`TerrainDef.infantryTem`: shellholes, S35 SSR 1, ASLRB B2.3).
+ */
+export const nonInfantryTem = (env: QueryEnv, loc: HexId | LocId): number => {
+  const t = terrainOf(env, loc);
+  return env.query('hex.tem', { hex: loc }, 0) - (t.infantryTem ? t.tem : 0);
 };
 
 export const hasFeature = (env: QueryEnv, hex: HexId, f: string) =>

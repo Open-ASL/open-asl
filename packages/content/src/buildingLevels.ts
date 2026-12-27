@@ -43,7 +43,48 @@ export interface BuildingLevels {
  * depiction is a hut (ASLRB G5.1, SK4 8.2): that is the terrain's rule, not a level.
  */
 
+/*
+ * Board 3 was judged the same way on 2026-12-11, on the VASL board art (its high-resolution redraw came later): of its
+ * 36 building hex centres only M2 holds a stairwell square, so M2-N1-N2 is a Multi-Story Building with its stairwell in
+ * M2; a depiction crosses the hexside in L4-M5, R3-S3, R5-R6 and T6-U6 (Two Story Houses), and every other building
+ * is a Single Story House. The VASL codes agree: 42 "2 Level" on the Multi-Story Building, 41/51 on the four Two Story
+ * Houses, 40/50 on the single-hex ones. The redraw, checked on 2026-12-14, agrees: the stairwell square in M2, and all
+ * 19 hexsides between adjacent building hexes.
+ */
+
 export const BUILDING_LEVELS: Record<string, Record<string, BuildingLevels>> = {
+  3: {
+    '3-B1': { kind: 'single', hexes: ['3I1'], vasl: 50 },
+    '3-B2': { kind: 'single', hexes: ['3I10'], vasl: 50 },
+    '3-B3': { kind: 'single', hexes: ['3K1'], vasl: 50 },
+    '3-B4': { kind: 'two', hexes: ['3L4', '3M5'], vasl: 51 },
+    '3-B5': { kind: 'single', hexes: ['3M1'], vasl: 50 },
+    '3-B6': { kind: 'multi', hexes: ['3M2', '3N1', '3N2'], stairwells: ['3M2'], vasl: 42 },
+    '3-B7': { kind: 'single', hexes: ['3M7'], vasl: 50 },
+    '3-B8': { kind: 'single', hexes: ['3O5'], vasl: 40 },
+    '3-B9': { kind: 'single', hexes: ['3O10'], vasl: 50 },
+    '3-B10': { kind: 'single', hexes: ['3P2'], vasl: 50 },
+    '3-B11': { kind: 'single', hexes: ['3P4'], vasl: 50 },
+    '3-B12': { kind: 'single', hexes: ['3P6'], vasl: 50 },
+    '3-B13': { kind: 'single', hexes: ['3Q7'], vasl: 50 },
+    '3-B14': { kind: 'two', hexes: ['3R3', '3S3'], vasl: 41 },
+    '3-B15': { kind: 'two', hexes: ['3R5', '3R6'], vasl: 41 },
+    '3-B16': { kind: 'single', hexes: ['3S1'], vasl: 50 },
+    '3-B17': { kind: 'single', hexes: ['3S5'], vasl: 50 },
+    '3-B18': { kind: 'single', hexes: ['3S8'], vasl: 50 },
+    '3-B19': { kind: 'single', hexes: ['3T1'], vasl: 50 },
+    '3-B20': { kind: 'single', hexes: ['3T3'], vasl: 50 },
+    '3-B21': { kind: 'single', hexes: ['3T4'], vasl: 40 },
+    '3-B22': { kind: 'two', hexes: ['3T6', '3U6'], vasl: 51 },
+    '3-B23': { kind: 'single', hexes: ['3U1'], vasl: 50 },
+    '3-B24': { kind: 'single', hexes: ['3V1'], vasl: 50 },
+    '3-B25': { kind: 'single', hexes: ['3V3'], vasl: 50 },
+    '3-B26': { kind: 'single', hexes: ['3X3'], vasl: 50 },
+    '3-B27': { kind: 'single', hexes: ['3Y6'], vasl: 50 },
+    '3-B28': { kind: 'single', hexes: ['3Y8'], vasl: 50 },
+    '3-B29': { kind: 'single', hexes: ['3Z1'], vasl: 50 },
+    '3-B30': { kind: 'single', hexes: ['3CC5'], vasl: 50 },
+  },
   m: {
     'm-B1': { kind: 'single', hexes: ['mC5'], vasl: 203 },
     'm-B2': { kind: 'single', hexes: ['mH6'], vasl: 203 },

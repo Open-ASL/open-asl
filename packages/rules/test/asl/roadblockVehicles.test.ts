@@ -80,6 +80,13 @@ describe('B9.32, B9.323: Wall Advantage for a vehicle', () => {
     expect(hasWa(engine.env(state), state.pieces['pz']!)).toBe(true);
   });
 
+  it('in shellholes a vehicle has no in-hex TEM of its own (B2.3: Infantry only): WA is mandatory there too', () => {
+    const { engine, state } = bed([pz(), ...atGun('uN3')], { terrain: { uN6: { terrain: 'shellholes' } } });
+    const env = engine.env(state);
+    expect(waIneligible(env, state.pieces['pz']!)).toBeNull();
+    expect(hasWa(env, state.pieces['pz']!)).toBe(true);
+  });
+
   it('a vehicle in a hex with an in-hex TEM of +1 or more may not claim it, with the reason', () => {
     const { engine, state } = bed([pz(), ...atGun('uN3')], { terrain: { uN6: { terrain: 'woods' } } });
     const env = engine.env(state);

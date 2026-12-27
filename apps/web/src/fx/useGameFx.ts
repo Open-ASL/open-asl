@@ -1347,6 +1347,15 @@ export function useGameFx(env: QueryEnv, log: LoggedEvent[], decision: Decision 
           }
           break;
         }
+        case 'asl.climb': {
+          // Full ASL: what the Falling DR did (ASLRB B11.41), with the weather's DRM, on the card of its DR.
+          if (lastToast) {
+            const result = p['outcome'] === 'climbs' ? t(p['dir'] === 'up' ? 'fx.useGameFx.climbsUp' : 'fx.useGameFx.climbsDown', { level: p['to'] as number }) : p['outcome'] === 'stays' ? t('fx.useGameFx.climbStays', { level: p['from'] as number }) : t('fx.useGameFx.climbFalls');
+            lastToast.results.push(p['drm'] ? t('fx.useGameFx.climbWithDrm', { result, notes: (p['notes'] as string[]).join(', '), final: p['final'] as number }) : result);
+            lastToast.tone = p['outcome'] === 'climbs' ? 'good' : 'bad';
+          }
+          break;
+        }
         case 'asl.wind.changeDr': {
           if (lastToast) {
             lastToast.results.push(p['gusts'] ? t('fx.useGameFx.gusts') : p['change'] !== null ? t('fx.useGameFx.windChanges') : t('fx.useGameFx.noWindChange'));

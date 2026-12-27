@@ -1,5 +1,5 @@
 import type { Action, Decision, Engine, GameEvent, GameState, HexId, PieceId, SideId } from '@asl/engine';
-import { OBA_CONTACT_ACTION, obaContactIllegal, PLANE_MISTAKE_ACTION, PLANE_MISTAKE_DECISION, PLANE_SIGHT_ACTION, pendingObaChoices, planeEdgeHexes, planeSightIllegal, sightingTarget, BOMBARD_DECISION, CREEP_CORRECT_DECISION, CREEP_RECORD_DECISION, creepRecordIllegal, defaultCreepRecord, preRegIllegal, type CreepRecord, CZ_WINDOW, defOf, driftChains, hexOfLoc, SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, batteryState, cancelIllegal, convertIllegal, correctIllegal, currentObserver, obaBattery, obaStep, seesBase, bestGoodOrderLeadership, byId, hwCandidates, inCoveredArc, moveState, nearestSpine, sideToward, smoke12Counters, sniperPinned, sniperPlacement, statics, type FortPlacement } from '@asl/rules';
+import { OBA_CONTACT_ACTION, obaContactIllegal, PLANE_MISTAKE_ACTION, PLANE_MISTAKE_DECISION, PLANE_SIGHT_ACTION, pendingObaChoices, planeEdgeHexes, planeSightIllegal, sightingTarget, BOMBARD_DECISION, CREEP_CORRECT_DECISION, CREEP_RECORD_DECISION, creepRecordIllegal, defaultCreepRecord, preRegIllegal, type CreepRecord, CZ_WINDOW, defOf, driftChains, hexOfLoc, SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, batteryState, cancelIllegal, convertIllegal, correctIllegal, currentObserver, obaBattery, obaStep, seesBase, bestGoodOrderLeadership, byId, hwCandidates, inCoveredArc, moveState, nearestSpine, sideToward, smoke12Counters, sniperPinned, sniperPlacement, statics, type FortPlacement, climbCorners } from '@asl/rules';
 
 /*
  * DEV FIXTURES: named positions to start a play test from (development builds only).
@@ -4132,6 +4132,109 @@ DEV_FIXTURES.push(
       testbedSetup(f, TESTBED_FORTIFIED);
       f.until('MPh', { turn: 1, attacker: 'ge' });
       sought(f, seekSniper(f, forfeitOpen('MPh'), { turns: 5, moves: true, firePhases: false }), 'effective Sniper dr in the MPh');
+    },
+  },
+);
+
+/**
+ * The board 3 test bed (T25) setup: the Americans in the village behind its walls and hedges (the 9-1's stack at the
+ * stairwell of the Multi-Story Building M2-N1-N2; the two 7-4-7s with a DC in Q4, inside its ring of hedges, and in O5),
+ * the Germans on the western hill, up to its level 2 crest. The 7-4-7s are numbered as the OB lists them: 1 the MMG's,
+ * 2 the HMG's, 3 the LMG's, 4 and 5 the DCs', 6 to 8 without a SW. The groups with a hex of their own (the cliff picket,
+ * the German cliff party: 4-6-7s 4 and 5 in C4, the 2-4-7 in D3, a DC with 4-6-7 4 and with the 2-4-7) are placed by the scenario.
+ */
+function board3Setup(f: FixtureBuilder, moved: { am?: Record<string, string>; ge?: Record<string, string> } = {}) {
+  const id = (side: SideId, k: string) => f.unit(side, k.split('#')[0]!, Number(k.split('#')[1] ?? 1));
+  const amAt: Record<string, string> = { 'am.L91': '3M2', 'am.747#1': '3M2', 'am.747#2': '3N2', 'am.747#3': '3N3', 'am.747#4': '3Q4', 'am.747#5': '3O5', 'am.747#6': '3P6', 'am.747#7': '3R3', 'am.L70': '3S3', 'am.747#8': '3S3', ...(moved.am ?? {}) };
+  f.setup('am', Object.fromEntries(Object.entries(amAt).map(([k, hex]) => [id('am', k), hex])), {}, { noCz: 'all' });
+  const geAt: Record<string, string> = { 'ge.L92': '3H3', 'ge.838': '3H3', 'ge.548': '3H3', 'ge.467#1': '3H2', 'ge.467#2': '3G3', 'ge.467#3': '3H4', 'ge.L80': '3H5', 'ge.447#1': '3H5', 'ge.447#2': '3D3', ...(moved.ge ?? {}) };
+  f.setup('ge', Object.fromEntries(Object.entries(geAt).map(([k, hex]) => [id('ge', k), hex])));
+}
+
+/**
+ * The wall positions of T25: a 7-4-7 with a DC in the grain of L2, behind the walls of K3-L2, L2-L3 and L2-M3; the German
+ * 4-6-7 of H4 comes down the road in its Turn 1 MPh (I4, J3, K3) to L3, across the L2-L3 wall from it.
+ */
+function board3AtTheWall(f: FixtureBuilder) {
+  board3Setup(f, { am: { 'am.747#4': '3L2' } });
+  f.until('MPh', { turn: 1, attacker: 'ge' });
+  f.move([f.unit('ge', 'ge.467', 3)], ['3I4', '3J3', '3K3', '3L3']);
+}
+
+DEV_FIXTURES.push({
+  id: 'board3-start',
+  scenarioId: 'asl-testbed-board3',
+  title: 'Board 3: the village behind its walls and hedges',
+  description:
+    'German Turn 1 Movement Phase on ASL board 3. The Americans hold the village: the 9-1 with a 7-4-7 and the MMG in M2, the stairwell hex of the Multi-Story Building M2-N1-N2 (levels 1 and 2), the HMG next door in N2, a 7-4-7 with the LMG in N3 inside the walls, a 7-4-7 with a DC in Q4 inside its ring of hedges and another in O5, the rest in the buildings east of them. The Germans are on the western hill, the HMG and MMG on its level 2 crest (H2, G3), a 4-4-7 on the cliff top in D3 and the 8-0 with a 4-4-7 in the H5 shellholes. The walls, hedges and shellholes play by their rules (B9, B2): the 4-6-7 of H4 enters the H5 shellholes at one MF or at two, and the 4-4-7 there leaves for I5 along the road. The cliff of C4-D3 is crossed only by Climbing (B11).',
+  build(f) {
+    board3Setup(f);
+    f.until('MPh', { turn: 1, attacker: 'ge' });
+  },
+});
+
+DEV_FIXTURES.push(
+  {
+    id: 'board3-wall',
+    scenarioId: 'asl-testbed-board3',
+    title: 'Board 3: either side of a wall (B9.3, B9.32, B9.4)',
+    description:
+      'German Turn 1 Movement Phase, a move just made. A 7-4-7 with a DC is in the grain of L2, behind the walls of K3-L2, L2-L3 and L2-M3; a German 4-6-7 has come down the road from the hill to L3, across the L2-L3 wall from it. Still to come this Player Turn: the American Final Fire across the wall, the German Advancing Fire, and the advance over it. The other Germans have yet to move: the 4-6-7 of H2, the stack of H3, and the units in the H5 shellholes, which the 4-4-7 may leave along the road to I5 at the road rate or at the shellholes\' own.',
+    build(f) {
+      board3AtTheWall(f);
+    },
+  },
+  {
+    id: 'board3-wall-dc',
+    scenarioId: 'asl-testbed-board3',
+    title: 'Board 3: a DC to Throw across a wall (B9.3, A23.6)',
+    description:
+      'American Turn 2 Prep Fire Phase. The 7-4-7 with a DC in L2 and the German 4-6-7 in L3 are either side of the L2-L3 wall, as the German Turn 1 left them. A DC Thrown from L2 into L3 has the wall TEM in both Locations.',
+    build(f) {
+      board3AtTheWall(f);
+      f.until('PFPh', { turn: 2, attacker: 'am' });
+    },
+  },
+  {
+    id: 'board3-level2',
+    scenarioId: 'asl-testbed-board3',
+    title: 'Board 3: the top of the Multi-Story Building (B23.22, B23.23)',
+    description:
+      'American Turn 1 Prep Fire Phase. The 9-1 with a 7-4-7 and the MMG are on level 2 of M2, the stairwell hex of the Multi-Story Building M2-N1-N2, and the 7-4-7 with the HMG on level 1 of N2; the Germans are on the western hill, up to its level 2 crest.',
+    build(f) {
+      board3Setup(f, { am: { 'am.L91': '3M2:2', 'am.747#1': '3M2:2', 'am.747#2': '3N2:1' } });
+      f.until('PFPh', { turn: 1, attacker: 'am' });
+    },
+  },
+  {
+    id: 'board3-cliff',
+    scenarioId: 'asl-testbed-board3',
+    title: 'Board 3: the cliff of C4-D3 (B11)',
+    description:
+      'German Turn 1 Movement Phase. A 4-4-7 stands at the foot of the two-level cliff, in the woods of C4, and another at its top in D3. Neither may cross the hexside but by Climbing, which takes all of its MF: one level a turn on a Falling DR of 9 or less, its counter marked with the level it has reached.',
+    build(f) {
+      board3Setup(f, { ge: { 'ge.447#1': '3C4' } });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+    },
+  },
+  {
+    id: 'board3-cliff-fire',
+    scenarioId: 'asl-testbed-board3',
+    title: 'Board 3: fire at the cliff face (B11.42)',
+    description:
+      'American Turn 1 Prep Fire Phase. The German 4-4-7 from the foot of the cliff has Climbed in C4 at the corner it shares with D4 (a level up on a Falling DR of 9 or less; on a 10 or 11 it is still on level 0), and the two 4-6-7s of the cliff party stand in the woods of C4 below it. The American picket sees that corner: the 75mm Gun in B6, the 7-4-7 with the MMG in C6 down the Hex Grain of column C, and the 7-4-7 with a DC in D4. Fire at the hex is at the unit standing in it; fire at the corner, at the unit on the face.',
+    build(f) {
+      board3Setup(f, { ge: { 'ge.447#1': '3C4' } });
+      f.until('MPh', { turn: 1, attacker: 'ge' });
+      // The corner of the C4-D3 hexside on D4's side: the second of the two.
+      const corner = climbCorners(f.engine.env(f.state), '3C4', '3D3')![1];
+      f.act({ type: 'move.start', units: [f.unit('ge', 'ge.447', 1)] });
+      f.settle('ge');
+      f.act({ type: 'move.climb', across: '3D3', corner, dir: 'up' });
+      f.settle('ge');
+      if (f.engine.legalActions(f.state, 'ge').some((a) => a.type === 'move.end')) f.act({ type: 'move.end' });
+      f.settle('ge');
+      f.until('PFPh', { turn: 1, attacker: 'am' });
     },
   },
 );

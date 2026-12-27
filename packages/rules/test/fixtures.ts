@@ -238,7 +238,7 @@ export function scenario(overrides: Partial<ScenarioDef> = {}): ScenarioDef {
   };
 }
 
-export function testMap(terrain: Record<string, HexTerrainSpec> = {}, board = 'y', roadHexsides: [string, string][] = [], pathHexsides: [string, string][] = []) {
+export function testMap(terrain: Record<string, HexTerrainSpec> = {}, board = 'y', roadHexsides: [string, string][] = [], pathHexsides: [string, string][] = [], hexsides: [string, string, 'wall' | 'hedge' | 'cliff'][] = []) {
   return new HexGridMap({
     boards: [{ board, x: 0, y: 0 }],
     terrain,
@@ -246,6 +246,7 @@ export function testMap(terrain: Record<string, HexTerrainSpec> = {}, board = 'y
     losEffect: (t) => SK4_TERRAIN[t]?.los ?? 'none',
     inherent: (t) => !!SK4_TERRAIN[t]?.inherent,
     ...(pathHexsides.length ? { pathHexsides } : {}),
+    ...(hexsides.length ? { hexsides } : {}),
     height: (t) => SK4_TERRAIN[t]?.height,
   });
 }
@@ -306,6 +307,8 @@ export function makeEngine(opts: {
   board?: string;
   roadHexsides?: [string, string][];
   pathHexsides?: [string, string][];
+  /** Printed walls, hedges and cliffs along hexsides (ASLRB B9, B11). */
+  hexsides?: [string, string, 'wall' | 'hedge' | 'cliff'][];
   /** Override parts of the stub tables (e.g. a Leader Creation table that makes leaders). */
   tables?: Partial<Tables>;
   /** Hex markers in place at the start (e.g. `{ zQ3: { smoke: true } }`). */
@@ -316,7 +319,7 @@ export function makeEngine(opts: {
   counters?: Record<string, CounterDef>;
 }) {
   const statics: Statics = {
-    map: testMap(opts.terrain, opts.board, opts.roadHexsides, opts.pathHexsides),
+    map: testMap(opts.terrain, opts.board, opts.roadHexsides, opts.pathHexsides, opts.hexsides),
     counters: opts.counters ? { ...COUNTERS, ...opts.counters } : COUNTERS,
     // Every Starter Kit terrain (the PTO's included), so a fixture may lay out jungle or huts.
     terrain: SK4_TERRAIN,

@@ -4,7 +4,7 @@ import type { HeightObstacle, HexGridMap, LosAtOptions, LosEnd, LosResult, MapHe
 import { blindHexesBehind, GEO, hexPixel as pixelOf, losEndPoint, obstacleEffect, orchardHinders } from '@asl/rules';
 
 /** VASL terrain codes that block LOS / hinder LOS at ground level (SK1 and SK2 terrain). */
-const OBSTACLE = new Set([40, 41, 50, 51, 60, 61, 203, 206]);
+const OBSTACLE = new Set([40, 41, 42, 50, 51, 60, 61, 203, 206]);
 /**
  * Hindrances that count where the thread crosses their depiction (SK1 1.1.1 grain, SK4 brush: "in
  * which the LOS crosses the ... depiction"). Orchard (63) is not among them: it is Inherent Terrain
@@ -17,8 +17,8 @@ const HINDRANCE_ID: Record<number, string> = { 24: 'grain', 25: 'brush' };
 /** The VASL codes a printed terrain is drawn with, for an SSR that turns its art into a hindrance. */
 const ART_CODES: Record<string, number[]> = { woods: [60, 61], brush: [25], grain: [24], orchard: [63] };
 const WOODS = new Set(ART_CODES['woods']);
-/** Building art (stone 40/41, wooden 50/51, the multi-building hexes 203/206): what still stands over a rubbled ground level. */
-const BUILDING_ART = new Set([40, 41, 50, 51, 203, 206]);
+/** Building art (stone 40/41/42, wooden 50/51, the multi-building hexes 203/206): what still stands over a rubbled ground level. */
+const BUILDING_ART = new Set([40, 41, 42, 50, 51, 203, 206]);
 /** Road art (dirt, paved): an Orchard-Road hex is a tree-lined road, and a thread on these pixels is on its road. */
 const ROAD = new Set([65, 66]);
 const isOrchardRoad = (h: MapHex) => h.features.includes('orchard-road');

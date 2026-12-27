@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { SS_WIDTHS } from '@asl/platform';
+import { withoutBoard } from '@asl/rules';
 import { Icon, SPEEDS, Timeline } from '../match/ReplayBoard';
 import { nextTurnStep, prevTurnStep } from '../match/replayTimeline';
 import type { SsCommand, SsControlsState, SsTool } from './bridge';
@@ -17,7 +18,7 @@ const TOOLS = [
   { tool: 'move', label: 'superSpectator.ssControls.toolMove', key: '6', hint: 'superSpectator.ssControls.hintMove' },
 ] as const satisfies readonly { tool: SsTool; label: MessageKey; key: string; hint: MessageKey }[];
 
-const hexName = (h: string) => h.replace(/^[a-z]+/, '');
+const hexName = withoutBoard;
 
 /**
  * A commentator's controls, in large type: the position (live, or any step of the recording), whose hidden information

@@ -13,6 +13,16 @@ import { dropConcealment } from '../sk4/concealment';
 import { isConcealed } from '../sk4/status';
 import { terrainOf } from '../sk1/terrain';
 
+declare module '@asl/engine' {
+  interface QueryCatalog {
+    /**
+     * The part of its Location a unit stacks in apart from the rest of it, as a key (a level of a cliff face, ASLRB B11.43:
+     * "Normal stacking limits apply to each level of the cliff surface"); '' for the Location itself.
+     */
+    'stack.apart': { ctx: { piece: PieceId }; value: string };
+  }
+}
+
 /*
  * Overstacking (ASLRB A5.1, A5.11, A5.5, A5.6). Full ASL only: the Starter Kit has a hard cap ("Each side may have up to
  * three MMC squad equivalents per hex plus up to four SMC", SK1/SK4 glossary; SK4 3.3: units "may not move into a hex that
@@ -46,6 +56,9 @@ import { terrainOf } from '../sk1/terrain';
  *   nor is an attack on the IFT's Vehicle line. Interdiction is a NMC, not an IFT DR: untouched.
  * - A5.2: friendly vehicles may share a Location (with the A5.12 penalty per vehicle beyond one); A5.132: a Vehicle Target
  *   Type miss by less than the vehicles there may hit another of them (`OP.resolveHit` below).
+ * - Units a rule sets apart within a Location (`'stack.apart'`: each level of a cliff face, B11.43) are counted among
+ *   themselves, and not with the Location's other units: for the entry MF and for the A5.131 penalty of an attack on them.
+ *   The A5.12 penalty of their own attacks is not counted for them.
  * Prisoners never overstack (A20.51: a Guard's capacity is `asl/prisoners.ts`'s). Not here (not in play): sewers and tunnels
  * (A5.6, B8.2), PRC (A5.3), Cavalry (A13.2), Depressions, Steeples, Towers (B20.98, B31.21, B34.21).
  */
@@ -62,9 +75,15 @@ const offboard = (env: QueryEnv, loc: LocId) => {
   return isGroundLoc(loc) && !map.hex(loc) && !!map.offboardHex(loc);
 };
 
-/** A side's Personnel in Location `loc` (an offboard hex included); `viewer`: only those Known to that side. */
-function occupants(env: QueryEnv, loc: LocId, side: SideId, viewer?: SideId): Piece[] {
-  const all = offboard(env, loc) ? offboardOccupants(env, loc, side) : personnelAt(env, loc, side);
+/** The part of its Location a unit stacks in (`'stack.apart'`): '' for the Location itself. */
+const partOf = (env: QueryEnv, p: Piece): string => env.query('stack.apart', { piece: p.id }, '');
+
+/**
+ * A side's Personnel in Location `loc` (an offboard hex included), in the part of it named (the Location itself unless a
+ * rule sets units apart there); `viewer`: only those Known to that side.
+ */
+function occupants(env: QueryEnv, loc: LocId, side: SideId, viewer?: SideId, part = ''): Piece[] {
+  const all = (offboard(env, loc) ? offboardOccupants(env, loc, side) : personnelAt(env, loc, side)).filter((p) => partOf(env, p) === part);
   return viewer === undefined || viewer === side ? all : all.filter((p) => isKnownTo(env, p, viewer));
 }
 
@@ -80,9 +99,9 @@ function excessOf(env: QueryEnv, loc: LocId, side: SideId, pieces: Piece[]): num
  * By how much `side` has overstacked Location `loc` (A5.1, A5.2): squad-equivalents of Personnel (FRU) beyond its limit,
  * and vehicles beyond one (wrecks never count, A5.2).
  */
-export function overstackBy(env: QueryEnv, loc: LocId, side: SideId, viewer?: SideId): { personnel: number; vehicles: number } {
-  const vs = offboard(env, loc) ? [] : vehiclesAt(env, loc, side, true).filter((p) => viewer === undefined || viewer === side || isKnownTo(env, p, viewer));
-  return { personnel: excessOf(env, loc, side, occupants(env, loc, side, viewer)), vehicles: Math.max(0, vs.length - 1) };
+export function overstackBy(env: QueryEnv, loc: LocId, side: SideId, viewer?: SideId, part = ''): { personnel: number; vehicles: number } {
+  const vs = offboard(env, loc) || part ? [] : vehiclesAt(env, loc, side, true).filter((p) => viewer === undefined || viewer === side || isKnownTo(env, p, viewer));
+  return { personnel: excessOf(env, loc, side, occupants(env, loc, side, viewer, part)), vehicles: Math.max(0, vs.length - 1) };
 }
 
 /** The A5.12 attack penalty of `side` firing from `loc`: one per excess vehicle and squad-equivalent (FRU). */
@@ -103,7 +122,7 @@ export function targetPenalty(env: QueryEnv, unit: PieceId, viewer?: SideId): nu
     if (!ms || !firstFireTargets(env, ms).includes(unit)) return 0;
   }
   const loc = locOf(env.state, p)!;
-  return overstackBy(env, loc, p.side, viewer).personnel;
+  return overstackBy(env, loc, p.side, viewer, partOf(env, p)).personnel;
 }
 
 /** Event: an A5.132 dr after a Vehicle Target Type miss by `by` with `vehicles` in the hex; `hit` the vehicle struck, or null. */

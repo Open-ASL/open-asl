@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { createPortal } from 'react-dom';
 import type { SideId } from '@asl/engine';
 import { COUNTERS, availableBoards, boardHexes, productById, scenarioName, scenarioNumber, turnsLabel } from '@asl/content';
-import { chartLabel, forceChartVp, forcePieceIds, scenarioLeaderName, scenarioHexName, type CounterDef, type ForceChartParams, type ScenarioDef, type ScenarioForce, type SpecialAmmoDef, type VariableReinforcementsParams, type VehicleDef } from '@asl/rules';
+import { chartLabel, forceChartVp, forcePieceIds, parseHexName, scenarioLeaderName, scenarioHexName, type CounterDef, type ForceChartParams, type ScenarioDef, type ScenarioForce, type SpecialAmmoDef, type VariableReinforcementsParams, type VehicleDef } from '@asl/rules';
 import { assetUrl, counterImage } from '../game/assets';
 import { NamedCounterPortrait } from '../game/CounterPortrait';
 import { NATION, defLabel } from '../game/describe';
@@ -119,7 +119,7 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
               ? c.mmcOnly ? 'panels.briefing.vcUnbrokenEnemyMmc' : 'panels.briefing.vcUnbrokenEnemyUnits'
               : c.mmcOnly ? 'panels.briefing.vcGoodOrderEnemyMmc' : 'panels.briefing.vcGoodOrderEnemyUnits',
         );
-        const where = c.hexesLabel ? t('panels.briefing.vcTheLabel', { n: c.hexes.filter((h) => /^[a-z][A-Z]+\d+$/.test(h)).length, label: c.hexesLabel }) : hexes(c.hexes);
+        const where = c.hexesLabel ? t('panels.briefing.vcTheLabel', { n: c.hexes.filter((h) => !!parseHexName(h)).length, label: c.hexesLabel }) : hexes(c.hexes);
         const place = c.buildings ? t('panels.briefing.vcBuildingsIn', { place: where }) : where;
         return c.atMost ? t('panels.briefing.vcNoMoreThanRemain', { n: c.atMost, units, place }) : t('panels.briefing.vcNoneRemain', { units, place });
       }

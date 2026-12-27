@@ -15,6 +15,7 @@ import {
   searchHexesData,
   statics,
   uncontrolledHexes,
+  withoutBoard,
 } from '@asl/rules';
 import { t } from '../i18n';
 
@@ -25,7 +26,7 @@ import { t } from '../i18n';
  * so the app and its tests read the same answers.
  */
 
-const hexName = (h: string) => hexOfLoc(h).replace(/^[a-z]+(?=[A-Z])/, '');
+const hexName = (h: string) => withoutBoard(hexOfLoc(h));
 const sgn = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
 /** The "Search… · 1 MF" entry of the moving stack: its hint gives the drm and what the dr means; `refusal` greys it. */

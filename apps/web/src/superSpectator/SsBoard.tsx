@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, getDoc, onSnapshot, orderBy, query } from 'firebase/firestore';
 import type { Action, Engine, GameState, HexId } from '@asl/engine';
-import { hexOf, pieceLabel, redactState, type FireMode, type ScenarioDef } from '@asl/rules';
+import { hexOf, pieceLabel, redactState, withoutBoard, type FireMode, type ScenarioDef } from '@asl/rules';
 import { COL, SS_WIDTHS, type MatchActionDoc, type MatchDoc, type SsCheck } from '@asl/platform';
 import { useMember } from '../auth/AuthProvider';
 import { Splash } from '../auth/RequireMember';
@@ -509,9 +509,9 @@ function SsBoard({ matchId, match, scenario, replay, delay }: { matchId: string;
               <span className="ss-legend-hover">
                 {hoverCell
                   ? byFp
-                    ? t('superSpectator.ssBoard.hoverFp', { hex: hoverHex.replace(/^[a-z]+/, ''), fp: hoverCell.fp, sources: hoverCell.sources.map((s) => `${s.hex.replace(/^[a-z]+/, '')} (${s.fp})`).join(', ') })
-                    : t('superSpectator.ssBoard.hoverChance', { hex: hoverHex.replace(/^[a-z]+/, ''), chance: pct(hoverCell.p), sources: hoverCell.sources.map((s) => t('superSpectator.ssBoard.hoverSource', { hex: s.hex.replace(/^[a-z]+/, ''), fp: s.fp, drm: `${s.drm >= 0 ? '+' : ''}${s.drm}`, chance: pct(s.p) })).join(', ') })
-                  : t('superSpectator.ssBoard.hoverNone', { hex: hoverHex.replace(/^[a-z]+/, '') })}
+                    ? t('superSpectator.ssBoard.hoverFp', { hex: withoutBoard(hoverHex), fp: hoverCell.fp, sources: hoverCell.sources.map((s) => `${withoutBoard(s.hex)} (${s.fp})`).join(', ') })
+                    : t('superSpectator.ssBoard.hoverChance', { hex: withoutBoard(hoverHex), chance: pct(hoverCell.p), sources: hoverCell.sources.map((s) => t('superSpectator.ssBoard.hoverSource', { hex: withoutBoard(s.hex), fp: s.fp, drm: `${s.drm >= 0 ? '+' : ''}${s.drm}`, chance: pct(s.p) })).join(', ') })
+                  : t('superSpectator.ssBoard.hoverNone', { hex: withoutBoard(hoverHex) })}
               </span>
             )}
           </div>

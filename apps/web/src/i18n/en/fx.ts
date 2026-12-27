@@ -594,6 +594,13 @@ export const fx = {
   /** Buttoned Up. */
   'fx.useGameFx.bu': 'BU',
   'fx.useGameFx.revealed': 'REVEALED',
+  /** What a Falling DR did to a Climbing unit (ASLRB B11.41), on the card of its DR. */
+  'fx.useGameFx.climbsUp': 'Climbs up to level {level}',
+  'fx.useGameFx.climbsDown': 'Climbs down to level {level}',
+  'fx.useGameFx.climbStays': 'No progress: still Climbing at level {level}',
+  'fx.useGameFx.climbFalls': 'FALLS',
+  /** `notes` are the DRM of the Falling DR, `final` the Final DR. */
+  'fx.useGameFx.climbWithDrm': '{result} ({notes}: Final DR {final})',
 
   ...fxOba,
 } as const satisfies Catalog;

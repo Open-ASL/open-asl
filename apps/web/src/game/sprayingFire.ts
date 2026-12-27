@@ -12,6 +12,8 @@ import { action, group, type WheelItem } from '../board/ActionWheel';
 export interface SprayEntry {
   /** The second Location. */
   spray: string;
+  /** Full ASL: the corner of that Location's hex whose Climbing units are the second target (ASLRB B11.42), if any. */
+  sprayFace?: number;
   label: string;
   disabled: boolean;
   hint: string;
@@ -21,18 +23,34 @@ export interface SprayEntry {
  * The Spraying Fire entries for the declaration `base` (the declared group at its target): one per Location that may pair
  * with the target (A9.5: sharing a hexside, two levels of one building hex, a pillbox and its hex), disabled with the
  * engine's reason (`check`: null when legal). `name` words a Location, `occupants` what the viewer sees in it.
+ * Full ASL Climbing (ASLRB B11.42): `opts.corners` gives the corners of a Location's hex with enemy units on a cliff face,
+ * each a second target of its own after the Location's entry; `opts.targetName` words the first target when it is such a
+ * corner (`base.face`).
  */
-export function sprayEntries(env: QueryEnv, base: FireDeclaration, name: (loc: string) => string, occupants: (loc: string) => string, check: (d: FireDeclaration) => string | null): SprayEntry[] {
+export function sprayEntries(
+  env: QueryEnv,
+  base: FireDeclaration,
+  name: (loc: string) => string,
+  occupants: (loc: string) => string,
+  check: (d: FireDeclaration) => string | null,
+  opts: { targetName?: string; corners?: (loc: string) => { corner: number; name: string; who: string }[] } = {},
+): SprayEntry[] {
   if (base.spray !== undefined || base.snap || base.vsVehicle) return [];
-  return sprayPartners(env, base.target).map((spray) => {
+  const target = opts.targetName ?? name(base.target);
+  return sprayPartners(env, base.target).flatMap((spray) => {
     const why = check({ ...base, spray });
     const who = occupants(spray);
-    return {
+    const atLoc: SprayEntry = {
       spray,
-      label: who ? t('game.sprayingFire.labelWho', { target: name(base.target), spray: name(spray), who }) : t('game.sprayingFire.label', { target: name(base.target), spray: name(spray) }),
+      label: who ? t('game.sprayingFire.labelWho', { target, spray: name(spray), who }) : t('game.sprayingFire.label', { target, spray: name(spray) }),
       disabled: !!why,
       hint: why ?? t('game.sprayingFire.hint'),
     };
+    const atCorners = (opts.corners?.(spray) ?? []).map((c): SprayEntry => {
+      const whyCorner = check({ ...base, spray, sprayFace: c.corner });
+      return { spray, sprayFace: c.corner, label: t('game.sprayingFire.labelWho', { target, spray: c.name, who: c.who }), disabled: !!whyCorner, hint: whyCorner ?? t('game.sprayingFire.hint') };
+    });
+    return [atLoc, ...atCorners];
   });
 }
 

@@ -53,12 +53,26 @@ import { noteOriginalDr } from '../common/dice';
  *   A9.223 EXC), or the MPh ends; never voluntarily. Meanwhile the MG fires no more and its crew uses no Subsequent First Fire
  *   or FPF (official Q&A [An97] to A9.223: a squad that fired only the MG may still First Fire its own FP).
  * - Pillboxes (B30.34; A8.22): a lane exerts its FP in the non-pillbox Location of a pillbox hex only.
+ * - A unit on a cliff face (B11.42; `'fireLane.reaches'`, `asl/climbing.ts`): the lane attacks it only at the level of the
+ *   Location it exerts FP in, and only where its manning Infantry sees the unit's own corner; no lane is declared with fire
+ *   at a stack on the face above or below the MG's level.
  * - Impulse movement (A9.222; Q&A [K33]): a lane laid during a Human Wave Impulse's end also attacks that Impulse's other
  *   Locations in its path whose First Fire window has passed (`asl/humanWave.ts`); those still to come meet it as they open.
  * Not here: Continuous Slopes (no board has them), night, Bore Sighting, Impulse movement of vehicles (Armored Assault, D14.33),
  * CC Reaction Fire (no vehicle Overrun), the CE DRM of the facing toward the MG (D5.3). Ammunition Shortage is
  * `asl/ammoShortage.ts`'s.
  */
+
+declare module '@asl/engine' {
+  interface QueryCatalog {
+    /**
+     * The units of `units`, in Location `loc`, that the lane fired from `from` attacks there (A9.222): all of them, but of
+     * those on a cliff face only one the manning Infantry sees at its corner, at the level of that Location (ASLRB B11.42;
+     * `asl/climbing.ts`).
+     */
+    'fireLane.reaches': { ctx: { from: LocId; loc: LocId; units: PieceId[] }; value: PieceId[] };
+  }
+}
 
 export const FIRE_LANE_EXT = 'asl.fireLanes';
 export const FIRE_LANE_DECISION = 'fireLane';
@@ -297,7 +311,7 @@ function lanePlan(env: QueryEnv, laneId: string, loc: LocId, units: PieceId[], s
     side: lane.side,
     target: loc,
     parts: [],
-    targets: units.filter((u) => env.state.pieces[u]?.loc.kind === 'hex'),
+    targets: env.query('fireLane.reaches', { from: lane.from, loc, units }, units).filter((u) => env.state.pieces[u]?.loc.kind === 'hex'),
     moving: movingInfo(env, ms),
     hindrance: hardHindrance(env, lane, loc),
     residual: true,

@@ -44,6 +44,12 @@ export const screen = {
     '兵器は同じグループのユニットと一緒に配置する必要があります: 先にそのヘクスにユニットを置いてください',
   'screen.setup.autoPlaceRefused': '残りを自動配置できません: {why}',
   'screen.setup.autoPlaceNoFit': '配置済みのユニットの周りに残りのユニットを収められません',
+  'screen.setup.localSaved':
+    '初期配置はログアウトするまでこのブラウザーに保存されます。下書きは最後の変更から7日後に期限切れになります。',
+  'screen.setup.localConflict':
+    '別のタブで初期配置が変更されました。このタブでの変更は保存されません。保存済みの初期配置を確認するには、ページを再読み込みしてください。',
+  'screen.setup.localUnavailable':
+    'このブラウザーでは初期配置を保存できません。初期配置を確定するまでこのタブを開いたままにしてください。',
   'screen.setup.confirm': '初期配置を確定',
   'screen.setup.setDcFirst': '先にDCを設置するか(命令パネルの「DCを設置」)、取り消してください',
   'screen.setup.unitsLeft': '未配置のユニット {n}',

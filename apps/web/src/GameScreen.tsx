@@ -1,3 +1,5 @@
+import { withSetupForts } from './game/setupChoices';
+import { openSetup } from './game/setupRecovery';
 import { previewTheirWeapons, privateGunCounters, visibleSetupPlacements } from './game/setupPreview';
 import { reserveWeaponAssignments } from './game/setupReserve';
 import { planSetupMove, setupGunPairs, setupWeaponIllegal, setupRecipients, toggleSetupPiece } from './game/setupSelection';
@@ -1395,37 +1397,73 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   const [setDcDetFor, setSetDcDetFor] = useState<number | null>(null);
   /** The unit setup to send once the counters have been accepted (one Confirm sends both). */
   const afterFort = useRef<Omit<Action, 'side' | 'decisionId'> | null>(null);
-  useEffect(() => {
-    setPending({});
-    setPendingForts([]);
-    setPendingBelts([]);
+  const fortifying = owner && decision?.kind === FORTIFY_DECISION ? decision : null;
+  const [fortPicks, setFortPicks] = useState<string[]>([]);
+  const draftDecision = placing ?? fortifying;
+  const storageKey = draftDecision && draftDecision.id === engine.currentDecision(session.state)?.id ? session.setupStorageKey : undefined;
+  const [recovery, setRecovery] = useState<ReturnType<typeof openSetup> | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'conflict' | 'unavailable' | null>(null);
+  useLayoutEffect(() => {
+    const local = storageKey && draftDecision ? openSetup(storageKey, env, draftDecision, todo, swTodo, undefined, engine) : null;
+    const saved = local?.draft?.choices;
+    setFortPicks(saved?.fortPicks ?? []);
+    setPendingTca(saved?.tca ?? {});
+    setCaTurret(false);
+    setRecovery(local);
+    setSaveStatus(null);
+    setPending(local?.draft?.pending ?? {});
+    setPendingForts(saved?.forts ?? []);
+    setPendingBelts(saved?.belts ?? []);
     setBeltTool(null);
     setPickedFort(null);
     setFortRingFor(null);
-    setPendingBeneath(new Set());
-    setPendingCommissars([]);
+    setPendingBeneath(new Set(saved?.beneath));
+    setPendingCommissars(saved?.commissars ?? []);
     setFortConfirm(null);
-    setSetDcDraft([]);
+    setSetDcDraft(saved?.charges ?? []);
     setSetDcHand(null);
     setSetDcDetFor(null);
     afterFort.current = null;
     setPicked(null);
-    setSwAssign({});
-    setPendingCa({});
-    setOpenGuns(new Set());
-    setHiddenFlipped(new Set());
-    setPendingConcealed(new Set());
-    setPendingDummies({});
-    setPendingDummies58({});
-    setPendingBig([]);
-    setPendingBigCa({});
-    setPendingCe(new Set());
-    setPendingDugIn(new Set());
+    setSwAssign(local?.draft?.swAssign ?? {});
+    setPendingCa(saved?.ca ?? {});
+    setOpenGuns(new Set(saved?.openGuns));
+    setHiddenFlipped(new Set(local?.draft?.hidden));
+    setPendingConcealed(new Set(saved?.concealed));
+    setPendingDummies(saved?.dummies ?? {});
+    setPendingDummies58(saved?.dummies58 ?? {});
+    setPendingBig(saved?.big ?? []);
+    setPendingBigCa(saved?.bigCa ?? {});
+    setPendingCe(new Set(saved?.ce));
+    setPendingDugIn(new Set(saved?.dugIn));
     setCaFor(null);
     // The counters to set up are listed in the orders panel: a panel folded away earlier would hide them.
     if (placing) setSideCollapsed(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placing?.id]);
+  }, [draftDecision?.id, storageKey]);
+  useEffect(() => {
+    if (!recovery) return;
+    const changed = (event: StorageEvent) => {
+      if ((event.key === recovery.key || event.key === null) && !recovery.current()) setSaveStatus('conflict');
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [recovery]);
+  // Save before paint, independently of the debounced, redacted opponent preview.
+  useLayoutEffect(() => {
+    if (!recovery || recovery.key !== storageKey || recovery.decisionId !== draftDecision?.id) return;
+    setSaveStatus(recovery.save({
+      pending, swAssign, hidden: [...hiddenFlipped].filter((id) => pending[id]),
+      choices: {
+        fortPicks, tca: pendingTca, forts: pendingForts,
+        belts: pendingBelts, beneath: [...pendingBeneath], commissars: pendingCommissars,
+        charges: setDcDraft, ca: pendingCa, openGuns: [...openGuns],
+        concealed: [...pendingConcealed], dummies: pendingDummies, dummies58: pendingDummies58,
+        big: pendingBig, bigCa: pendingBigCa, ce: [...pendingCe],
+        dugIn: [...pendingDugIn],
+      },
+    }));
+  }, [storageKey, recovery, draftDecision?.id, pending, swAssign, hiddenFlipped, fortPicks, pendingTca, pendingForts, pendingBelts, pendingBeneath, pendingCommissars, setDcDraft, pendingCa, openGuns, pendingConcealed, pendingDummies, pendingDummies58, pendingBig, pendingBigCa, pendingCe, pendingDugIn]);
   /** The fortification counters this setup places (the `fortifications` special rule), and whether they are already with the engine. */
   const fortRule = placing?.kind === 'setup' ? fortificationsParams(env, placing.owner) : null;
   const fortLocked = !!placing && !!fortRule && fortCounters(env).some((c) => c.side === placing.owner);
@@ -1670,6 +1708,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
   // Our own setup goes out to the opponent as we place it, and is cleared when the decision is answered.
   useEffect(() => {
     if (!session.publishDraft || session.mySide === undefined) return;
+    if (storageKey && (recovery?.key !== storageKey || recovery.decisionId !== draftDecision?.id || !saveStatus || saveStatus === 'conflict')) return;
     // Full ASL sets up out of sight of the opponent (ASLRB A12.12).
     if (!placing || statics.scenario.ruleset === 'full-asl') {
       session.publishDraft(null);
@@ -1686,9 +1725,9 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
       ...hiddenByRule,
       ...Object.keys(pending).filter((id) => hideable(id) || concealable(id)),
     ]);
-    session.publishDraft({ decisionId: placing.id, placements: visibleSetupPlacements(trayPending, swAssign, secret) });
+    session.publishDraft({ decisionId: placing.id, placements: visibleSetupPlacements(trayPending, swAssign, secret) }, storageKey ? recovery?.current : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placing?.id, privateGuns, pending, hiddenFlipped, pendingConcealed, swAssign, swHexes]);
+  }, [placing?.id, privateGuns, pending, hiddenFlipped, pendingConcealed, swAssign, swHexes, storageKey, recovery, saveStatus]);
   /** Who this screen shows the game to (`screenViewer`): 'all' shows everything, hidden units included. */
   const seenBy = screenViewer(session, decision?.owner, !!state.result);
   const seeAll = seenBy === 'all';
@@ -1750,11 +1789,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     else previewTheirWeapons(pieces, theirSwTodo, theirDraft, theirTrayPending);
     // Fortification counters put down in this draft stand on the board as placed ones would, and the units chosen to
     // set up beneath their hex's counter take that position (full ASL B27.1, B26.4).
-    let ext = base.ext;
-    if (placing && fortDraft.length) {
-      const prev = (base.ext['asl.fortifications'] as { counters: unknown[] } | undefined) ?? { counters: [] };
-      ext = { ...base.ext, 'asl.fortifications': { ...prev, counters: [...prev.counters, ...fortDraft.map((c, i) => ({ ...c, id: `${placing.owner}.draft${i + 1}`, side: placing.owner }))], ...(pendingBelts.length ? { belts: pendingBelts.map((b) => ({ ...b, side: placing.owner })) } : {}) } };
-    }
+    const ext = placing ? withSetupForts(base, placing.owner, fortDraft, pendingBelts).ext : base.ext;
     if (placing && pendingBeneath.size) {
       const ent = new Set(['foxhole', 'trench', 'ditch']);
       const drafts = (ext['asl.fortifications'] as { counters: { hex: string; kind: string; side: string }[] } | undefined)?.counters ?? [];
@@ -2094,6 +2129,10 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
 
   const run = (a: Omit<Action, 'side' | 'decisionId'>, keepSelection = false) => {
     if (resolving) return t('screen.act.waitForDice');
+    if (storageKey && recovery && !recovery.current()) {
+      setSaveStatus('conflict');
+      return t('screen.setup.localConflict');
+    }
     const decl = (a.type === 'fire' || a.type === 'defFire') ? withUnambiguousFieldOfFire(env, a['decl'] as FireDeclaration) : undefined;
     if (decl) a = { ...a, decl };
     if (decl && owner && fieldOfFireChoices(env, decl).length) {
@@ -2556,11 +2595,17 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fortLocked]);
+  const draftNotice = storageKey === '' ? (
+    <p className="hint" role="status">{t('screen.setup.localUnavailable')}</p>
+  ) : storageKey && saveStatus && (
+    <p className="hint" role="status">{t(saveStatus === 'conflict' ? 'screen.setup.localConflict' : saveStatus === 'unavailable' ? 'screen.setup.localUnavailable' : 'screen.setup.localSaved')}</p>
+  );
   const confirmSetup = placing
     ? {
         label: t('screen.setup.confirm'),
         icon: '✔',
         blocked:
+          (storageKey && saveStatus === 'conflict' ? t('screen.setup.localConflict') : null) ??
           setupError ??
           fortBlocked ??
           (setDcRule && !setDcLocked && setDcDraft.length ? t('screen.setup.setDcFirst') : null) ??
@@ -2571,15 +2616,12 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
     : null;
 
   // ------------------------------------------------------------------ fortified buildings (SSR)
-  /** The fortifying side's pre-designation step, when it is this player's to make. */
-  const fortifying = owner && decision?.kind === FORTIFY_DECISION ? decision : null;
   const fortMax = fortifying ? Number(fortifying.data?.['count'] ?? 0) : 0;
   /** Designation by Location (ASLRB B23.911): picks are Locations and clicks cycle a hex's levels; else whole buildings. */
   const fortByLoc = fortifying?.data?.['unit'] === 'location';
   const fortExact = fortByLoc && fortifying?.data?.['exact'] === true;
   const fortifiable = useMemo(() => (fortifying ? (fortByLoc ? fortifiableLocations(env, fortifying.owner) : fortifiableBuildings(env, fortifying.owner)) : []), [fortifying, fortByLoc, env]);
-  const [fortPicks, setFortPicks] = useState<string[]>([]);
-  useEffect(() => setFortPicks([]), [fortifying?.id]);
+
   /** Every hex of a building, by its id (building ids are the engine's; players see hexes). */
   const buildingHexes = (id: string): HexId[] => [...statics.map.hexes()].filter((h) => h.buildingId === id).map((h) => h.id);
   const buildingLabel = (id: string) => {
@@ -2621,7 +2663,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
         // The designation comes before any unit is placed (a pre-designation, ASLRB B23.911): the button says what follows.
         label: fortPicks.length ? t(fortByLoc ? 'screen.fortify.confirmLocations' : 'screen.fortify.confirmBuildings', { count: fortPicks.length }) : t('screen.fortify.confirmNone'),
         icon: '✔',
-        blocked: plain(fortifyIllegal(env, fortifying.owner, fortPicksArg(fortPicks))),
+        blocked: saveStatus === 'conflict' ? t('screen.setup.localConflict') : plain(fortifyIllegal(env, fortifying.owner, fortPicksArg(fortPicks))),
         onClick: () => run({ type: 'fortify.designate', ...fortPicksArg(fortPicks) }),
       }
     : null;
@@ -9267,6 +9309,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
               )}
               {fortifying && (
                 <div className="composer fortify">
+                  {draftNotice}
                   <p className="hint">
                     {tx('screen.fortifyPanel.intro', { step: <b>{fortByLoc ? t('screen.fortifyPanel.stepLocations') : t('screen.fortifyPanel.stepBuildings')}</b> })}
                   </p>
@@ -9745,6 +9788,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
 
               {placing && (
                 <div className="composer">
+                  {draftNotice}
                   <SetupTray
                     env={env}
                     title={t('screen.setupTray.title')}
@@ -9860,7 +9904,7 @@ function GameScreenView({ scenario, session, matchId, viewKey, onQuit, onResolvi
                             </ul>
                             {setDcDraft.length > 0 && err && <p className="hint warn">{err}</p>}
                             <div className="buttons">
-                              <button className="primary" disabled={!setDcDraft.length || !!err} title={err ?? t('screen.setDcSetup.sendHint')} onClick={() => { if (!run({ type: 'dcSet.place', placements: setDcDraft }, true)) { setSetDcDraft([]); setSetDcDetFor(null); } }}>
+                              <button className="primary" disabled={!setDcDraft.length || !!err || saveStatus === 'conflict'} title={err ?? t('screen.setDcSetup.sendHint')} onClick={() => { if (!run({ type: 'dcSet.place', placements: setDcDraft }, true)) setSetDcDetFor(null); }}>
                                 {t('screen.setDcSetup.send')}
                               </button>
                             </div>

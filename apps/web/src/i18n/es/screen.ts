@@ -74,6 +74,12 @@ export const screen = {
     'Un arma debe desplegarse con una unidad de su grupo: coloca primero una en ese hexágono',
   'screen.setup.autoPlaceRefused': 'No se puede colocar automáticamente el resto: {why}',
   'screen.setup.autoPlaceNoFit': 'No caben las unidades restantes alrededor de las ya colocadas',
+  'screen.setup.localSaved':
+    'El despliegue se guarda en este navegador durante la sesión actual. Los borradores caducan 7 días después del último cambio.',
+  'screen.setup.localConflict':
+    'El despliegue ha cambiado en otra pestaña. Los cambios en esta pestaña no se guardan. Recarga la página para ver el despliegue guardado.',
+  'screen.setup.localUnavailable':
+    'Este navegador no puede guardar el despliegue. Mantén esta pestaña abierta hasta que lo confirmes.',
   'screen.setup.confirm': 'Confirmar despliegue',
   'screen.setup.setDcFirst':
     'Coloca primero las DC ("Colocar las DC" en el panel de órdenes), o retíralas',

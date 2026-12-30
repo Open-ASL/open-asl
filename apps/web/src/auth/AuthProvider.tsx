@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut as fbSignOut, type User } from 'firebase/au
 import { doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { COL, type UserDoc } from '@asl/platform';
 import { api, auth, db, errorOf } from '../firebase';
+import { clearUserSetups } from '../game/setupStorage';
 import { followProfileLanguage } from '../i18n';
 
 export type AuthState =
@@ -13,7 +14,7 @@ export type AuthState =
   /** Signed in, but the email is not on the invite list. */
   | { status: 'not-invited'; user: User }
   | { status: 'error'; user: User; message: string }
-  | { status: 'member'; user: User; profile: UserDoc };
+  | { status: 'member'; authTime: string; user: User; profile: UserDoc };
 
 const Ctx = createContext<AuthState>({ status: 'loading' });
 
@@ -77,7 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               languageFollowed = true;
               followProfileLanguage(profile.interfaceLanguage);
             }
-            setState({ status: 'member', user, profile });
+            setState({ status: 'member', user, profile, authTime: token.authTime });
             if (!seen) {
               seen = true;
               void updateDoc(snap.ref, { lastSeenAt: serverTimestamp(), updatedAt: serverTimestamp() }).catch(() => {});
@@ -107,4 +108,8 @@ export function useMember() {
   return s;
 }
 
-export const signOut = () => fbSignOut(auth);
+export async function signOut() {
+  const uid = auth.currentUser?.uid;
+  await fbSignOut(auth);
+  if (uid) clearUserSetups(uid);
+}

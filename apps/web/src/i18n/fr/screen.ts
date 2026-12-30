@@ -74,6 +74,12 @@ export const screen = {
   'screen.setup.autoPlaceRefused': 'Impossible de placer le reste automatiquement : {why}',
   'screen.setup.autoPlaceNoFit':
     'Impossible de caser les unités restantes autour de celles déjà placées',
+  'screen.setup.localSaved':
+    'Le setup est enregistré dans ce navigateur pour la session en cours. Les brouillons expirent 7 jours après la dernière modification.',
+  'screen.setup.localConflict':
+    'Le setup a été modifié dans un autre onglet. Les changements dans cet onglet ne sont pas enregistrés. Rechargez la page pour voir le setup enregistré.',
+  'screen.setup.localUnavailable':
+    'Ce navigateur ne peut pas enregistrer le setup. Gardez cet onglet ouvert jusqu’à la confirmation.',
   'screen.setup.confirm': 'Confirmer le setup',
   'screen.setup.setDcFirst':
     'Posez d’abord les DC (« Poser la DC » dans le panneau des ordres), ou reprenez-les',

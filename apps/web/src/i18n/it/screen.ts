@@ -77,6 +77,12 @@ export const screen = {
   'screen.setup.autoPlaceRefused': 'Impossibile piazzare automaticamente il resto: {why}',
   'screen.setup.autoPlaceNoFit':
     'Impossibile sistemare le unità rimanenti attorno a quelle già piazzate',
+  'screen.setup.localSaved':
+    'Lo schieramento viene salvato in questo browser per la sessione corrente. Le bozze scadono 7 giorni dopo l’ultima modifica.',
+  'screen.setup.localConflict':
+    'Lo schieramento è stato modificato in un’altra scheda. Le modifiche in questa scheda non vengono salvate. Ricarica la pagina per vedere lo schieramento salvato.',
+  'screen.setup.localUnavailable':
+    'Questo browser non può salvare lo schieramento. Tieni aperta questa scheda finché non confermi lo schieramento.',
   'screen.setup.confirm': 'Conferma schieramento',
   'screen.setup.setDcFirst':
     'Prima piazza le DC ("Piazza la DC" nel pannello degli ordini), o riprendile',

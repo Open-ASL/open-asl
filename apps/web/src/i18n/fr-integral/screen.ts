@@ -27,6 +27,12 @@ export const screen = {
     'Les unités de la casemate ne participent pas : elles sont couvertes par {unit}, à l’extérieur (B30.6).',
   'screen.setup.weaponNeedsUnit':
     'Une arme doit être placée avec une unité de son groupe : placez d’abord une unité dans cet hexagone',
+  'screen.setup.localSaved':
+    'La mise en place est enregistrée dans ce navigateur pour la session en cours. Les brouillons expirent 7 jours après la dernière modification.',
+  'screen.setup.localConflict':
+    'La mise en place a été modifiée dans un autre onglet. Les changements dans cet onglet ne sont pas enregistrés. Rechargez la page pour voir la mise en place enregistrée.',
+  'screen.setup.localUnavailable':
+    'Ce navigateur ne peut pas enregistrer la mise en place. Gardez cet onglet ouvert jusqu’à la confirmation.',
   'screen.setup.confirm': 'Confirmer la mise en place',
   'screen.setup.setDcFirst':
     'Posez d’abord les charges de démolition (« Poser la charge » dans le panneau des ordres), ou reprenez-les',

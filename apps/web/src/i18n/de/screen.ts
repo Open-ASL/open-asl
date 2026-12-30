@@ -74,6 +74,12 @@ export const screen = {
   'screen.setup.autoPlaceRefused': 'Der Rest kann nicht automatisch platziert werden: {why}',
   'screen.setup.autoPlaceNoFit':
     'Die übrigen Einheiten passen nicht um die bereits platzierten herum',
+  'screen.setup.localSaved':
+    'Die Aufstellung wird für diese Anmeldung in diesem Browser gespeichert. Entwürfe verfallen 7 Tage nach der letzten Änderung.',
+  'screen.setup.localConflict':
+    'Die Aufstellung wurde in einem anderen Tab geändert. Änderungen in diesem Tab werden nicht gespeichert. Lade die Seite neu, um die gespeicherte Aufstellung zu sehen.',
+  'screen.setup.localUnavailable':
+    'Dieser Browser kann die Aufstellung nicht speichern. Lass diesen Tab geöffnet, bis du die Aufstellung bestätigt hast.',
   'screen.setup.confirm': 'Aufstellung bestätigen',
   'screen.setup.setDcFirst':
     'Lege zuerst die DC ("DC legen" in der Befehlsleiste) oder nimm sie zurück',

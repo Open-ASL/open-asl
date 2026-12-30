@@ -1,3 +1,4 @@
+import { finishSetups } from '../game/setupStorage';
 import { useState } from 'react';
 import { SideBadge } from '../lobby-v2/SideBadge';
 import { Link, useNavigate } from 'react-router';
@@ -33,7 +34,7 @@ export function MatchList({ rows, empty, error }: Props) {
 }
 
 function MatchItem({ id, match }: { id: string; match: MatchDoc }) {
-  const { user, profile } = useMember();
+  const { user, profile, authTime } = useMember();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +51,10 @@ function MatchItem({ id, match }: { id: string; match: MatchDoc }) {
   const dueAt = toDate(match.deadline?.at)?.getTime();
   const left = match.status === 'active' && dueAt !== undefined ? dueAt - now : null;
 
+  const leave = async () => {
+    const { status } = await api('leaveMatch', ask === 'outdated' ? { matchId: id, reason: 'ruleset' } : { matchId: id });
+    finishSetups(user.uid, id, { seats: match.seats, status }, authTime);
+  };
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -145,7 +150,7 @@ function MatchItem({ id, match }: { id: string; match: MatchDoc }) {
           </button>
         )}
         {mine && open && (
-          <button className="ghost" disabled={busy} onClick={() => run(() => api('leaveMatch', { matchId: id }))}>
+          <button className="ghost" disabled={busy} onClick={() => run(leave)}>
             {t('lobby.matchList.withdraw')}
           </button>
         )}
@@ -159,7 +164,7 @@ function MatchItem({ id, match }: { id: string; match: MatchDoc }) {
             <button className="ghost" disabled={busy} onClick={() => setAsk(null)}>
               {ask === 'abandon' ? t('lobby.matchList.keepIt') : t('lobby.matchList.cancel')}
             </button>
-            <button className="primary" disabled={busy} onClick={() => run(() => api('leaveMatch', ask === 'abandon' ? { matchId: id } : { matchId: id, reason: 'ruleset' }))}>
+            <button className="primary" disabled={busy} onClick={() => run(leave)}>
               {ask === 'abandon' ? t('lobby.matchList.abandon') : t('lobby.matchList.endMatch')}
             </button>
           </div>

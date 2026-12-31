@@ -54,6 +54,9 @@ export const settings = {
   'settings.board.hexSize': 'Hex size',
   'settings.board.hexSizeHelp':
     'Larger hexes leave more room around the counters in a crowded hex. The counters keep their size on screen; the map is zoomed in to match.',
+  'settings.board.zoomLock': 'Lock zoom level',
+  'settings.board.zoomLockHelp':
+    'On, the map keeps the zoom it has: the mouse wheel and a pinch no longer zoom it. Dragging still pans, and Hex size still zooms the map to match.',
   'settings.board.turretArtwork': 'Rotating turret artwork',
   'settings.board.turretArtworkHelp':
     'Show the turret and barrel turning on the counter. Turn off to use the classic turret facing display.',

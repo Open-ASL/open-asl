@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Ctx, GameState, RuleModule } from '@asl/engine';
-import { FP, P as MP, attemptRally, fpfCheck, attackCcv, ccAttackPreview, hiddenUnitsModule, hthActive, japaneseModule, sk2CoreModules, sk3CoreModules, type CheckGroupFn, type FireDeclaration, type FireMode, type ResolveFireFn, type SetupAction, type UnitFn } from '../../src';
+import { FP, P as MP, attemptRally, casualtyVp, fpfCheck, attackCcv, ccAttackPreview, hiddenUnitsModule, hthActive, japaneseModule, sk2CoreModules, sk3CoreModules, type CheckGroupFn, type FireDeclaration, type FireMode, type ResolveFireFn, type SetupAction, type UnitFn } from '../../src';
 import { act, makeEngine, type PieceSpec } from '../fixtures';
 
 /**
@@ -87,11 +87,13 @@ describe('Step Reduction (SK4 8.1.1–8.1.6)', () => {
     expect(piece(s, 'c').tags['broken']).toBe(true);
     expect(piece(s, 'c').tags['dm']).toBe(true);
     expect(outcomes('c')).toEqual(['broken']);
+    expect(casualtyVp(engine.env(s), 'ja')).toBe(1);
   });
 
   it('a Conscript exceeding its ELR becomes one of its broken HS, Full or Reduced', () => {
     const { engine, state: s0 } = game([{ id: 'a', def: 'ja.336', side: 'ja', hex: 'yK5' }, { id: 'b', def: 'ja.226r', side: 'ja', hex: 'yK5' }], { dice: [5, 5, 5, 5] });
     const s = check(engine, s0, ['a', 'b']);
+    expect(casualtyVp(engine.env(s), 'ja')).toBe(2);
     for (const id of ['a', 'b']) {
       expect(piece(s, id).defId).toBe('ja.126h');
       expect(piece(s, id).tags['broken']).toBe(true);
@@ -103,6 +105,7 @@ describe('Step Reduction (SK4 8.1.1–8.1.6)', () => {
     const { engine, state: s0 } = game([{ id: 'a', def: 'ja.447', side: 'ja', hex: 'yK5' }], { dice: [6, 4] });
     const s = check(engine, s0, ['a']);
     expect(piece(s, 'a').defId).toBe('ja.237r');
+    expect(casualtyVp(engine.env(s), 'ja')).toBe(0);
     expect(piece(s, 'a').tags['broken']).toBeUndefined();
   });
 
@@ -111,6 +114,7 @@ describe('Step Reduction (SK4 8.1.1–8.1.6)', () => {
     const s = check(engine, s0, ['a']);
     // ELR first (by 6: 4-4-7 → 3-4-7), then the reduction to that squad's HS, broken.
     expect(piece(s, 'a').defId).toBe('ja.137h');
+    expect(casualtyVp(engine.env(s), 'ja')).toBe(1);
     expect(piece(s, 'a').tags['broken']).toBe(true);
   });
 
@@ -121,6 +125,7 @@ describe('Step Reduction (SK4 8.1.1–8.1.6)', () => {
     expect(piece(s, 'c').tags['broken']).toBeUndefined();
     s = check(engine, s, ['c']);
     expect(piece(s, 'c').defId).toBe('ja.127c');
+    expect(casualtyVp(engine.env(s), 'ja')).toBe(0);
     expect(piece(s, 'c').tags['broken']).toBe(true);
   });
 
@@ -130,6 +135,7 @@ describe('Step Reduction (SK4 8.1.1–8.1.6)', () => {
     s = step(act(engine, s, { type: 'test.break', unit: 'b' }));
     expect(piece(s, 'a').defId).toBe('ja.347r');
     expect(piece(s, 'b').defId).toBe('ja.237h');
+    expect(casualtyVp(engine.env(s), 'ja')).toBe(1);
     expect(piece(s, 'b').tags['broken']).toBeUndefined();
   });
 

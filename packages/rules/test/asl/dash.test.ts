@@ -172,7 +172,7 @@ describe('A4.63 Dash: benefits that cease', () => {
     const ms = moveState(engine.env(s))!;
     expect(ms.units).toEqual(['g']);
     expect(ms.allowance['g']).toBe(4);
-    expect(check(engine, s, { type: 'move.step', to: 'uQ5' })).toMatch(/lacks the MF \(3\)/);
+    expect(check(engine, s, { type: 'move.step', to: 'uQ5' })).toContain('4 MF required, 3 MF left');
     s = act(engine, s, { type: 'move.doubleTime', units: ['g'] }).state;
     s = passAll(engine, act(engine, s, { type: 'move.step', to: 'uQ5' }).state);
     expect(s.pieces['g']!.loc).toMatchObject({ hex: 'uQ5' });

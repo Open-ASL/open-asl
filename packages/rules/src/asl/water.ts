@@ -74,7 +74,7 @@ export function waterAt(env: QueryEnv, hex: HexId): WaterParams | undefined {
 }
 
 /** The kind of Water Obstacle the map prints in `hex` (frozen or not), or undefined. */
-export function printedWater(env: QueryEnv, hex: HexId): 'pond' | 'river' | 'canal' | 'lake' | undefined {
+export function printedWater(env: QueryEnv, hex: HexId): 'pond' | 'river' | 'canal' | 'lake' | 'ocean' | undefined {
   const map = statics(env).map;
   const id = map.hex(hex)?.terrain ?? map.offboardHex(hex)?.terrain;
   return id ? statics(env).terrain[id]?.waterObstacle : undefined;
@@ -93,7 +93,7 @@ export function subZero(env: QueryEnv, hex: HexId): boolean {
 /** Whether `hex` is frozen over (ASLRB B21.6): a Water Obstacle (not an ocean) in sub-zero temperature whose ice is unbroken. */
 export function isFrozen(env: QueryEnv, hex: HexId): boolean {
   const w = printedWater(env, hex);
-  if (!w || !subZero(env, hex)) return false;
+  if (!w || w === 'ocean' || !subZero(env, hex)) return false;
   return !iceState(env).broken.includes(hex);
 }
 
@@ -311,12 +311,11 @@ export const aslWaterModule: RuleModule = {
     // A4.3: a hexside covered by a Water Obstacle may not be Bypassed on either side (and Q&A: nor one partly covered).
     r.contribute({
       id: 'asl.water.bypass',
-      query: 'move.bypassIllegal',
+      query: 'bypass.edgeIllegal',
       ref: 'ASLRB A4.3',
-      apply(v, { bypass }, env) {
-        if (v || !bypass) return v;
-        const wet = bypass.find((h) => !!printedWater(env, h) && isWaterObstacle(env, h));
-        return wet ? `The hexside along ${hexName(env, wet)} is a Water Obstacle hexside: no Bypass along it (ASLRB A4.3)` : null;
+      apply(v, { across }, env) {
+        if (v || !printedWater(env, across) || !isWaterObstacle(env, across)) return v;
+        return `The hexside along ${hexName(env, across)} is a Water Obstacle hexside: no Bypass along it (ASLRB A4.3)`;
       },
     });
   },

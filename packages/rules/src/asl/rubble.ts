@@ -518,6 +518,7 @@ export const aslRubbleModule: RuleModule = {
       apply(v, _c, env) {
         const map = statics(env).map;
         const rb = rubbleState(env);
+        if (statics(env).scenario.ssr.some((s) => s.module === 'initial-rubble')) return v;
         const gone = new Set<string>();
         const hexesOf = new Map<string, HexId[]>();
         for (const h of map.hexes()) if (h.buildingId) hexesOf.set(h.buildingId, [...(hexesOf.get(h.buildingId) ?? []), h.id]);

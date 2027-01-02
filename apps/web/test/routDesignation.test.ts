@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState } from '@asl/engine';
 import { ASL_TESTBED_SCENARIO, fixtureActions, newGame } from '@asl/content';
-import { clickDestination, destinationEntries, destinationMarks, destinationPreview } from '../src/game/routDesignation';
+import { aslCoreModules, piecesModule, sk2CoreModules, sk3CoreModules, turnModule } from '@asl/rules';
+import { sk1CoreModules } from '../../../packages/rules/src/sk1';
+import { makeEngine, RU_VS_GE } from '../../../packages/rules/test/fixtures';
+import { withRoutEscorts, clickDestination, destinationEntries, destinationMarks, destinationPreview } from '../src/game/routDesignation';
 import { describeEvents } from '../src/game/describe';
 import { slow } from '../../../testing/slow';
 
@@ -84,4 +87,27 @@ describe('Designating the rout destination on the map (ASLRB A10.51)', () => {
     expect(destinationMarks(engine.env(state), unit).size).toBe(0);
     expect(destinationEntries(engine.env(state), unit)).toEqual([]);
   }, slow(60_000));
+});
+
+it('takes the selected leader upstairs on the first rout step (A10.711, B23.4)', () => {
+  const { engine, state: before } = makeEngine({
+    board: 'u', scenario: RU_VS_GE, startPhase: 'RtPh',
+    modules: [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...aslCoreModules],
+    terrain: { uK4: { terrain: 'building-stone', buildingId: 'house', building: { upper: 1, stairwell: 'inherent' }, obstacleHeight: 1.5 } },
+    pieces: [
+      { id: 'r', def: 'ru.447', side: 'ru', hex: 'uK4', tags: { broken: true, dm: true } },
+      { id: 'l', def: 'ru.L91', side: 'ru', hex: 'uK4' },
+      { id: 'g', def: 'ge.467', side: 'ge', hex: 'uJ4' },
+    ],
+  });
+  const state = submit(engine, before, { type: 'rout.volBreakDone' }).state;
+  const step = engine.legalActions(state, 'ru').find((a) => a.type === 'rout.step' && a['to'] === 'uK4:1' && !a['lowCrawl'])!;
+  expect(step).toBeDefined();
+  const alone = withRoutEscorts(engine.env(state), step, new Set(['r']));
+  expect(alone['leaders']).toBeUndefined();
+  const together = withRoutEscorts(engine.env(state), step, new Set(['l', 'r']));
+  expect(together['leaders']).toEqual(['l']);
+  const end = engine.submit(state, together).state;
+  expect(end.pieces['l']!.loc).toEqual({ kind: 'hex', hex: 'uK4', level: 1 });
+  expect(end.pieces['r']!.loc).toEqual(end.pieces['l']!.loc);
 });

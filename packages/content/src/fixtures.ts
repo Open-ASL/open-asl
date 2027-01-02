@@ -1,5 +1,5 @@
 import type { Action, Decision, Engine, GameEvent, GameState, HexId, PieceId, SideId } from '@asl/engine';
-import { AL_DECISION, HD_SIDES_DECISION, OBA_CONTACT_ACTION, obaContactIllegal, PLANE_MISTAKE_ACTION, PLANE_MISTAKE_DECISION, PLANE_SIGHT_ACTION, pendingObaChoices, planeEdgeHexes, planeSightIllegal, sightingTarget, BOMBARD_DECISION, CREEP_CORRECT_DECISION, CREEP_RECORD_DECISION, creepRecordIllegal, defaultCreepRecord, preRegIllegal, type CreepRecord, CZ_WINDOW, defOf, driftChains, hexOfLoc, SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, batteryState, cancelIllegal, convertIllegal, correctIllegal, currentObserver, obaBattery, obaStep, seesBase, bestGoodOrderLeadership, byId, hwCandidates, inCoveredArc, moveState, nearestSpine, sideToward, smoke12Counters, sniperPinned, sniperPlacement, statics, type FortPlacement } from '@asl/rules';
+import { AL_DECISION, HD_SIDES_DECISION, OBA_CONTACT_ACTION, obaContactIllegal, PLANE_MISTAKE_ACTION, PLANE_MISTAKE_DECISION, PLANE_SIGHT_ACTION, pendingObaChoices, planeEdgeHexes, planeSightIllegal, sightingTarget, BOMBARD_DECISION, CREEP_CORRECT_DECISION, CREEP_RECORD_DECISION, creepRecordIllegal, defaultCreepRecord, preRegIllegal, type CreepRecord, CZ_WINDOW, defOf, driftChains, hexOfLoc, SNIPER_CHOICE_DECISION, SNIPER_PLACE_DECISION, SNIPER_REPOSITION_DECISION, batteryState, cancelIllegal, convertIllegal, correctIllegal, currentObserver, obaBattery, obaStep, seesBase, bestGoodOrderLeadership, byId, hwCandidates, inCoveredArc, moveState, nearestSpine, sideToward, smoke12Counters, sniperPinned, sniperPlacement, statics, type FortPlacement, type SetupAction } from '@asl/rules';
 
 /*
  * DEV FIXTURES: named positions to start a play test from (development builds only).
@@ -1966,11 +1966,10 @@ export const DEV_FIXTURES: DevFixture[] = [
     scenarioId: 'asl-testbed-shellholes',
     title: 'Shellholes: a rout through a shellhole hex as Open Ground (B2.4, B1.13, A10.51)',
     description:
-      'German Turn 1 Rout Phase on the shellhole test bed. The Russian 4-4-7 in D4 began play broken (SSR); the F4 and E6 buildings are two hexes away, one of the ways through the E5 shellhole hex. Select it and click E5: the rout may enter it for two MF (in the shellhole) or for one MF as Open Ground, which leaves it open to Interdiction there (B2.4: "it may be subject to FFMO (or Interdiction in the RtPh)"; B1.13). The nearest building is figured with the cheaper entry (A10.51). The log names the hex as entered as Open Ground.',
+      'German Turn 1 Rout Phase on the shellhole test bed. The Russian 4-4-7 in K6 has broken voluntarily (A10.41). Select it, designate the I5 building and click J6. The squad may enter J6 for two MF in the shellhole or for one MF as Open Ground, risking Interdiction (B2.4, B1.13). The nearest building is figured with the cheaper entry (A10.51). The log names the hex as entered as Open Ground.',
     build(f) {
-      movementSetup(f, { 'ru.447#3': 'uD4' });
-      f.until('RtPh', { turn: 1, attacker: 'ge' });
-      f.passVolBreaks();
+      movementSetup(f, { 'ru.447#3': 'uK6' });
+      routVolBreak(f, [f.unit('ru', 'ru.447', 3)]);
     },
   },
   {
@@ -3466,10 +3465,12 @@ export const DEV_FIXTURES: DevFixture[] = [
       f.until('RPh', { turn: 1, attacker: 'am' });
       if (f.decision.kind !== 'offboardSetup') throw new Error(`Fixture: expected the American offboard setup, not ${f.decision.kind}`);
       const [dukw, sq] = [f.unit('am', 'am.DUKW', 1), f.unit('am', 'am.666', 5)];
-      const dflt = f.engine.legalActions(f.state, 'am').find((a) => a.type === 'setup.offboard') as unknown as { placements: Record<PieceId, HexId> };
+      const dflt = f.engine.legalActions(f.state, 'am').find((a) => a.type === 'setup.offboard') as SetupAction;
       // Opposite yA5 (road, Open Ground): the default spot faces the woods of yA4, where the entry's Bog Check can stop it.
       const offA5 = 'y#-15';
-      f.act({ ...dflt, type: 'setup.offboard', placements: { ...dflt.placements, [dukw]: offA5, [sq]: offA5 }, aboard: { [sq]: { vehicle: dukw } } });
+      const placements = { ...dflt.placements, [sq]: offA5 };
+      stageVehicle(placements, Object.keys(dflt.vehicles!), dukw, offA5);
+      f.act({ ...dflt, type: 'setup.offboard', placements, aboard: { [sq]: { vehicle: dukw } } });
       f.until('MPh', { turn: 1, attacker: 'am' });
     },
   },
@@ -3680,7 +3681,7 @@ DEV_FIXTURES.push(
     scenarioId: 'asl-testbed-prisoners',
     title: 'Surrender in the RtPh, and No Quarter (A20.21, A20.3)',
     description:
-      'German Turn 1 Rout Phase, the Russian step. The Russian 4-4-7s in P9 and P10 began broken (SSR 1), in the open beside the German 4-6-7s in Q9 and Q10: they cannot rout away without Interdiction, so each surrenders instead (A20.21). The German answers on the map: the units that may receive it are lit, click one to take the prisoner (it goes above that unit as an Unarmed squad); or refuse on the wheel of the surrendering stack ("Refuse: No Quarter"): it is eliminated, and every Russian unit facing the Germans will risk Interdiction rather than surrender from then on (A20.3) — the second Russian then routs.',
+      'German Turn 1 Rout Phase, the Russian step. The Russian 4-4-7s in P9 and P10 began broken (SSR 1), in the open beside the German 4-6-7s in Q9 and Q10: they cannot rout away without Interdiction, so each surrenders instead (A20.21). In Orders, choose a guard to take the prisoner or select "Refuse surrender" and confirm. Refusal eliminates the surrendering squad and invokes No Quarter (A20.3). The second Russian squad then routs.',
     build(f) {
       pwSetup(f, { 'ru.447#2': 'uP10', 'ru.447#3': 'uP9' }, { 'ge.467#1': 'uQ9', 'ge.467#2': 'uQ10' });
       f.until('RtPh', { turn: 1, attacker: 'ge' });
@@ -6100,17 +6101,25 @@ function ordnanceSetup(f: FixtureBuilder, ge: Record<string, string> = {}, ca: R
   f.setup('ge', at, {}, { guns, noCz: 'all' });
 }
 
+// Swap with the vehicle already waiting there, so the offboard setup stays within A2.9.
+function stageVehicle(placements: Record<PieceId, HexId>, vehicles: PieceId[], id: PieceId, to: HexId) {
+  const other = vehicles.find((v) => placements[v] === to);
+  if (other) placements[other] = placements[id]!;
+  placements[id] = to;
+}
+
 /**
  * The Americans' offboard setup in their Turn 1 RPh (`f.until` the MPh first): the engine's default, with each unit of `at`
  * ("def#n" → board row) waiting across from that row's east edge hex (GG), so it enters there.
  */
 function ordnanceEntry(f: FixtureBuilder, at: Record<string, number>): void {
   for (let i = 0; i < 40 && f.decision.kind !== 'offboardSetup'; i++) f.pass();
-  const dflt = f.engine.legalActions(f.state, 'am').find((x) => x.type === 'setup.offboard');
+  const dflt = f.engine.legalActions(f.state, 'am').find((x) => x.type === 'setup.offboard') as SetupAction | undefined;
   if (!dflt) throw new Error('Fixture: no American offboard setup');
   const { side: _s, decisionId: _d, ...rest } = dflt;
-  const placements = { ...(rest['placements'] as Record<PieceId, string>) };
-  for (const [k, row] of Object.entries(at)) placements[byKey(f, 'am', k)] = `u#33${row}`;
+  const placements = { ...rest.placements };
+  const vehicles = Object.keys(rest.vehicles!);
+  for (const [k, row] of Object.entries(at)) stageVehicle(placements, vehicles, byKey(f, 'am', k), `u#33${row}`);
   f.act({ ...rest, placements } as Step);
 }
 

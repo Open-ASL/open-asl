@@ -174,6 +174,18 @@ function startOfMph(ctx: Ctx) {
   const freed: PieceId[] = [];
   for (const units of byLoc.values())
     if (units.some((u) => smc(ctx, u) && isGoodOrder(ctx, u) && u.tags[NO_MOVE] !== true)) freed.push(...units.filter((u) => u.tags[NO_MOVE] === true).map((u) => u.id));
+  if (statics(ctx).scenario.ssr.some((s) => s.params?.['partisanNight'])) {
+    const elr = statics(ctx).scenario.sides.find((s) => s.side === side)?.elr ?? 0;
+    for (const units of byLoc.values())
+      if (units.some((u) => u.tags[NO_MOVE] !== true && (mmc(ctx, u) || smc(ctx, u)))) {
+        for (const u of units)
+          if (u.defId.startsWith('br.') && u.tags[NO_MOVE] && !freed.includes(u.id)) {
+            const dr = ctx.roll('Freedom of Movement dr', 1).total;
+            ctx.emit('asl.night.fomDr', { unit: u.id, dr, elr, freed: dr < elr });
+            if (dr < elr) freed.push(u.id);
+          }
+      }
+  }
   freeUnits(ctx, freed, 'smc');
 }
 
@@ -296,6 +308,8 @@ export function installNightPlay(r: RuleBuilder) {
     label: '+1 MF at night into Concealment Terrain (E1.51)',
     when: ({ unit, to, viaRoad }, env) => {
       if (!isNight(env) || viaRoad) return false;
+      if (env.state.pieces[unit]?.defId.startsWith('pa.') && statics(env).scenario.ssr.some((s) => s.params?.['partisanNight']))
+        return false;
       const p = env.state.pieces[unit];
       if (!p || !(isInfantry(env, p) || isCavalry(p)) || env.query('night.cloaked', { unit }, false)) return false;
       return concealmentTerrainAt(env, to);

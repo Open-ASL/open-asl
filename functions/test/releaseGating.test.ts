@@ -49,18 +49,24 @@ describe('the Full ASL release switch', () => {
 describe('Full ASL in production', () => {
   const CLASSIC = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 't1', 't2', 't3', 't4', 't5', 't6'].map((c) => `asl-classic-${c}`);
 
-  it('lists exactly the sixteen classic cards and lets any player start each one', () => {
+  const PUBLIC = [
+    ...CLASSIC,
+    ...Array.from({ length: 8 }, (_, i) => `asl-ap${i + 1}`),
+    ...Array.from({ length: 10 }, (_, i) => `asl-pp${i + 1}`),
+  ];
+
+  it('lists the free classic, Action Pack and Provence cards and lets any player start each one', () => {
     // A production build lists the catalogue without the development-only scenarios (`scenarioCatalog(false)`).
     const listed = scenarioCatalog(false).filter((s) => s.rulesetId === 'full-asl' && s.playable).map((s) => s.id);
-    expect(listed.sort()).toEqual([...CLASSIC].sort());
+    expect(listed.sort()).toEqual([...PUBLIC].sort());
     vi.stubEnv('FUNCTIONS_EMULATOR', undefined);
-    for (const id of CLASSIC) {
+    for (const id of PUBLIC) {
       const { scenario } = prepareScenario(id, []);
       if (FULL_ASL_RELEASED) expect(requireRuleset(player, scenario, 'full-asl'), id).toBe('full-asl');
       else expect(() => requireRuleset(player, scenario, 'full-asl'), id).toThrow(/Full ASL is not open/);
     }
     // Every other Full ASL scenario is a development-only test bed, refused off the emulator.
-    for (const s of ALL_SCENARIOS.filter((x) => scenarioRuleset(x) === 'full-asl' && !CLASSIC.includes(x.id))) {
+    for (const s of ALL_SCENARIOS.filter((x) => scenarioRuleset(x) === 'full-asl' && !PUBLIC.includes(x.id))) {
       expect(s.devOnly, s.id).toBe(true);
       expect(() => prepareScenario(s.id, []), s.id).toThrow(/not playable yet/);
     }

@@ -104,6 +104,8 @@ describe('TB35 Convoy test bed (E11)', () => {
     expect(pl.convoy).toBe(true);
     expect([...pl.members].sort()).toEqual(ids);
     expect(pl.line).toHaveLength(5);
+    expect(new Set(ids.map((id) => hexOf(s.pieces[id]))).size).toBe(5);
+    expect(map().offboardNeighbors(hexOf(s.pieces[pl.line![0]!])).onboard).toContain('4GG5');
     for (const id of ids) {
       expect(s.pieces[id]!.loc.kind).toBe('offboard');
       expect(s.pieces[id]!.tags[CONVOY_TAG]).toBe(pl.id);

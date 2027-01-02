@@ -376,7 +376,7 @@ declare module '@asl/engine' {
      * The FP of an HE attack into `target` (an ordnance HE hit's column, an OBA FFE's, a placed DC's 30). The Starter Kit
      * leaves it; full ASL halves it into Marsh (ASLRB B16.31, C3.53; `asl/marsh.ts`).
      */
-    'fire.heFpInto': { ctx: { target: LocId; fp: number; kind: 'ordnance' | 'oba' | 'dc' }; value: number };
+    'fire.heFpInto': { ctx: { target: LocId; fp: number; kind: 'ordnance' | 'oba' | 'dc'; critical?: boolean }; value: number };
     /** How the log names a part's Long Range halving: Area Fire in the Starter Kit; full ASL names a FT's its own (ASLRB A22.1). */
     'fire.longRangeLabel': { ctx: { part: FirePart }; value: string };
     /**
@@ -756,9 +756,11 @@ interface FireLog {
    * direct the squad's own FP (Q&A to A7.53: "only if all the units/SW involved are the same ones he had directed").
    */
   directed: Record<PieceId, PieceId[]>;
+  /** Leaders with their own inherent FP who directed during this phase. */
+  directedThisPhase?:PieceId[];
 }
 
-const fireLog = (env: QueryEnv): FireLog =>
+export const fireLog = (env: QueryEnv): FireLog =>
   (env.state.ext[FIRE_LOG] as FireLog | undefined) ?? { pairs: {}, directed: {} };
 
 /**
@@ -893,8 +895,8 @@ export const isRofShot = (env: QueryEnv, decl: Pick<FireDeclaration, 'units' | '
 
 /**
  * May this leader direct an attack now? Once per phase, except that he may use his leadership again "to direct ROF
- * and/or Defensive Fire attacks" (SK1 1.2.1, ASLRB A10.7 "Multiple ROF"): a SW's ROF shot (`rofShot`), or SFF/FPF/Final
- * Fire by some or all of the same units and weapons he directed before (Q&A to A7.53). `firers` are the attack's parts:
+ * and/or Defensive Fire attacks" (SK1 1.2.1, ASLRB A7.53, A10.7): a ROF shot by a weapon he directed before, or
+ * SFF/FPF/Final Fire by some or all of the same units and weapons. `firers` are the attack's parts:
  * the units firing their own FP and the weapons fired (`decl.units` and `decl.sw`), not the weapons' holders.
  */
 export function directorIllegal(env: QueryEnv, leader: PieceId, mode: FireMode, firers?: PieceId[], rofShot = false): string | null {
@@ -903,9 +905,10 @@ export function directorIllegal(env: QueryEnv, leader: PieceId, mode: FireMode, 
   if (isBroken(l) || isPinned(l) || !isGoodOrder(env, l)) return 'Director must be Good Order and unpinned';
   // SK1 4.0: a SMC who uses a SW loses his leadership DRM for that fire phase.
   if (l.tags[T.firedSw]) return 'A leader who used a SW this phase cannot direct fire';
+  if (smc(env,l)?.leaderFire && firedOwnFpThisPhase(env,leader)) return 'This leader already used inherent fire this phase';
   const prior = fireLog(env).directed[leader];
   const defensiveReuse = mode === 'subsequentFirst' || mode === 'fpf' || mode === 'final';
-  if (prior && !rofShot && !(defensiveReuse && (!firers || firers.every((f) => prior.includes(f))))) {
+  if (prior && (!(rofShot || defensiveReuse) || firers?.some((f) => !prior.includes(f)))) {
     return 'That leader has already directed an attack this Player Turn';
   }
   return null;
@@ -1364,7 +1367,7 @@ export const fireModule: RuleModule = {
     }>({ type: 'sk1.fire.noDr', apply() {} });
     // `drm` and `explain`: the unit's own modifiers to the attack's final DR (e.g. -1 vs a FT possessor).
     // `critical`: a Critical Hit destroyed this Gun crew outright (SK4 6.1), whatever the IFT DR.
-    r.event<{ unit: PieceId; result: IftResult; finalDr: number; drm?: number; explain?: DrmNote[]; critical?: boolean }>({ type: 'sk1.fire.result', apply() {} });
+    r.event<{ unit: PieceId; result: IftResult; finalDr: number; drm?: number; explain?: DrmNote[]; critical?: boolean; obaTarget?: LocId }>({ type: 'sk1.fire.result', apply() {} });
     /** Broken targets placed under DM because the attack could have inflicted a NMC (SK1 3.2.1), whatever it rolled. */
     r.event<{ units: PieceId[] }>({ type: 'sk1.fire.dm', apply() {} });
     // An attack on a "?" names the units under it (its Area Fire targets): the firer sees the attack, the "?" in their place.
@@ -2445,7 +2448,9 @@ function recordFireLog(ctx: Ctx, decl: FireDeclaration, opts: { moving?: PieceId
   }
   const directed = { ...log.directed };
   for (const d of [...new Set(sighted.flatMap((a) => a.directors ?? []))]) directed[d] = [...new Set([...(directed[d] ?? []), ...sightedParts.map((p) => p.piece)])];
-  ctx.emit('sk1.fireLog', { log: { pairs, directed } });
+  const directedThisPhase = new Set(log.directedThisPhase);
+  for (const a of sighted) for (const id of a.directors ?? []) if (smc(ctx,pieceOf(ctx,id))?.leaderFire) directedThisPhase.add(id);
+  ctx.emit('sk1.fireLog', { log: { pairs, directed, ...(directedThisPhase.size ? {directedThisPhase:[...directedThisPhase]} : {}) } });
 }
 
 /** A SMC making a MOL Check with no other firer of the declaration in his Location (ASLRB A22.611: he "may attack alone"). */
@@ -2807,7 +2812,7 @@ export const applyIftResult: ApplyResultFn = (ctx, attack, column, baseFinal, ou
     const res = tables.ift(column, finalDr);
     for (const u of units) {
       out[u] = res;
-      ctx.emit('sk1.fire.result', { unit: u, result: res, finalDr, ...(extra ? { drm: extra, explain: notes.get(u) ?? [] } : {}) });
+      ctx.emit('sk1.fire.result', { unit: u, result: res, finalDr, ...(extra ? { drm: extra, explain: notes.get(u) ?? [] } : {}), ...(attack.ordnance?.oba ? { obaTarget: attack.target } : {}) });
     }
     const checked = applyOneResult(ctx, attack, column, res, units, lenders);
     lenders.push(...(res.kind === 'none' ? untouchedLeaders(ctx, units) : units.filter((u) => checked[u] === 'passed' && smc(ctx, pieceOf(ctx, u)))));

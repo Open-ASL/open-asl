@@ -32,6 +32,8 @@ import { moveLoc, moveState } from '../sk1/moveState';
 import { phaseOwner } from '../sk1/firePhases';
 import { T, drmNotes, fireMarker, hasDm, inMelee, isBroken, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
 import { AFV_HINDRANCE } from './cz58';
+import { WRECK_BURNING_EVENT } from './mgVehicles';
+import { clearanceVehicles,demolitionBlast } from './demolitionVehicle';
 import { markDcUser } from './dcThrown';
 import { removeSetDc, revealSetDc, setDcDetonator, setDcRecordOf, setDcRecords, setThisPlayerTurn, shownRecord, setDcArea, setDcParams, type SetDcRecord } from './dcSet';
 import { entrenchmentKnownTo, isEntrenched } from './entrenchments';
@@ -368,6 +370,8 @@ export function resolveDetonation(ctx: Ctx, dc: PieceId, mode: FireMode) {
       removeSetDc(ctx, dc, 'detonated (ASLRB A23.7)');
       const ift = statics(ctx).tables.ift;
       const kia = ift(column, final).kind === 'KIA';
+      if (kia && statics(ctx).scenario.ssr.some((s) => s.module === 'bridge-charge' && s.params?.['hex'] === r.loc))
+        ctx.emit('asl.bridgeCharge', { state: 'destroyed' });
       // A Final KIA rubbles a building Location and the levels above it, no B24.11 dr (Q&A to A23.71): its occupants with it.
       const rubbled = kia && isBuildingLoc(ctx, r.loc);
       if (rubbled) rubbleLocation(ctx, r.loc, { by: 'dc' });
@@ -422,6 +426,10 @@ export const aslDcDetonateModule: RuleModule = {
   summary: 'A Set DC detonated: by its detonator 2-6 hexes away in LOS after a NTC, in a friendly fire phase or Defensive First Fire; 36 FP at -3, no TEM; malfunction; Random SW Destruction.',
   requires: ['asl.dcSet', 'asl.dcThrown', 'asl.rubble', 'asl.wire', 'asl.roadblocks', 'asl.pillboxes', 'sk1.movement', 'sk1.firePhases'],
   install(r) {
+    r.on<{vehicle:string}>({id:'asl.biv.burn',event:WRECK_BURNING_EVENT,handler(ctx,e){
+      const carrier=ctx.state.pieces[e.payload.vehicle];
+      if(carrier?.defId==='ge.biv')demolitionBlast(ctx,carrier.id,'final',true);
+    }});
     r.event<DcDetonateEvent>({ type: DC_DETONATE_EVENT, apply() {} });
     r.event<DcSetMalfunctionEvent>({ type: DC_SET_MALFUNCTION_EVENT, apply() {} });
     r.event<DcSetDestructionEvent>({ type: DC_SET_DESTRUCTION_EVENT, apply() {} });
@@ -431,14 +439,16 @@ export const aslDcDetonateModule: RuleModule = {
       decisionKinds: [PHASE_DECISION, FIRST_FIRE],
       legal(env, d) {
         if (!detonationMode(env, d.owner, d)) return [];
+        const demolition = clearanceVehicles(env,d.owner).map(p=>({type:'fire.detonate',dc:p.id}) as DetonateAction);
         return setDcRecords(env)
           .filter((x) => x.side === d.owner && !detonateIllegal(env, d.owner, x.dc, d))
-          .map((x) => ({ type: 'fire.detonate', dc: x.dc }) as DetonateAction);
+          .map((x) => ({ type: 'fire.detonate', dc: x.dc }) as DetonateAction).concat(demolition);
       },
-      validate: (env, a, d) => detonateIllegal(env, a.side, a.dc, d),
+      validate: (env, a, d) => clearanceVehicles(env,a.side).some(p=>p.id===a.dc) ? null : detonateIllegal(env, a.side, a.dc, d),
       resolve(ctx, a, d) {
         const mode = detonationMode(ctx, a.side, d)!;
-        resolveDetonation(ctx, a.dc, mode);
+        if(ctx.state.pieces[a.dc]?.defId==='ge.biv') demolitionBlast(ctx,a.dc,mode);
+        else resolveDetonation(ctx, a.dc, mode);
         if (ctx.state.result) return;
         // The DC's shot at the expenditure (as a Thrown DC's): the detonator's own FP is not spent by it (A7.351).
         if (mode === 'first') finishDefensiveFire(ctx, [a.dc]);

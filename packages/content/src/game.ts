@@ -108,6 +108,7 @@ export function rulesetFor(scenario: ScenarioDef) {
   // A card's SSR module that full ASL installs as a core rule (the A2.9 setup Deployment) is installed once.
   if (scenarioRuleset(scenario) === 'full-asl') {
     const core = [...aslCoreModules, ...aslConcealmentModules];
+    if (needsSk4(scenario)) for (const module of sk4CoreModules) if (!core.includes(module) && module.id !== 'sk4.usmc') core.push(module);
     // "Roll Die to Determine Who Moves First" goes last: its wrapper of the start of play runs before every other one.
     const firstRoll = scenario.firstSideRoll ? [firstSideRollModule] : [];
     return buildRuleset('asl-full', [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...panzerfaust, ...core, ...ssr.filter((m) => !core.includes(m)), ...firstRoll]);
@@ -211,7 +212,7 @@ export function staticsFor(scenario: ScenarioDef, opts: GameMapOptions = {}): St
   if (moreEdges.length) map = buildMap(placements, { ...mapOpts, stagingEdges: [...(mapOpts.stagingEdges ?? []), ...moreEdges] });
   return {
     map,
-    counters: withSpecialAmmo(extension?.counters ? extension.counters() : needsSk4(scenario) ? sk4Counters() : scenarioRuleset(scenario) === 'full-asl' ? fullAslCounters(scenario) : needsSk3(scenario) ? sk3Counters() : needsSk2(scenario) ? sk2Counters() : sk1Counters(), scenario),
+    counters: withSpecialAmmo(extension?.counters ? extension.counters() : scenarioRuleset(scenario) === 'full-asl' ? fullAslCounters(scenario) : needsSk4(scenario) ? sk4Counters() : needsSk3(scenario) ? sk3Counters() : needsSk2(scenario) ? sk2Counters() : sk1Counters(), scenario),
     terrain: SK4_TERRAIN,
     // A historical module may play on its own charts.
     tables: extension?.tables ?? SK1_TABLES,
@@ -233,10 +234,17 @@ function vehicleSwIds(d: Extract<CounterDef, { kind: 'vehicle' }>): string[] {
 
 /** The full ASL counter set: the SK1–SK3 counters with the full ASL additions (`aslExtraCounters`). */
 function fullAslCounters(scenario: ScenarioDef): Record<string, CounterDef> {
-  const base = sk3Counters();
+  const base = needsSk4(scenario) ? sk4Counters() : sk3Counters();
   const all = withCanister({ ...base, ...aslExtraCounters(base) });
+  if (scenario.forces.some(f => f.units.some(u => u.def.startsWith('pa.'))))
+    for(const d of Object.values(COUNTERS)) if(d.nationality==='pa') all[d.id]=d;
   // The full counter set: whatever its OB names beyond the Starter Kits' (a Russian Lend-Lease .50-cal HMG).
   for (const f of scenario.forces) for (const u of f.units) for (const id of [u.def, ...(u.withSw ?? [])]) if (!all[id] && COUNTERS[id]) all[id] = COUNTERS[id];
+  // PP2 SSR 5. The salvaged vehicles have radios and German crews.
+  if (scenario.ssr.some(s=>s.module==='refitted-tanks') && all['fr.h39']?.kind==='vehicle') {
+    const {radioless: _radio,...tank}=all['fr.h39'];
+    all['fr.h39']={...tank,nationality:'ge',crewMorale:8};
+  }
   // Optional armament (ASLRB D1.84): the MG pieces an OB may give a vehicle shown with them.
   for (const d of Object.values(all)) if (d.kind === 'vehicle') for (const mg of optionalMgDefs(d)) all[mg.id] ??= mg;
   // An ordnance Secondary Armament (ASLRB D1.34): the weapon piece the vehicle holds.
@@ -259,6 +267,18 @@ function fullAslCounters(scenario: ScenarioDef): Record<string, CounterDef> {
     for (const id of (s.params as unknown as NoMovementGunsParams).defs) {
       const d = all[id];
       if (d?.kind === 'gun') all[id] = { ...d, nm: true };
+    }
+  }
+  // Supply vehicles have no room for passengers (AP1 SSR 3, AP5 SSR 5).
+  for (const s of scenario.ssr) {
+    const leader = (s.params as {leaderFire?:{side:string;fp:number;range:number}} | undefined)?.leaderFire;
+    if (leader) for (const d of Object.values(all)) {
+      if (d.kind === 'leader' && d.nationality === leader.side && !d.hero && !d.armorLeader) all[d.id] = {...d,leaderFire:{fp:leader.fp,range:leader.range}};
+    }
+    const freight = (s.params as {loadedTrucks?:string[]} | undefined)?.loadedTrucks;
+    for (const id of freight ?? []) {
+      const truck = all[id];
+      if (truck?.kind === 'vehicle') all[id] = {...truck,pp:0};
     }
   }
   // Late War SS (ASLRB A25.111): the SSR's progression on the scenario's SS counters.
@@ -347,6 +367,10 @@ export function applyBalance(scenario: ScenarioDef, sides: string[]): ScenarioDe
         }
         case 'setVictoryVp': {
           const vc = sc.victory[c.index];
+          if (vc?.kind === 'eliminateCvp') {
+            vc.cvp = c.vp;
+            break;
+          }
           if (vc?.kind !== 'goodOrderVp' && vc?.kind !== 'vpTally') throw new Error(`Balance: victory condition ${c.index} has no VP requirement`);
           vc.vp = c.vp;
           break;

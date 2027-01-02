@@ -6,7 +6,7 @@ import { setTags } from './status';
  * Reinforcement groups whose entry turns a side assigns secretly before setup (S26 SSR 1: "Prior to
  * setup, the German player secretly chooses which group will enter on Turn 1 and which will enter on
  * Turn 2. Each group may only be selected once."). A general rule: the side gives each listed force
- * one of the listed turns, each turn once. The forces keep the edge the card gives them. The choice is
+ * one of the listed turns, each turn once. The card may allow a secret edge choice as well. The choice is
  * secret until a group sets up offboard to enter: the other side does not see the waiting counters
  * (online, the `ssr.entryTurns` redactor keeps it out of the other seat's view).
  */
@@ -21,11 +21,14 @@ export interface SecretEntryTurnsParams {
   forces: string[];
   /** The turns to hand out, one per force. */
   turns: number[];
+  /** Defaults for groups that also select an entry edge. Each listed set needs distinct edges (AP1 SSR 2). */
+  edges?: Record<string,string>;
+  different?: string[][];
   /** The card's name for the rule, e.g. 'SSR 1'. */
   rule?: string;
 }
 
-export type SecretEntryTurnsAction = Action & { turns: Record<string, number> };
+export type SecretEntryTurnsAction = Action & { turns: Record<string, number>; edges?:Record<string,string> };
 
 export function secretEntryTurnsParams(env: QueryEnv): SecretEntryTurnsParams | null {
   const s = statics(env).scenario.ssr.find((r) => r.module === SECRET_ENTRY_TURNS_MODULE);
@@ -36,9 +39,15 @@ export function secretEntryTurnsParams(env: QueryEnv): SecretEntryTurnsParams | 
 export const secretEntryTurnsState = (env: QueryEnv): Record<string, number> | null => (env.state.ext[EXT] as Record<string, number> | undefined) ?? null;
 
 /** Why an assignment is illegal, or null. */
-export function secretEntryTurnsIllegal(env: QueryEnv, side: SideId, turns: Record<string, number>): string | null {
+export function secretEntryTurnsIllegal(env: QueryEnv, side: SideId, turns: Record<string, number>, edges?: Record<string,string>): string | null {
   const p = secretEntryTurnsParams(env);
   if (!p || p.side !== side) return 'This side does not choose entry turns';
+  if (p.edges) {
+    if (!edges || p.forces.some(f => !['N','E','S','W'].includes(edges[f] ?? ''))) return 'Choose an edge for every group';
+    for (const group of p.different ?? []) {
+      if (new Set(group.map(f => edges[f])).size !== group.length) return 'Choose different edges for groups ' + group.join(', ');
+    }
+  }
   const given = p.forces.map((f) => turns[f]);
   if (given.some((t) => t === undefined)) return 'Give every group its turn';
   if (Object.keys(turns).some((f) => !p.forces.includes(f))) return 'Not a group to assign';
@@ -87,9 +96,9 @@ export const secretEntryTurnsModule: RuleModule = {
       decisionKinds: [SECRET_ENTRY_TURNS_DECISION],
       legal(env) {
         const p = secretEntryTurnsParams(env)!;
-        return [{ type: 'entryTurns.choose', turns: Object.fromEntries(p.forces.map((f, i) => [f, p.turns[i]!])) }];
+        return [{ type: 'entryTurns.choose', ...(p.edges ? {edges: {...p.edges}} : {}), turns: Object.fromEntries(p.forces.map((f, i) => [f, p.turns[i]!])) }];
       },
-      validate: (env, a, d) => secretEntryTurnsIllegal(env, d.owner, a.turns),
+      validate: (env, a, d) => secretEntryTurnsIllegal(env, d.owner, a.turns, a.edges),
       resolve(ctx, a, d: Decision) {
         const p = secretEntryTurnsParams(ctx)!;
         const turns = Object.fromEntries(p.forces.map((f) => [f, a.turns[f]!]));
@@ -97,7 +106,10 @@ export const secretEntryTurnsModule: RuleModule = {
         const forces = statics(ctx).scenario.forces;
         for (const piece of Object.values(ctx.state.pieces).sort(byId)) {
           const force = forces[piece.tags['force'] as number]?.id;
-          if (piece.side === p.side && force && turns[force] !== undefined && piece.loc.kind === 'offboard') setTags(ctx, piece.id, { entryTurn: turns[force]! });
+          if (piece.side !== p.side || !force || turns[force] === undefined || piece.loc.kind !== 'offboard') continue;
+          const edge = p.edges && a.edges?.[force];
+          if (edge) ctx.emit('piece.moved',{id:piece.id,loc:{kind:'offboard',edge}});
+          setTags(ctx, piece.id, { entryTurn: turns[force]!, ...(edge ? {entryEdge:edge} : {}) });
         }
         ctx.popDecision(d.id);
         if (ctx.state.decisions.length === 0) ctx.proc<(c: Ctx) => void>('sk1.scenario.begin')(ctx);

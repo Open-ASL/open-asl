@@ -122,11 +122,12 @@ const spine = (n: number) => {
 /** The marker art of a "?" piece or stand-in: VASL's 5/8" `qmark58` for an own 5/8" "?" or a full ASL 5/8" stand-in (ASLRB A12.2). */
 export const qmarkArt = (p: Piece, fullAsl: boolean): 'qmark58' | 'qmark' => (p.defId === CZ5_DEF_ID || (fullAsl && p.defId === UNKNOWN_DEF_ID && p.tags['big'] === true) ? 'qmark58' : 'qmark');
 
-/** What an enemy 5/8" stand-in shows beyond its height: its size and Covered Arc (Q&A to ASLRB A2.9, A12.3 & C3.2). */
+/** A visible Pin counter and, for a 5/8" stand-in, its size and Covered Arc (Q&A to ASLRB A2.9, A12.3 & C3.2). */
 export function standInNote(p: Piece): string {
-  if (p.tags['big'] !== true) return '';
+  const pin = p.tags['pinMarker'] ? ` · ${t('board.stackPeek.pinned')}` : '';
+  if (p.tags['big'] !== true) return pin;
   const ca = p.tags[CZ_CA];
-  return typeof ca === 'number' ? ` · ${t('game.cz58Entries.bigArc', { arc: spine(ca) })}` : ' · ⅝"';
+  return (typeof ca === 'number' ? ` · ${t('game.cz58Entries.bigArc', { arc: spine(ca) })}` : ' · ⅝"') + pin;
 }
 
 /** The owner's note on his own "?" stack: a 5/8" Dummy stack's claim and CA, which only he sees (ASLRB A12.11). */

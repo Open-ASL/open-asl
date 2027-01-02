@@ -182,6 +182,7 @@ export function entrenchHexIllegal(env: QueryEnv, hex: HexId): string | null {
 
 /** Why `p` may not attempt to entrench now (B27.11), or null. */
 export function entrenchUnitIllegal(env: QueryEnv, p: Piece): string | null {
+  if (defOf(env,p).nationality === 'pa') return 'Partisans may not entrench (A25.24)';
   if (!mmc(env, p)) return `${p.id} is not an Infantry MMC: a squad or its equivalent entrenches (ASLRB B27.11)`;
   if (isBroken(p)) return `${p.id} is broken`;
   if (!isGoodOrder(env, p) || isPinned(p)) return `${p.id} must be unpinned and in Good Order`;

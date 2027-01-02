@@ -545,7 +545,9 @@ export const rallyModule: RuleModule = {
         const dr = ctx.roll(`Recover ${a.sw}`, 1).total + recoverDrm(ctx, a.unit);
         setTags(ctx, a.unit, { [T.rphAction]: true });
         if (dr < 6) {
-          ctx.emit('piece.moved', { id: a.sw, loc: { kind: 'held', by: a.unit } });
+          if (pieceOf(ctx, a.sw).tags['bridgeCharge'])
+            ctx.emit('asl.dc.detonator', { dc: a.sw, side: a.side, detonator: a.unit, reason: 'recorded' });
+          else ctx.emit('piece.moved', { id: a.sw, loc: { kind: 'held', by: a.unit } });
           setTags(ctx, a.sw, { [T.recoveredPhase]: true });
           if (pieceOf(ctx, a.sw).side !== a.side) ctx.emit('sk1.sw.owner', { id: a.sw, side: a.side });
         }

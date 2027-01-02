@@ -4,14 +4,13 @@ import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { setGlobalOptions } from 'firebase-functions/v2';
 
 initializeApp();
-setGlobalOptions({ region: 'us-central1', maxInstances: 10 });
 
-/**
- * Options for a function that replays a game or starts one. The bundle (every scenario and the current rules) holds
- * about 220 MB once loaded, and the archived runtime a recorded game is replayed with about 45 MB more: past the
- * 256 MiB default before the replay has begun, so such a call ran out of memory and failed.
- */
-export const REPLAYS = { memory: '512MiB' } as const;
+// All functions load the same scenario and rules bundle. Even a non-game
+// endpoint can exceed the 256 MiB default during a cold start.
+const BUNDLE_MEMORY = '512MiB';
+setGlobalOptions({ region: 'us-central1', maxInstances: 10, memory: BUNDLE_MEMORY });
+
+export const REPLAYS = { memory: BUNDLE_MEMORY } as const;
 
 export const db = getFirestore();
 export const adminAuth = getAuth();

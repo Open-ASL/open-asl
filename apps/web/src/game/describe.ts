@@ -1,7 +1,7 @@
 import { BOARD_PREFIX_RE } from '@asl/rules';
 import type { GameState, LoggedEvent, Piece, PieceId, QueryEnv, SideId } from '@asl/engine';
 import { SPOTTER_ACQ_LOST, SPOTTER_BREAKDOWN, SPOTTER_DESIGNATED, SPOTTER_DUE, SPOTTER_LOST, cornerLabel, isCz, UNKNOWN_DEF_ID, buildingHexes, OPP_EVENT, FORTIFIED_DRM, fortifiedState, STRAY_HIT_EVENT, type StrayHitEvent, MULTIPLE_HIT_EVENT, type MultipleHitEvent, SKY_NAME, chartLabel, entrenchmentAt, minefieldAt, rubbleAt, fortifiedKnownTo, defOf, hexOfLoc, levelOfLoc, entryAfterFireParams, entryGroupsParams, secretLengthParams, fortifiedParams, fortKindName, hexOf, shownCounter, type FortRecord, scatterParams, isVisibleTo, isWeaponDef, statics, weatherLabel, type CounterDef, type IftResult, type VariableReinforcementsEvent, type EntryOrderDrEvent, type EntryLossesEvent, entryOrderDrParams, entryOrderLabel, type ForceChartEvent, type ScatterState, type ScatterLanding, type EntryGroupsState, type Weather, NATION, PHASE_NAME, defLabel, hexName, hexNamer, humanize, nameIds, nationName, pieceLabel, sideNameOf, entryStretchParams, type LeaderReliefEvent, type OnceDrEvent, type OnceDrNmcEvent, type OnceDrRallyEvent, type LeaderPtcEvent, type RoutStep, sideNationalities, isObaRoll, mpText } from '@asl/rules';
-import { acrossSide, isTbWoods, RESTORED_REASON, fmtFp, isCavalry, isWagonPiece, HORSE_KILLED_REASON, INHERENT_AGAIN } from '@asl/rules';
+import { acrossSide, isTbWoods, RESTORED_REASON, fmtFp, isCavalry, isHeroLike, isWagonPiece, HORSE_KILLED_REASON, INHERENT_AGAIN } from '@asl/rules';
 import type { SeenPiece } from './lastSeen';
 import { oppDesignatedText } from './opportunityFire';
 import { sprayText } from './sprayingFire';
@@ -831,20 +831,25 @@ export function describeEvents(env: QueryEnv, events: LoggedEvent[], viewer: Sid
         // check line follows; say so, or the pins of an earlier attack read as this PTC's. A CE crew's check is the
         // vehicle's own (SK4 7.7).
         const checks = (x: (typeof events)[number]) =>
-          (x.type === 'sk1.check' && (x.payload as { unit: string }).unit === p['unit']) || (x.type === 'sk3.vehicle.check' && (x.payload as { vehicle: string }).vehicle === p['unit']);
+          ((x.type === 'sk1.check' || x.type === 'asl.boobyTrap.ptc') && (x.payload as { unit: string }).unit === p['unit']) ||
+          (x.type === 'sk3.vehicle.check' && (x.payload as { vehicle: string }).vehicle === p['unit']);
         // Only once the attack's results have all been shown and something followed them: a log revealed step by step must
         // not call the PTC "no effect" before its check event arrives.
         const after = events.slice(at + 1);
         const settled = after.some((x) => x.type !== 'sk1.fire.result' && x.type !== 'dice.rolled');
         const noCheck = (p['result'] as IftResult).kind === 'PTC' && settled && !after.some((x, k, rest) => checks(x) && !rest.slice(0, k).some((y) => y.type === 'sk1.fire.attack'));
         const res = { unit: name(p['unit'] as string), result: resultText(p['result'] as IftResult), dr: String(p['finalDr']) };
-        // Cavalry takes no PTC at all (ASLRB A13.52): never pinned, and broken Cavalry Bails Out (A13.51).
-        const cav = noCheck && !!env.state.pieces[p['unit'] as string] && isCavalry(env, p['unit'] as string);
+        // A skipped check can be due to immunity even when the target is in Good Order.
+        const target = env.state.pieces[p['unit'] as string];
+        const keys = !noCheck ? null
+          : target && isCavalry(env, target.id) ? ['game.describe.resultLineNoCheckCav', 'game.describe.resultLineOwnNoCheckCav', 'game.describe.resultRowNoCheckCav'] as const
+          : target && isHeroLike(env, target) ? ['game.describe.resultLineNoCheckHero', 'game.describe.resultLineOwnNoCheckHero', 'game.describe.resultRowNoCheckHero'] as const
+          : ['game.describe.resultLineNoCheck', 'game.describe.resultLineOwnNoCheck', 'game.describe.resultRowNoCheck'] as const;
         out.push({
           seq: e.seq,
           kind: 'fire',
-          text: `  ${own ? t(cav ? 'game.describe.resultLineOwnNoCheckCav' : noCheck ? 'game.describe.resultLineOwnNoCheck' : 'game.describe.resultLineOwn', { ...res, own }) : t(cav ? 'game.describe.resultLineNoCheckCav' : noCheck ? 'game.describe.resultLineNoCheck' : 'game.describe.resultLine', res)}`,
-          rows: [{ k: t('game.describe.rowResult'), v: t('game.describe.resultRow', { unit: res.unit, dr: res.dr }), mods: ownMods, out: cav ? t('game.describe.resultRowNoCheckCav') : noCheck ? t('game.describe.resultRowNoCheck') : res.result }],
+          text: `  ${own ? t(keys?.[1] ?? 'game.describe.resultLineOwn', { ...res, own }) : t(keys?.[0] ?? 'game.describe.resultLine', res)}`,
+          rows: [{ k: t('game.describe.rowResult'), v: t('game.describe.resultRow', { unit: res.unit, dr: res.dr }), mods: ownMods, out: keys ? t(keys[2]) : res.result }],
         });
         break;
       }

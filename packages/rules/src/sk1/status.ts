@@ -191,6 +191,7 @@ export const inherentOf = (env: QueryEnv, p: Piece): { fp: number; range: number
   const d = defOf(env, p);
   if (isMmcDef(d)) return d;
   if (isSmcDef(d) && d.hero) return d.hero;
+  if (isSmcDef(d) && d.leaderFire) return d.leaderFire;
   // A full ASL heroic leader is "a 1-4-9 hero" too (ASLRB A15.21); the Starter Kit never sets the tag.
   return isSmcDef(d) && p.tags['heroic'] === true ? { fp: 1, range: 4 } : null;
 };
@@ -297,6 +298,13 @@ export const isMalf = (p: Piece) => p.tags[T.malf] === true;
 /** A fire marker's value (see `T.fire`). */
 export type FireMarker = 'prep' | 'adv' | 'first' | 'final' | 'bff' | 'opp';
 export const fireMarker = (p: Piece) => p.tags[T.fire] as FireMarker | undefined;
+
+/** A3.3, A7.25: the same PFPh restrictions apply to ordinary movement and movement by Impulses. */
+export function movementFireRefusal(p: Piece): string | null {
+  if (fireMarker(p) === 'opp') return `${p.id} is designated Opportunity Fire: it may not move (ASLRB A7.25)`;
+  return fireMarker(p) || p.tags[T.firedSw] ? `${p.id} fired in the PFPh` : null;
+}
+
 /**
  * Whether a piece's marker counts as a fire use this phase: any marker but the Bounding Fire counter of an Opportunity
  * Firer that has not fired yet (ASLRB A7.25: it is placed in the PFPh, and the unit fires in the AFPh).

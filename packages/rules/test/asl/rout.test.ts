@@ -204,11 +204,11 @@ describe('A10.5 EX and A10.53 EX: ADJACENT discovered on the way, and no rout th
     // L2 cannot see L4 past the woods of L3; from L3 the 4-6-7 in L4 is ADJACENT.
     const terrain = woods('uL3', 'uM3', 'uN3');
     const { engine, state } = bed(terrain, [ru('r', 'uL2', { tags: broken }), ge('g', 'uL4')]);
-    // No Known enemy in its LOS: any shelter may be made for, none being farther from a Known enemy unit (A10.51).
-    expect(designations(engine, state, 'r')).toEqual(['uL3', 'uM3', 'uN3']);
-    let s = designate(engine, state, 'r', 'uL3');
-    const r = step(engine, s, 'r', 'uL3');
-    s = r.state;
+    // A10.51: with no Known enemy the two adjacent woods tie. N3 is farther away.
+    expect(designations(engine, state, 'r')).toEqual(['uL3', 'uM3']);
+    expect(check(engine, state, { type: 'rout.designate', unit: 'r', to: 'uN3' })).toMatch(/nearest/);
+    const r = step(engine, designate(engine, state, 'r', 'uL3'), 'r', 'uL3');
+    let s = r.state;
     // The destination is re-figured from L3 (A10.51), the log naming the enemy that caused it.
     expect(routSteps(r.events)[0]?.refigured).toEqual({ from: 'uL3', enemy: 'g', old: 'uL3' });
     expect(activeRout(engine.env(s))).toMatchObject({ refigured: 'uL3' });
@@ -330,16 +330,16 @@ describe('A10.51: designation, and re-figuring', () => {
   });
 
   it('a step that brings a Known enemy into view preventing the designated destination re-figures it from there; the log names the enemy', () => {
-    // A hill ridge (Q6, Q8, Q9) hides the 4-6-7 in R5 from P9 and from the western way to the woods of P5 (O9, O8, O7, O6);
-    // through the gap at Q7 it is seen from P8, from where every way to P5 closes the range to it (A10.51).
+    // P6 and L8 tie as nearest woods. A hill ridge (Q6, Q8, Q9) hides the 4-6-7 in R5 from P9 and the western way to P6.
+    // Through the gap at Q7 it is seen from P8, from where every way to P6 closes the range to it (A10.51).
     const hill = { terrain: 'open', elevation: 1 };
-    const terrain = { ...woods('uP5', 'uM9'), uQ6: hill, uQ8: hill, uQ9: hill };
+    const terrain = { ...woods('uP6', 'uL8'), uQ6: hill, uQ8: hill, uQ9: hill };
     const { engine, state } = bed(terrain, [ru('r', 'uP9', { tags: broken }), ge('g', 'uR5')], { dice: Array(20).fill(1) });
-    expect(designations(engine, state, 'r')).toEqual(['uM9', 'uP5']);
-    const s = designate(engine, state, 'r', 'uP5');
+    expect(designations(engine, state, 'r')).toEqual(['uL8', 'uP6']);
+    const s = designate(engine, state, 'r', 'uP6');
     const r = step(engine, s, 'r', 'uP8');
-    expect(routSteps(r.events)[0]?.refigured).toEqual({ from: 'uP8', enemy: 'g', old: 'uP5' });
-    expect(activeRout(engine.env(r.state))).toMatchObject({ dest: 'uM9', refigured: 'uP8' });
+    expect(routSteps(r.events)[0]?.refigured).toEqual({ from: 'uP8', enemy: 'g', old: 'uP6' });
+    expect(activeRout(engine.env(r.state))).toMatchObject({ dest: 'uL8', refigured: 'uP8' });
     expect(check(engine, r.state, { type: 'rout.step', unit: 'r', to: 'uP7' })).toMatch(/toward the enemy in R5/);
     legalIsValid(engine, r.state);
   });
@@ -482,13 +482,13 @@ describe('Across turns', () => {
 
   it('(c) a destination re-figured on a newly seen enemy: it ends in the new one, and the next Player Turn begins with no rout record', () => {
     const hill = { terrain: 'open', elevation: 1 };
-    const terrain = { ...woods('uP5', 'uM9'), uQ6: hill, uQ8: hill, uQ9: hill };
+    const terrain = { ...woods('uP6', 'uL8'), uQ6: hill, uQ8: hill, uQ9: hill };
     const { engine, state } = bed(terrain, [ru('r', 'uP9', { tags: broken }), ge('g', 'uR5')], { dice: Array(40).fill(1) });
-    let s = designate(engine, state, 'r', 'uP5');
+    let s = designate(engine, state, 'r', 'uP6');
     s = step(engine, s, 'r', 'uP8').state;
-    expect(activeRout(engine.env(s))?.dest).toBe('uM9');
-    s = walk(engine, s, 'r', 'uM9', ['uO8', 'uN9', 'uN8', 'uO9', 'uM9']);
-    expect(locOf(s, 'r')).toBe('uM9');
+    expect(activeRout(engine.env(s))?.dest).toBe('uL8');
+    s = walk(engine, s, 'r', 'uL8', ['uO8', 'uN8', 'uM8', 'uL8']);
+    expect(locOf(s, 'r')).toBe('uL8');
     s = until(engine, s, 'MPh', 'ge');
     expect(s.ext['sk1.rout']).toBeUndefined();
     expect(s.pieces['r']!.loc.kind).toBe('hex');
@@ -514,8 +514,8 @@ const engine0 = (g: { engine: Eng }) => g.engine;
 
 describe('More of A10.5 and A10.51', () => {
   it('the Comprehensive Example P8: designated N8, it finds M9 ADJACENT there; re-figured, it may not go on through M8 (moving ADJACENT to M9), only through N7', () => {
-    // N8 woods hides the 4-6-7 in M9 from P8 (O8 between them is woods too); M7 woods beyond.
-    const { engine, state } = bed(woods('uN8', 'uO8', 'uM7'), [ru('r', 'uP8', { tags: broken }), ge('g', 'uM9')], { dice: Array(40).fill(1) });
+    // N8 woods hides the 4-6-7 in M9 from P8; M7 woods beyond.
+    const { engine, state } = bed(woods('uN8', 'uM7'), [ru('r', 'uP8', { tags: broken }), ge('g', 'uM9')], { dice: Array(40).fill(1) });
     let s = state;
     if (designations(engine, s, 'r').includes('uN8')) s = designate(engine, s, 'r', 'uN8');
     for (const h of ['uO8', 'uN8']) if (locOf(s, 'r') !== 'uN8' && steps(engine, s, 'r').includes(h)) s = step(engine, s, 'r', h).state;

@@ -7,7 +7,7 @@ import { firerLos } from '../sk1/fire';
 import { knownEnemyAt } from '../sk1/known';
 import { FIRST_FIRE, MOVE_BEFORE_FIRST_FIRE, MOVE_BEFORE_RESUME, moveInternals, type MoveHoldFn, type MoveState } from '../sk1/movement';
 import { moveLoc, moveState } from '../sk1/moveState';
-import { T, actionIllegal, inMelee, isBroken, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc } from '../sk1/status';
+import { T, actionIllegal, inMelee, isBroken, isGoodOrder, isPinned, mmc, movementFireRefusal, pieceOf, setTags, smc } from '../sk1/status';
 import { concealmentActive, dropConcealment } from '../sk4/concealment';
 import { hiddenGunsAt, hiddenUnitsAt, revealHex } from '../sk2/hip';
 import { isTi } from './labor';
@@ -114,7 +114,7 @@ export function cwUnitIllegal(env: QueryEnv, side: SideId, unit: PieceId): strin
   if (!isGoodOrder(env, p)) return `${p.id} is not in Good Order (ASLRB A25.23)`;
   if (isPinned(p) || isTi(p) || inMelee(env, locOf(env.state, p))) return `${p.id} is not free to move (ASLRB A25.23)`;
   if (p.tags[T.moved] !== undefined || p.tags[CW_TAG] !== undefined) return `${p.id} has already started its MPh (ASLRB A25.23)`;
-  const halted = actionIllegal(env, [p.id]);
+  const halted = movementFireRefusal(p) ?? actionIllegal(env, [p.id]);
   if (halted) return halted;
   if (isGuard(env, p.id)) return `${p.id} is a Guard (ASLRB A25.23)`;
   const near = enemyLocations(env, side).find((l) => map(env).distance(p.loc.kind === 'hex' ? p.loc.hex : '', hexOfLoc(l)) <= 3);

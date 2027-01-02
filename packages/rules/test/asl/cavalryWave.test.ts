@@ -45,6 +45,12 @@ function geAnswers(engine: Engine, s: GameState, events: GameEvent[]): GameState
 const decl = (over: Partial<CwDeclaration> = {}): CwDeclaration => ({ leader: 'l', units: ['l', 's1', 's2', 's3'], target: 'uQ3', grain: '', chargers: ['s2'], ...over });
 
 describe('A13.62 declaring a Cavalry Wave', () => {
+  it('a mounted leader marked Prep Fire cannot lead the Wave (A3.3, A25.23)', () => {
+    const { engine, state } = game([...CHAIN.map((p) => p.id === 'l' ? { ...p, tags: { ...p.tags, fire: 'prep' } } : p), GE]);
+    expect(cwDeclareIllegal(engine.env(state), 'ru', decl())).toMatch(/PFPh/);
+    expect(engine.legalActions(state, 'ru', ['cw.declare'])).toEqual([]);
+  });
+
   it('is offered for the mounted chain at the German within 16 MF and in LOS, with every grain, and refused with its reason otherwise', () => {
     const { engine, state } = game([...CHAIN, GE]);
     const env = engine.env(state);

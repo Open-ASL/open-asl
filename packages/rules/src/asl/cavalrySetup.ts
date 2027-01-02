@@ -7,8 +7,8 @@ import { CAV_HORSE, horseCapacityIllegal, isHorse } from './cavalry';
 /*
  * Setting up mounted (ASLRB A13.1): "Cavalry ... is symbolized by placing the Personnel Counter directly atop the Horse
  * Counter". A setup action names the units of the setup that start atop a Horse counter of the same setup placed in their
- * hex (`mounted`), within its capacity (A13.32): they start as Cavalry. Only on the map (a unit entering offboard mounts
- * after it enters).
+ * hex (`mounted`), within its capacity (A13.32): they start as Cavalry. A2.51 also places arriving units on a setup board. They enter already
+ * riding, without performing a Mount action offboard (A2.52).
  */
 
 export type MountedSetupAction = SetupAction & {
@@ -32,7 +32,14 @@ export function setupMountedIllegal(env: QueryEnv, side: SideId, action: Mounted
     if (isBroken(u)) return `${uid}: a broken unit may not set up mounted (ASLRB A13.51)`;
     const at = where(uid);
     if (!at || at !== where(horse)) return `${uid}: a unit sets up mounted only on a Horse counter in its own hex (ASLRB A13.1)`;
-    if (!statics(env).map.hex(at.split(':')[0]!)) return `${uid}: units set up mounted on the map; entering units mount after they enter (ASLRB A13.1, A13.31)`;
+    const map = statics(env).map;
+    if (!map.hex(at.split(':')[0]!)) {
+      if (!map.offboardHex(at) || u.loc.kind !== 'offboard' || h.loc.kind !== 'offboard' ||
+          u.loc.edge !== h.loc.edge || !action.placements[uid] || !action.placements[horse])
+        return `${uid}: the rider and Horse must enter together (ASLRB A2.51, A13.1)`;
+    }
+    if ((action['aboard'] as Record<string, unknown> | undefined)?.[uid])
+      return `${uid}: a unit cannot ride a Horse and a vehicle at the same time (ASLRB A13.1)`;
     byHorse.set(horse, [...(byHorse.get(horse) ?? []), uid]);
   }
   for (const [horse, units] of [...byHorse].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -53,7 +60,7 @@ export const aslCavalrySetupModule: RuleModule = {
       next?.(ctx, action, decision);
       for (const [uid, horse] of Object.entries((action as MountedSetupAction).mounted ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) {
         const u = ctx.state.pieces[uid];
-        if (!u || !ctx.state.pieces[horse] || u.loc.kind !== 'hex') continue;
+        if (!u || !ctx.state.pieces[horse] || (u.loc.kind !== 'hex' && u.loc.kind !== 'offboard')) continue;
         setTags(ctx, uid, { [CAV_HORSE]: horse });
       }
     });

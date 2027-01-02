@@ -696,7 +696,12 @@ export const aslPassengersModule: RuleModule = {
       },
     });
     // D6.651: a Passenger takes part in the RPh where its vehicle stands (Self-Rally, a leader's rally, its DM's removal).
-    r.contribute({ id: 'asl.passengers.rallyAboard', query: 'rally.aboard', ref: 'ASLRB D6.651', apply: (v, { unit }, env) => v || isPassenger(env, unit) });
+    // Exited Passengers stay aboard for the exit ledger. They no longer
+    // occupy a Location for Rally or the end-of-RPh DM adjacency check.
+    r.contribute({
+      id: 'asl.passengers.rallyAboard', query: 'rally.aboard', ref: 'ASLRB D6.651',
+      apply: (v, { unit }, env) => v || (isPassenger(env, unit) && locOf(env.state, env.state.pieces[unit]!) !== null),
+    });
     // A10.61's -1 for woods or a building is the hex's terrain, which a Passenger aboard its vehicle is not in (it takes
     // none of the hex's TEM either): none aboard. Units on foot in the same hex keep it.
     r.suppress<'rally.drm'>({ id: 'asl.passengers.noRallyTerrain', query: 'rally.drm', target: 'sk1.rally.cover', ref: 'ASLRB A10.61, D6.651', label: 'aboard a vehicle: not in the hex\'s terrain', when: ({ unit }, env) => isPassenger(env, unit) });

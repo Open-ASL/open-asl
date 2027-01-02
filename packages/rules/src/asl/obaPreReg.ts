@@ -2,7 +2,8 @@ import type { Action, Ctx, Decision, HexId, QueryEnv, RuleBuilder, SideId } from
 import { statics } from '../common/pieces';
 import { GAME_BEGIN, type GameBeginFn } from '../common/turn';
 import { OBA_STATE_EVENT, batteryState, currentObserver, obaBatteries, obaBattery, type ObaBatteryDef, type PreRegState } from './oba';
-import { isBarrageGrain, isBarrageType, isRocket, sameGrain, type BarrageGrain, type ObaMissionType } from './obaMission';
+import { resolveFfe } from './obaFfe';
+import { posOf, isBarrageGrain, isBarrageType, isRocket, sameGrain, type BarrageGrain, type ObaMissionType } from './obaMission';
 
 /*
  * Offboard Artillery: Pre-Registered Fire (ASLRB C1.73-C1.733).
@@ -36,7 +37,7 @@ export const OBA_PREREG_EVENT = 'asl.oba.preReg';
 export const PRE_REG_ACCURACY = 4;
 
 /** How many hexes the battery Pre-Registers (C1.73: "≥ one (as determined by SSR or DYO-purchase)"). */
-export const preRegCount = (def: ObaBatteryDef): number => (def.creeping ? 0 : def.preRegistered === true ? 1 : typeof def.preRegistered === 'number' ? Math.max(0, Math.floor(def.preRegistered)) : 0);
+export const preRegCount = (def: ObaBatteryDef): number => (def.naval ? 1 : def.creeping ? 0 : def.preRegistered === true ? 1 : typeof def.preRegistered === 'number' ? Math.max(0, Math.floor(def.preRegistered)) : 0);
 
 /** The side's batteries that record Pre-Registered hexes. */
 export const preRegBatteries = (env: QueryEnv, side?: SideId): ObaBatteryDef[] => obaBatteries(env, side).filter((d) => preRegCount(d) > 0 && !d.creeping);
@@ -49,6 +50,7 @@ export const preRegHexes = (env: QueryEnv, id: string): HexId[] => batteryState(
  * Observer the one fixed as play began (or its Offboard Observer). Battery Access is the request sequence's own condition.
  */
 export function preRegUsable(env: QueryEnv, def: ObaBatteryDef, hex: HexId): boolean {
+  if (def.naval) return false;
   const pr = batteryState(env, def.id).preReg;
   if (!pr || !pr.fixed || pr.void || !pr.hexes.includes(hex)) return false;
   if (def.offboard) return true;
@@ -106,6 +108,11 @@ export function preRegIllegal(env: QueryEnv, side: SideId, hexes: Record<string,
   for (const def of preRegBatteries(env, side)) {
     const list = hexes[def.id] ?? [];
     const n = preRegCount(def);
+    const offshore=def.naval && batteryState(env,def.id).preReg;
+    if(offshore && (list.some(h=>!def.naval!.origins.includes(h)) || Object.keys(barrage[def.id]??{}).length))
+      return 'Select the column of the offshore battery along the south edge (G14.62)';
+    if (def.naval && !offshore && (list.some(h=>!def.naval!.opening.includes(h)) || Object.keys(barrage[def.id]??{}).length))
+      return 'Record one FFE:2 on a whole hex of board 43 numbered 4 or lower (AP6 SSR 3)';
     if (new Set(list).size !== list.length) return 'Each Pre-Registered hex once (ASLRB C1.73)';
     if (list.length !== n) return `Record ${n} Pre-Registered hex${n === 1 ? '' : 'es'} for the ${def.caliber}mm battery (ASLRB C1.73)`;
     if (list.some((h) => !map.hex(h) || map.isHidden?.(h))) return 'A Pre-Registered hex is a hex of the map (ASLRB C1.73)';
@@ -135,7 +142,10 @@ function defaultPreReg(env: QueryEnv, side: SideId): Record<string, HexId[]> {
   const pool = [...new Set(theirs.length ? theirs : mapHexIds(env))].sort();
   const out: Record<string, HexId[]> = {};
   let i = 0;
-  for (const def of preRegBatteries(env, side)) out[def.id] = Array.from({ length: preRegCount(def) }, () => pool[i++ % pool.length]!).filter((h, k, a) => a.indexOf(h) === k);
+  for (const def of preRegBatteries(env, side)) {
+    const list=def.naval && (batteryState(env,def.id).preReg?def.naval.origins:def.naval.opening);
+    out[def.id] = list ? [list[Math.floor(list.length/2)]!] : Array.from({ length: preRegCount(def) }, () => pool[i++ % pool.length]!).filter((h, k, a) => a.indexOf(h) === k);
+  }
   return out;
 }
 
@@ -161,6 +171,10 @@ export function installObaPreReg(r: RuleBuilder) {
     resolve(ctx, a, d: Decision) {
       for (const def of preRegBatteries(ctx, d.owner)) {
         const st = batteryState(ctx, def.id);
+        if(def.naval && st.preReg){
+          ctx.emit(OBA_STATE_EVENT,{battery:def.id,state:{...st,navalOrigin:a.hexes[def.id]![0]}});
+          continue;
+        }
         const barrage = a.barrage?.[def.id];
         const rec = barrage && Object.keys(barrage).length ? { barrage: Object.fromEntries(Object.entries(barrage).map(([h, g]) => [h, [g[0], g[1]] as BarrageGrain])) } : {};
         ctx.emit(OBA_STATE_EVENT, { battery: def.id, state: { ...st, preReg: { hexes: [...(a.hexes[def.id] ?? [])], ...rec } } });
@@ -168,6 +182,23 @@ export function installObaPreReg(r: RuleBuilder) {
       ctx.popDecision(d.id);
       if (ctx.state.decisions.length === 0) ctx.proc<GameBeginFn>(GAME_BEGIN)(ctx);
     },
+  });
+
+  // The concealed opening mission is revealed only after both setups. It is never a C1.73 accuracy bonus.
+  r.procedure<GameBeginFn>('sk1.scenario.begin',next=>ctx=>{
+    for(const def of preRegBatteries(ctx)) {
+      if(!def.naval)continue;
+      const {preReg,...state}=batteryState(ctx,def.id);
+      const hex=preReg?.hexes[0];
+      if(!hex)continue;
+      if(!state.navalOrigin) {
+        ctx.pushDecision({kind:OBA_PREREG_DECISION,owner:def.side,deadlineClass:'setup',data:{phase:'setup',batteries:[def.id],navalOrigin:true}});
+        return;
+      }
+      ctx.emit(OBA_STATE_EVENT,{battery:def.id,state:{...state,ffe:{at:posOf(ctx,hex),stage:2,type:'he',naval:def.id}}});
+      resolveFfe(ctx,def.id,true);
+    }
+    next?.(ctx);
   });
 
   // C1.73: the Observer the battery starts the game with (onboard), fixed as play begins.

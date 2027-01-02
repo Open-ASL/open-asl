@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, GameState } from '@asl/engine';
 import { ASL_TESTBED_MOVEMENT_SCENARIO, ASL_TESTBED_SHELLHOLES_SCENARIO, fixtureActions, newGame } from '@asl/content';
-import { aslCoreModules, sk2CoreModules, sk3CoreModules, moveState, statics } from '@asl/rules';
+import { CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, sk2CoreModules, sk3CoreModules, moveState, statics } from '@asl/rules';
 import { vehicleFrontStep } from '../src/game/vehicleTurn';
 import { act, makeEngine, RU_VS_GE } from '../../../packages/rules/test/fixtures';
 import { describeEvents } from '../src/game/describe';
-import { previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveGoesOn, moveIntoEntry, ovrStep, shellholeOgEntry, tpbfPanel } from '../src/game/movementEntries';
+import { selectedMovers, previewMovingSelection, dashBypassLine, dashEndHexes, dashEntry, dashTargets, evadeEntries, lateDoubleTimeEntries, minimumMoveNote, moveEndsItself, moveGoesOn, moveIntoEntry, ovrStep, shellholeOgEntry, tpbfPanel } from '../src/game/movementEntries';
 import { EXIT_ENTRY, EXIT_HINT } from '../src/game/movementEntries';
 
 /*
@@ -215,6 +215,32 @@ describe('movement wheel entries', () => {
 });
 
 describe('selected moving stack preview (#354)', () => {
+  it('a squad ticked without its "?" keeps the whole move, while another squad can wait with the original "?" (A12.11)', () => {
+    const { engine, state } = makeEngine({
+      scenario: RU_VS_GE, startPhase: 'MPh',
+      extra: [...sk2CoreModules, ...sk3CoreModules, ...aslCoreModules, ...aslConcealmentModules],
+      counters: { [CZ_DEF_ID]: CZ_DEF },
+      pieces: [
+        { id: 'a', def: 'ru.447', side: 'ru', hex: 'yK5', tags: { concealed: true } },
+        { id: 'b', def: 'ru.447', side: 'ru', hex: 'yK5', tags: { concealed: true } },
+        { id: 'q', def: CZ_DEF_ID, side: 'ru', hex: 'yK5' },
+      ],
+    });
+    const ticked = new Set(['a']);
+    const one = act(engine, state, { type: 'move.start', units: ['a'] }).state;
+    const solo = engine.env(one);
+    expect(moveState(solo)?.units).toHaveLength(2);
+    expect(selectedMovers(solo, moveState(solo), ticked)).toBeNull();
+    const both = act(engine, state, { type: 'move.start', units: ['a', 'b'] }).state;
+    const env = engine.env(both);
+    expect(selectedMovers(env, moveState(env), new Set(['a', 'b']))).toBeNull();
+    const going = selectedMovers(env, moveState(env), ticked);
+    expect(going).toEqual(['a']);
+    const preview = previewMovingSelection(engine, both, 'ru', going);
+    expect(moveState(engine.env(preview))?.units).toEqual(['a', expect.any(String)]);
+    expect(preview.ext['sk1.move.waiting']).toMatchObject([{ units: ['b', 'q'] }]);
+  });
+
   it('loses the leader bonus immediately on deselection, preserves MF spent, and leaves the saved state untouched', () => {
     const { engine, state } = makeEngine({ scenario: RU_VS_GE, startPhase: 'MPh', pieces: [
       { id: 's', def: 'ru.447', side: 'ru', hex: 'yK5' },

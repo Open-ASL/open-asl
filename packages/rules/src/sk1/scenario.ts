@@ -1,3 +1,4 @@
+import { isRecalled } from '../sk3/status';
 import type { Action, Ctx, Decision, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { hasLeftMap, byId, defOf, isGunDef, isMmcDef, isPersonnelDef, isVehicleDef, isWeaponDef, otherSide, personnelAt, ruleRef, statics, swHeldBy, unitsAt, unitsInHex } from '../common/pieces';
 import { hexOfLoc, isGroundLoc, locExists, locId, locKey, locOf, locationAt, locationsOf, parseLoc, type LocId } from '../common/location';
@@ -58,9 +59,11 @@ declare module '@asl/engine' {
      * "?", A12.2). The default stays the first offer, the one the computer opponent builds on. None by default.
      */
     'setup.variants': { ctx: { side: SideId; todo: PieceId[]; action: SetupAction }; value: SetupAction[] };
-    /** Why a setup action's extra fields are illegal (after placements and SW assignments passed), or null. */
     /** The hexes a unit waiting to set up may be placed in, over its force's setup hexes (a Campaign Game's Setup Area). */
     'setup.placementHexes': { ctx: { piece: PieceId }; value: HexId[] };
+    /** Whether this vehicle must set up in a continuous line behind the entry hex (E11.1). */
+    'setup.offboardLine': { ctx: { piece: Piece }; value: boolean };
+    /** Why a setup action's extra fields are illegal (after placements and SW assignments passed), or null. */
     'setup.illegal': { ctx: { side: SideId; todo: PieceId[]; action: SetupAction }; value: string | null };
     /**
      * Why `unit` (with what it holds) may not set up in `hex` by a rule of another rule pack (a large Gun in a building),
@@ -92,8 +95,9 @@ declare module '@asl/engine' {
  * What an entering unit has already expended per its force's card: a vehicle its MP (`mpSpent`, a number or "half"), else
  * the force's MF; anything else only MF (`mfSpent`), a number.
  */
-export function entrySpentOf(def: CounterDef | undefined, setup: { mfSpent?: number; mpSpent?: number | 'half' }): number | 'half' | undefined {
+export function entrySpentOf(def: CounterDef | undefined, setup: { mfSpent?: number; leaderMfSpent?: number; mpSpent?: number | 'half' }): number | 'half' | undefined {
   if (def && isVehicleDef(def)) return setup.mpSpent ?? setup.mfSpent;
+  if (def?.kind === 'leader' && setup.leaderMfSpent !== undefined) return setup.leaderMfSpent;
   return setup.mfSpent;
 }
 
@@ -103,6 +107,7 @@ export const OFFBOARD_SETUP_DECISION = 'offboardSetup';
 
 /** Units a player may hold back from an offboard setup, and when and where they enter instead. */
 export interface ReserveRule {
+  hexes?: HexId[];
   /** The Player Turn the units kept back enter on. */
   turn: number;
   /** Scenario edges they may enter from then. */
@@ -329,6 +334,7 @@ export function controlChits(env: QueryEnv, scenario: ScenarioDef): Record<HexId
         for (const h of vc.hexes) hexes.add(map.hex(h)?.id ?? h);
         break;
       case 'vpTally':
+        if (vc.sources.some(s=>s.kind==='buildingLocations')) everything=true;
         for (const src of vc.sources) if (src.kind === 'controlledHexes') for (const h of src.hexes) hexes.add(map.hex(h)?.id ?? h);
         break;
       case 'controlBuildings':
@@ -497,7 +503,21 @@ export function cvpThresholds(scenario: ScenarioDef, env?: QueryEnv): { side: Si
  * The casualty VP an `eliminateCvp` condition asks for in this game: the card's number, unless a
  * special rule sets it in play (S20's Chart 1 roll; Infinity until it is made).
  */
-export const cvpGoal = (env: QueryEnv, vc: VictoryCondition & { kind: 'eliminateCvp' }): number => env.query('vc.cvp', { vc }, vc.cvp);
+export function cvpGoal(env: QueryEnv, vc: VictoryCondition & { kind: 'eliminateCvp' }): number {
+  let goal = env.query('vc.cvp', { vc }, vc.cvp);
+  const enemy = otherSide(env.state, vc.side);
+  if (vc.buildingsBonus) {
+    const held = controlState(env).buildings;
+    goal -= vc.buildingsBonus.ids.filter(id => held[id] === vc.side).length * vc.buildingsBonus.vp;
+  }
+  // AP1. Adjust the goal so the common casualty ledger retains the base A26 values.
+  if (vc.doubleDefs) for (const c of casualties(env, enemy)) if (vc.doubleDefs.includes(c.defId)) goal -= c.vp;
+  if (vc.deductExits) for (const e of exitRows(env, enemy)) {
+    const p = env.state.pieces[e.unit];
+    if (!e.prisoner && !e.recalled && p && !isRecalled(p)) goal += e.vp * (vc.doubleDefs?.includes(p.defId) ? 2 : 1);
+  }
+  return goal;
+}
 
 /** Deterministic piece ids for a scenario force entry. */
 export function forcePieceIds(side: SideId, forceIdx: number, unitIdx: number, def: string, count: number): string[] {
@@ -676,8 +696,11 @@ function cachedPlacement(env: QueryEnv, p: Piece): { list: HexId[]; set: Set<Hex
   const key = `${p.id}|${p.loc.kind === 'offboard' ? p.loc.edge : p.loc.kind}`;
   let hit = byPiece.get(key);
   if (!hit) {
-    const list = placementHexesOf(env, p);
-    byPiece.set(key, (hit = { list, set: new Set(list) }));
+    // Butted half-hexes can have two printed names (A2.3). Store only the map's
+    // name so setup, stacking, targeting and movement all use the same Location.
+    const map = statics(env).map;
+    const set = new Set(placementHexesOf(env, p).map((h) => map.hex(h)?.id ?? h));
+    byPiece.set(key, (hit = { list: [...set], set }));
   }
   return hit;
 }
@@ -689,6 +712,27 @@ export function placementHexes(env: QueryEnv, p: Piece): HexId[] {
 
 /** Whether `hex` is one of the piece's setup hexes (`placementHexes`), without a scan of the list. */
 export const isPlacementHex = (env: QueryEnv, p: Piece, hex: HexId): boolean => cachedPlacement(env, p).set.has(hex);
+
+function offboardLines(env: QueryEnv, heads: HexId[], onEdge: Set<HexId>, vehicles: number): HexId[] {
+  const map = statics(env).map;
+  // The lead must be able to enter immediately. Try both directions along the edge.
+  // Offer all the positions, putting the longest unbroken line first for auto-placement.
+  const lines: HexId[][] = [];
+  for (const head of heads) {
+    for (const second of map.offboardNeighbors(head).offboard) {
+      if (!onEdge.has(second)) continue;
+      const line = [head, second];
+      while (line.length < vehicles) {
+        const next = map.offboardNeighbors(line.at(-1)!).offboard.find((h) => onEdge.has(h) && !line.includes(h));
+        if (!next) break;
+        line.push(next);
+      }
+      lines.push(line);
+    }
+  }
+  lines.sort((a, b) => b.length - a.length);
+  return [...new Set([...lines.flat(), ...heads])];
+}
 
 function placementHexesOf(env: QueryEnv, p: Piece): HexId[] {
   const map = statics(env).map;
@@ -709,14 +753,25 @@ function placementHexesOf(env: QueryEnv, p: Piece): HexId[] {
   const along = edge.split(',').flatMap((e) => map.offboard(e));
   const hexes = along.filter((h) => !allowed || map.offboardNeighbors(h.id).onboard.some((n) => allowed.includes(n))).map((h) => h.id);
   if (!allowed) return hexes;
-  // Infantry keep the stacking limits offboard (ASLRB A5.1): a force told to enter through one hex or a few ("any one
-  // west edge hex", S68) waits in as many offboard hexes along the edge as it needs, walking along it to the entry hex
-  // (A2.51). The area grows one offboard hex at a time each way until it holds the units due to enter there.
-  const waiting = Object.values(env.state.pieces).filter((q) => q.side === p.side && q.tags['force'] === p.tags['force'] && q.tags['entryHexes'] === p.tags['entryHexes'] && q.tags['entryTurn'] === p.tags['entryTurn'] && !!mmc(env, q));
-  const need = squadEquivalents(env, waiting);
+  // Grow the setup area along the edge until the force fits without overstacking (A2.9, A5.1, A5.2).
+  // Units beyond the entry hex move along the edge to reach it (A2.51). An SSR entry queue
+  // represents its own offboard column, with a separate MP charge for each place in line.
+  // Several formations can arrive through the same gate on the same turn
+  // (PP4 at 6Y1). They share the staging area, except for SSR entry queues.
+  const shared = statics(env).scenario.ruleset === 'full-asl' && !queued(env, p);
+  const waiting = Object.values(env.state.pieces).filter(
+    (q) =>
+      q.side === p.side &&
+      q.tags['entryTurn'] === p.tags['entryTurn'] &&
+      q.tags['entryHexes'] === p.tags['entryHexes'] &&
+      (q.tags['force'] === p.tags['force'] || (shared && q.tags['entryEdge'] === edge && !queued(env, q))),
+  );
+  const vehicles = shared ? waiting.filter((q) => isVehicleDef(defOf(env, q))).length : 0;
+  const need = Math.max(Math.ceil(squadEquivalents(env, waiting) / OPEN_STACK_LIMIT.se), vehicles);
   const out = new Set(hexes);
   const onEdge = new Set(along.map((h) => h.id));
-  while (out.size && out.size * OPEN_STACK_LIMIT.se < need) {
+  if (vehicles > 1 && env.query('setup.offboardLine', { piece: p }, false)) return offboardLines(env, hexes, onEdge, vehicles);
+  while (out.size && out.size < need) {
     const more = [...out].flatMap((h) => map.offboardNeighbors(h).offboard).filter((h) => onEdge.has(h) && !out.has(h));
     if (!more.length) break;
     for (const h of more) out.add(h);
@@ -792,9 +847,12 @@ export function placementIllegal(env: QueryEnv, side: SideId, todo: Piece[], pla
         if (pp > 2) return `The ${defName(env, p.defId)} could not enter carrying ${carried.map((w) => defName(env, w.defId)).join(' and ')} (${pp} PP): a SMC may never carry more than 2 PP (${ruleRef(env, 'SK1 4.0', 'ASLRB A4.42')}). Give a squad the weapons he cannot carry`;
       }
     }
-    // Each side may have one vehicle in a hex (SK4 2.0 Stacking Limits, 3.3.2), but only "at the end of the MPh": a
-    // vehicle never ends one offboard (it must enter or is eliminated), so offboard vehicles may share a hex (ASLRB A5.2 only penalises vehicle overstacking).
-    if (!offboard && all.filter((p) => isVehicleDef(defOf(env, p)) && !p.tags['wreck']).length > 1) return `Only one vehicle per side may be in ${hex}`;
+    // A2.9 bars vehicle overstacking at setup, including offboard. The Starter Kit checks
+    // vehicles at the end of the MPh (SK4 3.3.2). An SSR queue uses one marker per column.
+    if (!offboard || statics(env).scenario.ruleset === 'full-asl') {
+      const vehicles = all.filter((p) => isVehicleDef(defOf(env, p)) && !p.tags['wreck']);
+      if (vehicles.length > 1 && !(offboard && vehicles.every((p) => queued(env, p)))) return `Only one vehicle per side may be in ${hex}`;
+    }
   }
   // The card's setup constraints bind the units setting up on the map, never reinforcements set up offboard later in
   // the game (LMA2: two German HS that have since moved adjacent do not bar the Turn 2 reinforcements).
@@ -957,6 +1015,7 @@ export function constraintViolation(env: QueryEnv, side: SideId, placements: Rec
             .find((a) => a.counts.some((c) => c.have < c.need));
           if (short) {
             const missing = short.counts.filter((c) => c.have < c.need).map((c) => `${c.need} ${c.label} (${c.have} now)`);
+            if (short.area) return `At least ${missing.join(', ')} must set up ${short.area.label}`;
             return `At least ${missing.join(', ')} must set up within ${c.range} hexes of ${short.anchor.replace(BOARD_PREFIX_RE, '')}`;
           }
           break;
@@ -1021,6 +1080,7 @@ export function constraintViolation(env: QueryEnv, side: SideId, placements: Rec
 export interface SetupAnchorProgress {
   force: number;
   anchor: HexId;
+  area?: { hexes: HexId[]; label: string };
   range: number;
   counts: { kind: 'mmc' | 'smc' | 'sw'; label: string; need: number; have: number }[];
 }
@@ -1045,13 +1105,13 @@ export function setupAnchorProgress(env: QueryEnv, side: SideId, placements: Rec
       for (const anchor of c.anchors) {
         const near = (p: Piece) => {
           const hex = setupPosition(env, p, placements, sw);
-          return !!hex && !!map.hex(hex) && !!map.hex(anchor) && map.distance(hex, anchor) <= c.range;
+          return !!hex && !!map.hex(hex) && (c.area ? c.area.hexes.includes(hex) : !!map.hex(anchor) && map.distance(hex, anchor) <= c.range);
         };
         const counts: SetupAnchorProgress['counts'] = [];
         if (c.mmc) counts.push({ kind: 'mmc', label: 'MMC', need: c.mmc, have: mine.filter((p) => !!mmc(env, p) && near(p)).length });
         if (c.smc) counts.push({ kind: 'smc', label: c.smc === 1 ? 'leader' : 'leaders', need: c.smc, have: mine.filter((p) => !!smc(env, p) && near(p)).length });
         if (c.sw) counts.push({ kind: 'sw', label: 'SW', need: c.sw, have: mine.filter((p) => isWeaponDef(defOf(env, p)) && !isVehicleDef(defOf(env, p)) && near(p)).length });
-        out.push({ force: fi, anchor, range: c.range, counts });
+        out.push({ force: fi, anchor, range: c.range, ...(c.area ? { area: c.area } : {}), counts });
       }
     }
   }
@@ -1068,6 +1128,7 @@ export function swAssignmentIllegal(env: QueryEnv, side: SideId, todo: Piece[], 
   for (const [swId, holder] of Object.entries(sw)) {
     const s = env.state.pieces[swId];
     const h = env.state.pieces[holder];
+    if ((s?.defId === 'am.sfcpRadio') !== (h?.defId === 'am.sfcp')) return 'The shore party must retain its inherent radio and may not possess another weapon (G14.61)';
     if (!s || !h || s.side !== side || h.side !== side || !isWeaponDef(defOf(env, s))) return 'Invalid SW assignment';
     if (s.loc.kind !== 'held' || !ids.has(s.loc.by)) return `${swId} is not a SW being set up`;
     if (!ids.has(holder) || !(mmc(env, h) || smc(env, h))) return `${swId} can only be given to a unit being set up`;
@@ -1223,7 +1284,7 @@ export function defaultPlacement(
       }));
     // Anchor minimums (`minWithin`): prefer the anchor where this piece (and the SW it carries) fills the most shortfalls.
     const fills = anchorFills(env, side, p, placements, held);
-    const anchorRank = (h: HexId) => (fills.length === 0 ? 0 : 10 * (Math.max(...fills.map((f) => f.gain)) - Math.max(0, ...fills.filter((f) => map.distance(h, f.anchor) <= f.range).map((f) => f.gain))));
+    const anchorRank = (h: HexId) => (fills.length === 0 ? 0 : 10 * (Math.max(...fills.map((f) => f.gain)) - Math.max(0, ...fills.filter((f) => f.area ? f.area.hexes.includes(h) : map.distance(h, f.anchor) <= f.range).map((f) => f.gain))));
     // The card's constraints decide first; among the hexes they allow, the tactical rank (cover, the goals, the enemy's
     // front, spreading the stacks) picks; the middle of an edge only breaks ties for a force entering with no goals.
     const rank = (h: HexId) => 100 * (spacingRank(h) + anchorRank(h)) + tactical(h, p) + (p.loc.kind === 'offboard' && p.loc.edge !== 'setup' && mid ? 0.01 * Math.abs(options.indexOf(h) - options.indexOf(mid)) : 0);
@@ -1237,7 +1298,8 @@ export function defaultPlacement(
       if (v === undefined) ranks.set(h, (v = rank(h)));
       return v;
     };
-    const sorted = [...options].sort((a, b) => rankOf(a) - rankOf(b) || used(a) - used(b) || (a < b ? -1 : 1));
+    const inLine = p.loc.kind === 'offboard' && p.loc.edge !== 'setup' && env.query('setup.offboardLine', { piece: p }, false);
+    const sorted = inLine ? options : [...options].sort((a, b) => rankOf(a) - rankOf(b) || used(a) - used(b) || (a < b ? -1 : 1));
     const hex = sorted.find((h) => !placementIllegal(env, side, todo, { ...placements, [p.id]: setupLocIn(env, p, h) }, true, sw) && !env.query('setup.hexIllegal', { side, unit: p.id, hex: h, sw }, null));
     if (!hex) return null;
     placements[p.id] = setupLocIn(env, p, hex);
@@ -1348,7 +1410,7 @@ function tacticalRank(env: QueryEnv, geo: { front: HexId[]; goals: HexId[]; hold
  * For a piece about to be placed by default: each `minWithin` anchor of its force and how many of that anchor's
  * shortfalls (MMC, leaders, SW it carries) placing it there would make up, given the placements so far.
  */
-function anchorFills(env: QueryEnv, side: SideId, p: Piece, placements: Record<PieceId, LocId>, held: (id: PieceId) => Piece[]): { anchor: HexId; range: number; gain: number }[] {
+function anchorFills(env: QueryEnv, side: SideId, p: Piece, placements: Record<PieceId, LocId>, held: (id: PieceId) => Piece[]): (Pick<SetupAnchorProgress, 'anchor' | 'range' | 'area'> & { gain: number })[] {
   const progress = setupAnchorProgress(env, side, placements).filter((a) => a.force === p.tags['force']);
   if (progress.length === 0) return [];
   const carried = held(p.id).filter((w) => !isVehicleDef(defOf(env, w))).length;
@@ -1358,7 +1420,7 @@ function anchorFills(env: QueryEnv, side: SideId, p: Piece, placements: Record<P
       const adds = c.kind === 'mmc' ? (mmc(env, p) ? 1 : 0) : c.kind === 'smc' ? (smc(env, p) ? 1 : 0) : carried;
       gain += Math.min(adds, Math.max(0, c.need - c.have));
     }
-    return { anchor: a.anchor, range: a.range, gain };
+    return { anchor: a.anchor, range: a.range, ...(a.area ? { area: a.area } : {}), gain };
   });
 }
 
@@ -1706,7 +1768,7 @@ export const scenarioModule: RuleModule = {
         for (const [, pieces] of [...byForce].sort(([x], [y]) => x - y)) {
           const rule = reserveRuleFor(ctx, pieces[0]!)!;
           const map = statics(ctx).map;
-          const hexes = [...new Set(rule.edges.flatMap((e) => map.edge(e)))].join(',');
+          const hexes = (rule.hexes ?? [...new Set(rule.edges.flatMap((e) => map.edge(e)))]).join(',');
           // Their offboard edge becomes the rule's too: movement reads it before the entry tag (S6: otherwise a reserve staged on
           // the east edge could only slide along it).
           for (const p of pieces) {
@@ -2184,6 +2246,7 @@ const buildingsOf = new WeakMap<GameMap, Map<string, HexId[]>>();
 export function setupAreaControl(env: QueryEnv): ControlState {
   const sc = statics(env).scenario;
   const map = statics(env).map;
+  if (sc.ssr.some((s) => s.module === 'occupied-control')) return { hexes: {}, buildings: {} };
   const area = new Map<SideId, Set<HexId>>();
   const boards = new Map<SideId, Set<string>>();
   const everywhere = new Set<SideId>();
@@ -2212,6 +2275,8 @@ export function setupAreaControl(env: QueryEnv): ControlState {
       if (alone.length === 1 && !everywhere.has(alone[0]!)) hexes[h.id] = alone[0]!;
     }
   }
+  // Explicit initial control applies to the upper Locations as well (A26.11).
+  for(const c of sc.initialControl??[]) for(const h of c.hexes)hexes[map.hex(h)?.id??h]=c.side;
   const buildings: Record<string, SideId> = {};
   for (const [b, bh] of buildingHexes(map)) {
     const side = hexes[bh[0]!];
@@ -2254,6 +2319,7 @@ export interface ExitRow {
   unit: PieceId;
   side: SideId;
   vp: number;
+  recalled?: true;
   /** A prisoner exited with its Guard `guard` (full ASL). */
   prisoner?: true;
   guard?: PieceId;
@@ -2272,14 +2338,58 @@ export function exitRowOf(env: QueryEnv, unit: PieceId, side: SideId, from?: Hex
   const p = env.state.pieces[unit];
   const at = from ?? (p?.loc.kind === 'hex' ? p.loc.hex : undefined);
   const ma = p ? env.query('vehicle.maFunctioning', { unit }, null as boolean | null) : null;
-  return { unit, side, vp: env.query('vp.exit', { unit }, 0), ...(at ? { from: at } : {}), turn: env.state.turn, attacker: env.state.attacker, ...(ma !== null ? { ma } : {}) };
+  return { unit, side, ...(p && isRecalled(p) ? { recalled: true as const } : {}), vp: env.query('vp.exit', { unit }, 0), ...(at ? { from: at } : {}), turn: env.state.turn, attacker: env.state.attacker, ...(ma !== null ? { ma } : {}) };
 }
 
 /** The exit rows credited to `side` (every side when omitted), in the order they were scored. */
 export const exitRows = (env: QueryEnv, side?: SideId): ExitRow[] => ((env.state.ext[EXITED] as ExitRow[] | undefined) ?? []).filter((e) => side === undefined || e.side === side);
 
 export function exitVp(env: QueryEnv, side: SideId): number {
-  return exitRows(env, side).reduce((a, e) => a + e.vp, 0);
+  const vc = exitVpCondition(statics(env).scenario, side);
+  return vc ? exitScore(env, vc) : exitRows(env, side).reduce((a, e) => a + e.vp, 0);
+}
+
+/** Score a particular VC, leaving the individual A26 exit and casualty rows intact. */
+export function exitScore(env: QueryEnv, vc: VictoryCondition & {kind:'exitVp'}): number {
+  let score = 0;
+  const { counters } = statics(env);
+  for (const row of exitRows(env, vc.side)) {
+    const def = counters[env.state.pieces[row.unit]?.defId ?? ''];
+    if ((vc.excludePrisoners && row.prisoner) || (vc.singlePrisoners && row.double)) continue;
+    if (vc.nationality && def?.nationality !== vc.nationality) continue;
+    if (vc.afvAndCrews && !(def?.kind === 'vehicle' && !def.unarmored) && !(def?.kind === 'crew' && def.fp === 1)) continue;
+    if (def && vc.excludeDefs?.includes(def.id)) continue;
+    score += row.vp;
+  }
+  if (vc.casualties) {
+    const own = vc.casualties === 'own';
+    for (const row of casualties(env, own ? vc.side : otherSide(env.state, vc.side))) {
+      if (vc.excludeDefs?.includes(row.defId)) continue;
+      if (vc.singlePrisoners && row.double === 'end' && counters[row.defId]?.kind !== 'gun') continue;
+      score += own ? -row.vp : row.vp;
+    }
+  }
+  if (vc.gunAndAfvAdjustment) {
+    // PP5. A recalled AFV subsequently lost is still only one vehicle.
+    const guns = new Set<string>(),
+      lost = new Set<string>();
+    for (const row of casualties(env, vc.side))
+      if (counters[row.defId]?.kind === 'gun') {
+        if (row.kind === 'captured') guns.add(row.unit);
+        else if (row.kind === 'released') guns.delete(row.unit);
+      }
+    for (const row of casualties(env, otherSide(env.state, vc.side))) {
+      const d = counters[row.defId];
+      if (d?.kind === 'vehicle' && !d.unarmored && row.kind === 'eliminated') lost.add(row.unit);
+    }
+    for (const p of Object.values(env.state.pieces))
+      if (p.side !== vc.side && (isRecalled(p) || p.tags.immob)) {
+        const d = counters[p.defId];
+        if (d?.kind === 'vehicle' && !d.unarmored) lost.add(p.id);
+      }
+    score += lost.size - 3 * guns.size;
+  }
+  return score;
 }
 
 /** Exit VP a side has scored with its vehicles. */
@@ -2290,7 +2400,7 @@ export function vehicleExitVp(env: QueryEnv, side: SideId): number {
 /** Whether an exit VP condition is met: the VP, and the part of them the card wants from AFV. */
 export function exitVpMet(env: QueryEnv, vc: VictoryCondition & { kind: 'exitVp' }): boolean {
   // "Exiting ≥ 20 VP (excluding prisoners)": the rows of prisoners exited with their Guard (ASLRB A26.23) count nothing.
-  const vp = vc.excludePrisoners ? exitRows(env, vc.side).filter((e) => !e.prisoner).reduce((a, e) => a + e.vp, 0) : exitVp(env, vc.side);
+  const vp = exitScore(env, vc);
   return vp >= vc.vp && (vc.afvVpAtLeast === undefined || vehicleExitVp(env, vc.side) >= vc.afvVpAtLeast);
 }
 
@@ -2393,11 +2503,47 @@ function describeExits(env: QueryEnv, side: SideId): string {
   return parts.join(' or ') || 'the map edge';
 }
 
+type BuildingGoal = VictoryCondition & { kind: 'controlBuildings' };
+
+/** Split rowhouses for scenarios that count each hex, preserving the normal
+ * building identity and Control rules for the rest of the board. */
+export function urbanControl(env: QueryEnv, vc: BuildingGoal) {
+  const map = statics(env).map;
+  const ctl = controlState(env);
+  const buildings = new Set(vc.buildings);
+  const rows: HexId[] = [];
+  if (vc.rowhouseHexes) {
+    const ids = new Set(vc.buildings);
+    for (const h of map.hexes()) {
+      if (!h.buildingId || !ids.has(h.buildingId)) continue;
+      if (!map.neighbors(h.id).some((n) => map.hexside?.(h.id, n)?.some((x) => x.kind === 'rowhouse'))) continue;
+      buildings.delete(h.buildingId);
+      rows.push(h.id);
+    }
+  }
+  const enemy = otherSide(env.state, vc.side);
+  const enemyCount = rows.filter((h) => ctl.hexes[h] === enemy).length + [...buildings].filter((b) => ctl.buildings[b] === enemy).length;
+  return { buildings, rows, enemyCount };
+}
+
+export function bridgeRequirement(env: QueryEnv, vc: BuildingGoal) {
+  const status = env.state.ext['asl.bridgeCharge'];
+  if (vc.bridgeGoal && (status === 'cleared' || status === 'destroyed')) return vc.bridgeGoal[status];
+  return vc.atLeast;
+}
+
 /** Whether a condition currently holds. Composite conditions recurse; `custom` never holds here. */
 export function achieved(env: QueryEnv, vc: VictoryCondition): boolean {
   const ctl = controlState(env);
   switch (vc.kind) {
     case 'controlBuildings': {
+      if (vc.tunnelExit) {
+        const exit =
+          (env.state.ext['asl.tunnel.exit'] as string | undefined) ?? (env.state.ext['asl.tunnel.discovered'] as string[] | undefined)?.[1];
+        if (!exit || ctl.hexes[exit] !== vc.side) return false;
+      }
+      if (vc.enemyAtMost !== undefined) return urbanControl(env, vc).enemyCount <= vc.enemyAtMost;
+      if (vc.bridgeGoal) return vc.buildings.filter((b) => ctl.buildings[b] === vc.side).length >= bridgeRequirement(env, vc);
       if (vc.moreThanEnemy) {
         const mine = vc.buildings.filter((b) => ctl.buildings[b] === vc.side).length;
         const theirs = vc.buildings.filter((b) => ctl.buildings[b] === otherSide(env.state, vc.side)).length;
@@ -2415,6 +2561,7 @@ export function achieved(env: QueryEnv, vc: VictoryCondition): boolean {
       return controlHexesHeld(env, vc) >= vc.atLeast;
     }
     case 'eliminateCvp':
+      if (vc.afvCount) return eliminatedArmor(env, vc.side) >= vc.cvp;
       return casualtyVp(env, otherSide(env.state, vc.side)) >= cvpGoal(env, vc);
     case 'cvpBelow':
       return casualtyVp(env, vc.side) < vc.cvp;
@@ -2433,7 +2580,11 @@ export function achieved(env: QueryEnv, vc: VictoryCondition): boolean {
       const area = new Set(vc.hexes.map((h) => map.hex(h)?.id ?? h));
       for (const h of map.hexes()) if (h.buildingId && ids.has(h.buildingId)) area.add(h.id);
       const counts = (p: Piece) =>
-        p.loc.kind === 'hex' && area.has(hexOfLoc(p.loc.hex)) && !!(mmc(env, p) || (!vc.mmcOnly && smc(env, p))) && (vc.allUnits || (vc.unbroken ? !isBroken(p) : isGoodOrder(env, p)));
+        p.loc.kind === 'hex' &&
+        area.has(hexOfLoc(p.loc.hex)) &&
+        (!vc.excludeCrews || defOf(env, p).kind !== 'crew') &&
+        !!(mmc(env, p) || (!vc.mmcOnly && smc(env, p))) &&
+        (vc.allUnits || (vc.unbroken ? !isBroken(p) : isGoodOrder(env, p)));
       const holding = Object.values(env.state.pieces).filter((p) => p.side !== vc.side && counts(p));
       // B: "If only one player has an unbroken unit in the building": the side must have one there itself.
       if (vc.ownPresent && !Object.values(env.state.pieces).some((p) => p.side === vc.side && counts(p))) return false;
@@ -2701,9 +2852,21 @@ function lastingCvp(env: QueryEnv, side: SideId): number {
 }
 
 /** Whether a condition will hold at game end whatever happens until then: a CVP goal already reached. */
+export function eliminatedArmor(env: QueryEnv, side: SideId) {
+  return new Set(
+    casualties(env, otherSide(env.state, side))
+      .filter((row) => {
+        const d = statics(env).counters[row.defId];
+        return row.kind === 'eliminated' && d?.kind === 'vehicle' && !d.unarmored;
+      })
+      .map((row) => row.unit),
+  ).size;
+}
+
 function heldForGood(env: QueryEnv, vc: VictoryCondition): boolean {
   switch (vc.kind) {
     case 'eliminateCvp':
+      if (vc.afvCount) return eliminatedArmor(env, vc.side) >= vc.cvp;
       return lastingCvp(env, otherSide(env.state, vc.side)) >= cvpGoal(env, vc);
     case 'all':
       return vc.of.every((c) => heldForGood(env, c));

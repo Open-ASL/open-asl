@@ -54,6 +54,7 @@ vi.mock('pixi.js', () => {
         return (...args: unknown[]) => {
           t['calls'].push(k as string);
           if (k === 'addChild') t['children'].push(...args);
+          if (k === 'removeChildren') return t['children'].splice(0);
           return p;
         };
       },
@@ -103,11 +104,16 @@ vi.mock('pixi.js', () => {
       return g;
     }
   };
-  return { UPDATE_PRIORITY: { UTILITY: -50 }, Application, Assets: { load: vi.fn(async () => node()), unload: async () => {} }, Container: plain, Graphics, Sprite: plain, NineSliceSprite: plain, Text: plain, Texture: plain, Rectangle: plain };
+  class Sprite {
+    constructor(texture: Texture) {
+      return Object.assign(node(), { texture });
+    }
+  }
+  return { UPDATE_PRIORITY: { UTILITY: -50 }, Application, Assets: { load: vi.fn(async (url: string) => Object.assign(node(), { url })), unload: async () => {} }, Container: plain, Graphics, Sprite, NineSliceSprite: plain, Text: plain, Texture: plain, Rectangle: plain };
 });
 
 const { BoardView, showLaneLayers, showUnitLayers } = await import('../src/board/BoardView');
-const { boardImage, counterImage } = await import('../src/game/assets');
+const { boardImage, counterImage, markerImage } = await import('../src/game/assets');
 const { resetArtLoads } = await import('../src/board/boardArt');
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -134,6 +140,7 @@ afterEach(() => {
   pixi.inits = pixi.destroys = 0;
   pixi.tickers.length = pixi.graphics.length = pixi.apps.length = pixi.live.length = 0;
   vi.restoreAllMocks();
+  vi.mocked(Assets.load).mockReset();
   resetArtLoads();
 });
 
@@ -154,6 +161,25 @@ async function mount(props: Partial<Parameters<typeof BoardView>[0]> = {}) {
 }
 
 describe('BoardView keeps its canvas across renders', () => {
+  it('handles a tap once and suppresses the browser click on the menu the tap just opened', async () => {
+    const { playableBounds } = await import('../src/board/crop');
+    const { hexPixel } = await import('@asl/rules');
+    const clicked: string[] = [];
+    await mount({ onHexClick: (h) => clicked.push(h) });
+    const canvas = pixi.apps.at(-1)!.canvas as unknown as HTMLCanvasElement;
+    const b = playableBounds(placements);
+    const c = hexPixel(statics.map.hex('yN5')!.cube);
+    const at = { clientX: c.x - b.x0 + 72, clientY: c.y - b.y0 + 72 };
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = Object.assign(new MouseEvent(type, { bubbles: true, button: 0, ...at }), { pointerId: 1, pointerType: 'touch' });
+      act(() => void canvas.dispatchEvent(e));
+    }
+    const end = new Event('touchend', { bubbles: true, cancelable: true });
+    canvas.dispatchEvent(end);
+    expect(clicked).toEqual(['yN5']);
+    expect(end.defaultPrevented).toBe(true);
+  });
+
   it('builds the Pixi application once and keeps it when the game state changes', async () => {
     const render = await mount({ offboard: statics.map.offboard('N'), objectives: [] });
     expect(pixi.inits).toBe(1);
@@ -258,6 +284,30 @@ it('draws a turreted vehicle again after the map is rotated (SK4 3.2.4)', async 
   expect(pixi.inits).toBe(3);
   // Each rebuild ran to the end: no counter of the destroyed stage was touched.
   expect(warn).not.toHaveBeenCalledWith('[board] setup failed', expect.anything());
+});
+
+describe('counter drawing order', () => {
+  it('draws the upper floors above a larger ground stack and keeps the shorter neighbouring stack underneath', async () => {
+    const building = makeEngine({
+      pieces: [
+        { id: 'up', def: 'ge.467', side: 'ge', hex: 'yN5', level: 1 },
+        { id: 'top', def: 'am.666', side: 'am', hex: 'yN5', level: 2 },
+        ...['a', 'b', 'c'].map((id) => ({ id, def: 'am.747', side: 'am', hex: 'yN5' })),
+        { id: 'next', def: 'ge.447', side: 'ge', hex: 'yO5' },
+      ],
+    });
+    await mount({ state: building.state, env: building.engine.env(building.state), statics: building.engine.statics as Statics });
+    // Pixi draws children in ascending zIndex, preserving insertion order for ties.
+    const layer = pixi.live.find((n) => n['sortableChildren'] === true)!;
+    const boxes = layer['children'] as { zIndex: number; children: { texture?: { url: string } }[] }[];
+    const art = [...boxes].sort((a, b) => a.zIndex - b.zIndex).flatMap((box) => box.children.map((c) => c.texture?.url).filter(Boolean));
+    expect(art).toEqual([
+      counterImage('ge.447', false),
+      ...Array(3).fill(counterImage('am.747', false)),
+      markerImage('Lev1'), counterImage('ge.467', false),
+      markerImage('Lev2'), counterImage('am.666', false),
+    ]);
+  });
 });
 
 describe('hiding the counters to see the terrain', () => {

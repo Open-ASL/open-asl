@@ -25,13 +25,15 @@ export interface EntryTurnsUi {
 export function useEntryTurnsPicker({ env, decision, owner, run, plain }: Args): EntryTurnsUi {
   const choosing = owner && decision?.kind === SECRET_ENTRY_TURNS_DECISION ? decision : null;
   const p = secretEntryTurnsParams(env);
+  const [edges,setEdges] = useState<Record<string,string>>({});
   const [turns, setTurns] = useState<Record<string, number>>({});
   useEffect(() => {
+    setEdges(p?.edges ?? {});
     setTurns(p ? Object.fromEntries(p.forces.map((f, i) => [f, p.turns[i]!])) : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choosing?.id]);
   if (!choosing || !p) return { panel: null, confirm: null };
-  const blocked = plain(secretEntryTurnsIllegal(env, choosing.owner, turns));
+  const blocked = plain(secretEntryTurnsIllegal(env, choosing.owner, turns, edges));
   const forces = statics(env).scenario.forces;
   // Giving a group a turn another group holds swaps them, so every turn stays taken once.
   const give = (force: string, turn: number) => {
@@ -60,6 +62,9 @@ export function useEntryTurnsPicker({ env, decision, owner, run, plain }: Args):
                 })}
               </span>
               <span className="entry-when">
+                {p.edges && ['N','E','S','W'].map(edge => (
+                  <button key={edge} className={`ghost small ${edges[fid] === edge ? 'on' : ''}`} onClick={()=>setEdges({...edges,[fid]:edge})}>{edge}</button>
+                ))}
                 {p.turns.map((turn) => (
                   <button key={turn} className={`ghost small ${turns[fid] === turn ? 'on' : ''}`} onClick={() => give(fid, turn)}>
                     {t('panels.entryTurnsPicker.turn', { turn })}
@@ -73,5 +78,5 @@ export function useEntryTurnsPicker({ env, decision, owner, run, plain }: Args):
       {blocked && <div className="muted small">{blocked}</div>}
     </div>
   );
-  return { panel, confirm: { label: t('panels.entryTurnsPicker.record'), icon: '✔', blocked, onClick: () => run({ type: 'entryTurns.choose', turns }), hint: t('panels.entryTurnsPicker.recordHint') } };
+  return { panel, confirm: { label: t('panels.entryTurnsPicker.record'), icon: '✔', blocked, onClick: () => run({ type: 'entryTurns.choose', turns, ...(p.edges ? {edges} : {}) }), hint: t('panels.entryTurnsPicker.recordHint') } };
 }

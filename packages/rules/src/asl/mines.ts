@@ -434,7 +434,7 @@ export const aslMinesModule: RuleModule = {
         const unit = units[0]!;
         const before = ctx.state.pieces[unit]?.defId ?? '';
         const act = activeRout(ctx);
-        const from = act?.unit === unit ? (act.path.length ? hexOfLoc(act.path[act.path.length - 1]!) : act.start) : null;
+        const from = act?.unit === unit ? hexOfLoc(act.path.at(-1) ?? act.start) : null;
         if (minefieldAt(ctx, hex) && !buildingHexside(ctx, from, hex)) {
           mineAttack(ctx, { hex, units, way: 'enter', by: 'rout' });
           routReduced(ctx, unit, before);

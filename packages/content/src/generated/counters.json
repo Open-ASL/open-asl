@@ -11548,5 +11548,1847 @@
   "ceDrm": 2,
   "crewMorale": 7,
   "cvp": 0
+ },
+ "ru.AT45LL": {
+  "id": "ru.AT45LL",
+  "nationality": "ru",
+  "kind": "gun",
+  "type": "AT",
+  "caliber": 45,
+  "barrel": "LL",
+  "rof": 3,
+  "m": 11,
+  "targetSize": "small",
+  "mount": "NT",
+  "qsu": true,
+  "gunshield": true,
+  "ammo": {
+   "he": true,
+   "ap": true
+  },
+  "repair": 1,
+  "removeOnRepair6": true,
+  "specialAmmo": [
+   {
+    "kind": "APCR",
+    "steps": [
+     {
+      "n": 4,
+      "from": {
+       "year": 1942
+      }
+     },
+     {
+      "n": 5,
+      "from": {
+       "year": 1943
+      }
+     },
+     {
+      "n": 6,
+      "from": {
+       "year": 1944
+      }
+     },
+     {
+      "n": 7,
+      "from": {
+       "year": 1945
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "ja.AA20L": {
+  "id": "ja.AA20L",
+  "nationality": "ja",
+  "kind": "gun",
+  "type": "AA",
+  "caliber": 20,
+  "barrel": "L",
+  "rof": 3,
+  "ife": 4,
+  "m": 11,
+  "targetSize": "small",
+  "mount": "360",
+  "qsu": false,
+  "gunshield": false,
+  "ammo": {
+   "he": true,
+   "ap": true
+  },
+  "repair": 1,
+  "removeOnRepair6": true,
+  "lf": {
+   "rof": 2,
+   "mount": "NT"
+  }
+ },
+ "ge.pzaii": {
+  "id": "ge.pzaii",
+  "nationality": "ge",
+  "name": "PzA II",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 13,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 2,
+    "side": 1,
+    "rear": 1
+   },
+   "turret": {
+    "front": 1,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "normal",
+  "ma": {
+   "type": "AT",
+   "caliber": 105,
+   "b": 11,
+   "lowAmmo": true,
+   "ammo": {
+    "he": true,
+    "ap": false
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 8
+      }
+     ]
+    },
+    {
+     "kind": "HEAT",
+     "steps": [
+      {
+       "n": 5
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {},
+  "cs": 4,
+  "note": 81,
+  "partiallyArmored": "turretRear",
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.pzaiii": {
+  "id": "ge.pzaiii",
+  "nationality": "ge",
+  "name": "PzA III/IV",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 13,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 3,
+    "side": 2,
+    "rear": 2
+   },
+   "turret": {
+    "front": 2,
+    "side": 1,
+    "rear": 1
+   }
+  },
+  "turret": "NT",
+  "targetSize": "large",
+  "ma": {
+   "type": "AT",
+   "caliber": 150,
+   "b": 10,
+   "lowAmmo": true,
+   "ammo": {
+    "he": true,
+    "ap": false
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 8
+      }
+     ]
+    },
+    {
+     "kind": "HEAT",
+     "steps": [
+      {
+       "n": 5
+      }
+     ]
+    }
+   ],
+   "noIntensive": true
+  },
+  "mg": {},
+  "cs": 6,
+  "note": 83,
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.pzjg": {
+  "id": "ge.pzjg",
+  "nationality": "ge",
+  "name": "PzJg Tiger",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 8,
+  "redMp": true,
+  "groundPressure": "high",
+  "af": {
+   "hull": {
+    "front": 18,
+    "side": 8,
+    "rear": 8
+   },
+   "turret": {
+    "front": 18,
+    "side": 11,
+    "rear": 11
+   }
+  },
+  "turret": "NT",
+  "targetSize": "veryLarge",
+  "ma": {
+   "type": "AT",
+   "caliber": 88,
+   "barrel": "LL",
+   "rof": 1,
+   "ammo": {
+    "he": true,
+    "ap": true
+   }
+  },
+  "mg": {},
+  "cs": 7,
+  "note": 38,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.stuh42l": {
+  "id": "ge.stuh42l",
+  "nationality": "ge",
+  "name": "StuH 42 (L)",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 13,
+  "groundPressure": "high",
+  "af": {
+   "hull": {
+    "front": 8,
+    "side": 3,
+    "rear": 3
+   },
+   "turret": {
+    "front": 8,
+    "side": 3,
+    "rear": 3
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "ma": {
+   "type": "AT",
+   "caliber": 105,
+   "ammo": {
+    "he": true,
+    "ap": false
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    },
+    {
+     "kind": "HEAT",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "cmg": 4,
+   "aamg": 1
+  },
+  "cmgVcaOnly": true,
+  "smoke": [
+   {
+    "kind": "sN",
+    "n": 9
+   }
+  ],
+  "cs": 4,
+  "note": 35,
+  "schuerzen": true,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.jgpzvi": {
+  "id": "ge.jgpzvi",
+  "nationality": "ge",
+  "name": "JgdPz VI",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 11,
+  "redMp": true,
+  "groundPressure": "high",
+  "af": {
+   "hull": {
+    "front": 26,
+    "side": 8,
+    "rear": 8
+   },
+   "turret": {
+    "front": 26,
+    "side": 11,
+    "rear": 11
+   }
+  },
+  "turret": "NT",
+  "targetSize": "veryLarge",
+  "ma": {
+   "type": "AT",
+   "caliber": 128,
+   "barrel": "L",
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "HE",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 3
+  },
+  "smoke": [
+   {
+    "kind": "sN",
+    "n": 9
+   }
+  ],
+  "cs": 7,
+  "note": 56,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.jgpz38fl": {
+  "id": "ge.jgpz38fl",
+  "nationality": "ge",
+  "name": "JgdPz 38(t) (Fl)",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 13,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 14,
+    "side": 3,
+    "rear": 3
+   },
+   "turret": {
+    "front": 14,
+    "side": 3,
+    "rear": 3
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "mg": {
+   "aamg": 1
+  },
+  "ft": {
+   "mount": "B",
+   "fp": 30,
+   "range": 1,
+   "x": 11,
+   "ma": true
+  },
+  "cs": 4,
+  "note": 51,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "am.M36GMC": {
+  "id": "am.M36GMC",
+  "nationality": "am",
+  "name": "M36 GMC",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 15,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 8,
+    "side": 3,
+    "rear": 3
+   },
+   "turret": {
+    "front": 8,
+    "side": 3,
+    "rear": 3
+   }
+  },
+  "turret": "T",
+  "targetSize": "normal",
+  "ma": {
+   "type": "AT",
+   "caliber": 90,
+   "barrel": "L",
+   "rof": 2,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "APCR",
+     "steps": [
+      {
+       "n": 5,
+       "from": {
+        "year": 1945
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "aamg": 4
+  },
+  "smoke": [
+   {
+    "kind": "sP",
+    "n": 5
+   }
+  ],
+  "cs": 7,
+  "note": 25,
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "am.M4A375W": {
+  "id": "am.M4A375W",
+  "nationality": "am",
+  "name": "M4A3(75)W",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 15,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 11,
+    "side": 4,
+    "rear": 4
+   },
+   "turret": {
+    "front": 8,
+    "side": 6,
+    "rear": 6
+   }
+  },
+  "turret": "T",
+  "targetSize": "large",
+  "ma": {
+   "type": "AT",
+   "caliber": 75,
+   "rof": 1,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 5
+      }
+     ]
+    },
+    {
+     "kind": "WP",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 2,
+   "cmg": 4,
+   "aamg": 4
+  },
+  "smoke": [
+   {
+    "kind": "sM",
+    "n": 8
+   }
+  ],
+  "cs": 6,
+  "note": 13,
+  "gyro": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "ge.spw2519": {
+  "id": "ge.spw2519",
+  "nationality": "ge",
+  "name": "SPW 251/9",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "halftrack",
+  "mp": 16,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 1,
+    "side": 1,
+    "rear": 1
+   },
+   "turret": {
+    "front": 1,
+    "side": 1,
+    "rear": 1
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "ma": {
+   "type": "AT",
+   "caliber": 75,
+   "barrel": "*",
+   "rof": 2,
+   "ammo": {
+    "he": true,
+    "ap": false
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    },
+    {
+     "kind": "HEAT",
+     "steps": [
+      {
+       "n": 6
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {},
+  "cs": 4,
+  "csRed": true,
+  "note": 64,
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "am.M4105": {
+  "id": "am.M4105",
+  "nationality": "am",
+  "name": "M4(105)",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 13,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 11,
+    "side": 4,
+    "rear": 4
+   },
+   "turret": {
+    "front": 8,
+    "side": 6,
+    "rear": 6
+   }
+  },
+  "turret": "ST",
+  "targetSize": "large",
+  "ma": {
+   "type": "AT",
+   "caliber": 105,
+   "ammo": {
+    "he": true,
+    "ap": false
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    },
+    {
+     "kind": "WP",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    },
+    {
+     "kind": "HEAT",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    },
+    {
+     "kind": "CANISTER",
+     "steps": [
+      {
+       "n": 7
+      }
+     ],
+     "theater": "PTO"
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 2,
+   "cmg": 4,
+   "aamg": 4
+  },
+  "smoke": [
+   {
+    "kind": "sM",
+    "n": 8
+   }
+  ],
+  "cs": 6,
+  "note": 17,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "am.M4": {
+  "id": "am.M4",
+  "nationality": "am",
+  "name": "M4",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 13,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 8,
+    "side": 4,
+    "rear": 4
+   },
+   "turret": {
+    "front": 8,
+    "side": 6,
+    "rear": 6
+   }
+  },
+  "turret": "T",
+  "targetSize": "large",
+  "ma": {
+   "type": "AT",
+   "caliber": 75,
+   "rof": 1,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 5,
+       "from": {
+        "year": 1944,
+        "month": 6
+       }
+      }
+     ]
+    },
+    {
+     "kind": "WP",
+     "steps": [
+      {
+       "n": 7,
+       "from": {
+        "year": 1944,
+        "month": 6
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 2,
+   "cmg": 4,
+   "aamg": 4
+  },
+  "smoke": [
+   {
+    "kind": "sM",
+    "n": 5,
+    "steps": [
+     {
+      "n": 5,
+      "from": {
+       "year": 1944
+      }
+     }
+    ]
+   }
+  ],
+  "cs": 5,
+  "csRed": true,
+  "note": 8,
+  "gyro": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "ru.BT7A": {
+  "id": "ru.BT7A",
+  "nationality": "ru",
+  "name": "BT-7A",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 21,
+  "redMp": true,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 2,
+    "side": 1,
+    "rear": 1
+   },
+   "turret": {
+    "front": 1,
+    "side": 1,
+    "rear": 1
+   }
+  },
+  "turret": "RST",
+  "targetSize": "normal",
+  "ma": {
+   "type": "AT",
+   "caliber": 76,
+   "barrel": "*",
+   "b": 11,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    },
+    {
+     "kind": "AP",
+     "steps": [
+      {
+       "n": 7
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "cmg": 2,
+   "aamg": 2,
+   "rmg": 2
+  },
+  "rmgMount": "turret",
+  "cs": 3,
+  "note": 10,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0,
+  "stallOn11": true
+ },
+ "ru.BT5M34": {
+  "id": "ru.BT5M34",
+  "nationality": "ru",
+  "name": "BT-5 M34",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 22,
+  "redMp": true,
+  "groundPressure": "low",
+  "af": {
+   "hull": {
+    "front": 2,
+    "side": 1,
+    "rear": 1
+   },
+   "turret": {
+    "front": 1,
+    "side": 1,
+    "rear": 1
+   }
+  },
+  "turret": "RST",
+  "targetSize": "normal",
+  "ma": {
+   "type": "AT",
+   "caliber": 45,
+   "barrel": "L",
+   "rof": 1,
+   "b": 11,
+   "ammo": {
+    "he": true,
+    "ap": true
+   }
+  },
+  "mg": {
+   "cmg": 4
+  },
+  "cs": 3,
+  "note": 8,
+  "radioless": true,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0,
+  "stallOn11": true
+ },
+ "ru.T60M40": {
+  "id": "ru.T60M40",
+  "nationality": "ru",
+  "name": "T-60 M40",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 15,
+  "groundPressure": "low",
+  "af": {
+   "hull": {
+    "front": 3,
+    "side": 2,
+    "rear": 2
+   },
+   "turret": {
+    "front": 2,
+    "side": 1,
+    "rear": 1
+   }
+  },
+  "turret": "1MT",
+  "targetSize": "small",
+  "ma": {
+   "type": "AT",
+   "caliber": 20,
+   "barrel": "LL",
+   "rof": 1,
+   "ife": 4,
+   "ammo": {
+    "he": true,
+    "ap": true
+   }
+  },
+  "mg": {
+   "cmg": 2
+  },
+  "cs": 2,
+  "note": 4,
+  "radioless": true,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ru.T35": {
+  "id": "ru.T35",
+  "nationality": "ru",
+  "name": "T-35",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 10,
+  "redMp": true,
+  "groundPressure": "low",
+  "af": {
+   "hull": {
+    "front": 3,
+    "side": 2,
+    "rear": 2
+   },
+   "turret": {
+    "front": 2,
+    "side": 2,
+    "rear": 2
+   }
+  },
+  "turret": "ST",
+  "targetSize": "veryLarge",
+  "ma": {
+   "type": "AT",
+   "caliber": 76,
+   "barrel": "*",
+   "ammo": {
+    "he": true,
+    "ap": false
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 2,
+   "cmg": 2,
+   "aamg": 2
+  },
+  "cs": 8,
+  "note": 21,
+  "radioless": true,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0,
+  "stallOn11": true
+ },
+ "ru.ba20": {
+  "id": "ru.ba20",
+  "nationality": "ru",
+  "name": "BA-20",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "mp": 21,
+  "groundPressure": "high",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "1MT",
+  "targetSize": "small",
+  "mg": {
+   "cmg": 4
+  },
+  "maMg": {
+   "mg": "cmg",
+   "rof": 1
+  },
+  "cs": 3,
+  "note": 38,
+  "radioless": true,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.pziiih": {
+  "id": "ge.pziiih",
+  "nationality": "ge",
+  "name": "PzKw IIIH",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 13,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 6,
+    "side": 3,
+    "rear": 3
+   },
+   "turret": {
+    "front": 4,
+    "side": 4,
+    "rear": 4
+   }
+  },
+  "turret": "T",
+  "targetSize": "normal",
+  "ma": {
+   "type": "AT",
+   "caliber": 50,
+   "rof": 2,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "APCR",
+     "steps": [
+      {
+       "n": 4,
+       "from": {
+        "year": 1941
+       }
+      },
+      {
+       "n": 5,
+       "from": {
+        "year": 1942
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 3,
+   "cmg": 5
+  },
+  "smoke": [
+   {
+    "kind": "sD",
+    "n": 7
+   }
+  ],
+  "cs": 6,
+  "note": 13,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.pz38ta": {
+  "id": "ge.pz38ta",
+  "nationality": "ge",
+  "name": "PzKw 38(t)A",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 15,
+  "groundPressure": "low",
+  "af": {
+   "hull": {
+    "front": 3,
+    "side": 1,
+    "rear": 1
+   },
+   "turret": {
+    "front": 3,
+    "side": 1,
+    "rear": 1
+   }
+  },
+  "turret": "ST",
+  "targetSize": "small",
+  "ma": {
+   "type": "AT",
+   "caliber": 37,
+   "barrel": "L",
+   "rof": 1,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "APCR",
+     "steps": [
+      {
+       "n": 4,
+       "from": {
+        "year": 1941
+       }
+      },
+      {
+       "n": 5,
+       "from": {
+        "year": 1942
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 4,
+   "cmg": 4
+  },
+  "smoke": [
+   {
+    "kind": "sD",
+    "n": 6
+   }
+  ],
+  "cs": 4,
+  "note": 7,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "ge.pz38te": {
+  "id": "ge.pz38te",
+  "nationality": "ge",
+  "name": "PzKw 38(t)E",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 14,
+  "groundPressure": "low",
+  "af": {
+   "hull": {
+    "front": 4,
+    "side": 2,
+    "rear": 2
+   },
+   "turret": {
+    "front": 4,
+    "side": 3,
+    "rear": 3
+   }
+  },
+  "turret": "ST",
+  "targetSize": "small",
+  "ma": {
+   "type": "AT",
+   "caliber": 37,
+   "barrel": "L",
+   "rof": 1,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "APCR",
+     "steps": [
+      {
+       "n": 4,
+       "from": {
+        "year": 1941
+       }
+      },
+      {
+       "n": 5,
+       "from": {
+        "year": 1942
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 4,
+   "cmg": 4
+  },
+  "smoke": [
+   {
+    "kind": "sD",
+    "n": 7
+   }
+  ],
+  "cs": 4,
+  "note": 8,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "am.ton34": {
+  "id": "am.ton34",
+  "nationality": "am",
+  "name": "3/4 ton truck",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "unarmored": true,
+  "pp": 10,
+  "tow": 9,
+  "mp": 32,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "mg": {},
+  "cs": 4,
+  "csPassengersOnly": true,
+  "note": 55,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "ge.biv": {
+  "id": "ge.biv",
+  "nationality": "ge",
+  "name": "B-IV",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 16,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "verySmall",
+  "mg": {},
+  "cs": 0,
+  "note": 93,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "pa.337": {
+  "id": "pa.337",
+  "nationality": "pa",
+  "kind": "squad",
+  "quality": "1",
+  "fp": 3,
+  "range": 3,
+  "morale": 7,
+  "brokenMorale": 6,
+  "selfRally": false,
+  "assaultFire": false,
+  "elrExempt": true,
+  "reducesTo": "pa.127h"
+ },
+ "pa.127h": {
+  "id": "pa.127h",
+  "nationality": "pa",
+  "kind": "hs",
+  "quality": "1",
+  "fp": 1,
+  "range": 2,
+  "morale": 7,
+  "brokenMorale": 5,
+  "selfRally": false,
+  "assaultFire": false,
+  "elrExempt": true
+ },
+ "ge.AT76L": {
+  "id": "ge.AT76L",
+  "nationality": "ge",
+  "kind": "gun",
+  "type": "AT",
+  "caliber": 76,
+  "barrel": "L",
+  "rof": 2,
+  "m": 7,
+  "targetSize": "small",
+  "mount": "NT",
+  "qsu": true,
+  "gunshield": true,
+  "ammo": {
+   "he": true,
+   "ap": true
+  },
+  "repair": 1,
+  "removeOnRepair6": true,
+  "specialAmmo": [
+   {
+    "kind": "SMOKE",
+    "steps": [
+     {
+      "n": 6
+     }
+    ]
+   },
+   {
+    "kind": "APCR",
+    "steps": [
+     {
+      "n": 5,
+      "from": {
+       "year": 1942
+      }
+     },
+     {
+      "n": 4,
+      "from": {
+       "year": 1943
+      }
+     },
+     {
+      "n": 3,
+      "from": {
+       "year": 1944
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "fr.h39": {
+  "id": "fr.h39",
+  "nationality": "fr",
+  "name": "H39",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 12,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 4,
+    "side": 4,
+    "rear": 4
+   },
+   "turret": {
+    "front": 6,
+    "side": 6,
+    "rear": 6
+   }
+  },
+  "turret": "1MT",
+  "targetSize": "small",
+  "ma": {
+   "type": "AT",
+   "caliber": 37,
+   "barrel": "*",
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "AP",
+     "steps": [
+      {
+       "n": 10
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "cmg": 2
+  },
+  "cs": 2,
+  "note": 7,
+  "radioless": true,
+  "counterNotes": [
+   "CE:+1RT",
+   "AAMG:TCA only"
+  ],
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "fr.m5mmg": {
+  "id": "fr.m5mmg",
+  "nationality": "fr",
+  "name": "M5(MMG)",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "halftrack",
+  "pp": 10,
+  "mp": 19,
+  "redMp": true,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 1,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "mg": {
+   "aamg": 12
+  },
+  "maMg": {
+   "mg": "aamg",
+   "rof": 2
+  },
+  "cs": 5,
+  "note": 47,
+  "counterNotes": [
+   "4MA[red]&4&4[/red]",
+   "MA:12.7(a)"
+  ],
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "fr.m5": {
+  "id": "fr.m5",
+  "nationality": "fr",
+  "name": "M5 ht",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "halftrack",
+  "pp": 15,
+  "tow": 6,
+  "mp": 19,
+  "redMp": true,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 1,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "mg": {
+   "aamg": 4
+  },
+  "maMg": {
+   "mg": "aamg",
+   "rof": 1
+  },
+  "cs": 5,
+  "note": 47,
+  "counterNotes": [
+   "MA:MMG(a)"
+  ],
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "am.M10GMC": {
+  "id": "am.M10GMC",
+  "nationality": "am",
+  "name": "M10 GMC",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 15,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 8,
+    "side": 3,
+    "rear": 3
+   },
+   "turret": {
+    "front": 8,
+    "side": 3,
+    "rear": 3
+   }
+  },
+  "turret": "ST",
+  "targetSize": "normal",
+  "ma": {
+   "type": "AT",
+   "caliber": 76,
+   "barrel": "L",
+   "rof": 2,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 5,
+       "from": {
+        "year": 1945
+       }
+      }
+     ]
+    },
+    {
+     "kind": "APCR",
+     "steps": [
+      {
+       "n": 5,
+       "from": {
+        "year": 1944,
+        "month": 8
+       }
+      },
+      {
+       "n": 6,
+       "from": {
+        "year": 1945
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "aamg": 4
+  },
+  "smoke": [
+   {
+    "kind": "sP",
+    "n": 5
+   }
+  ],
+  "cs": 7,
+  "note": 23,
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "am.M4A2": {
+  "id": "am.M4A2",
+  "nationality": "am",
+  "name": "M4A2",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 14,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 8,
+    "side": 4,
+    "rear": 4
+   },
+   "turret": {
+    "front": 8,
+    "side": 6,
+    "rear": 6
+   }
+  },
+  "turret": "T",
+  "targetSize": "large",
+  "ma": {
+   "type": "AT",
+   "caliber": 75,
+   "rof": 1,
+   "ammo": {
+    "he": true,
+    "ap": true
+   },
+   "specialAmmo": [
+    {
+     "kind": "SMOKE",
+     "steps": [
+      {
+       "n": 5,
+       "from": {
+        "year": 1944,
+        "month": 6
+       }
+      }
+     ]
+    },
+    {
+     "kind": "WP",
+     "steps": [
+      {
+       "n": 7,
+       "from": {
+        "year": 1944,
+        "month": 6
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "bmg": 2,
+   "cmg": 4,
+   "aamg": 4
+  },
+  "smoke": [
+   {
+    "kind": "sM",
+    "n": 5,
+    "steps": [
+     {
+      "n": 5,
+      "from": {
+       "year": 1944
+      }
+     }
+    ]
+   }
+  ],
+  "cs": 5,
+  "csRed": true,
+  "note": 10,
+  "gyro": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "am.M3A1SC": {
+  "id": "am.M3A1SC",
+  "nationality": "am",
+  "name": "M3A1 SC",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "pp": 9,
+  "tow": 8,
+  "mp": 28,
+  "groundPressure": "high",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 1,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "small",
+  "mg": {
+   "aamg": 6
+  },
+  "maMg": {
+   "mg": "aamg",
+   "rof": 2
+  },
+  "cs": 4,
+  "note": 39,
+  "counterNotes": [
+   "4MA[red]&2[/red]"
+  ],
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "ge.lkw2cm": {
+  "id": "ge.lkw2cm",
+  "nationality": "ge",
+  "name": "2cm FlaK LKW",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "unarmored": true,
+  "mp": 24,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "T",
+  "targetSize": "normal",
+  "ma": {
+   "type": "AA",
+   "caliber": 20,
+   "barrel": "L",
+   "rof": 3,
+   "b": 11,
+   "ife": 4,
+   "ammo": {
+    "he": true,
+    "ap": true
+   }
+  },
+  "mg": {},
+  "cs": 5,
+  "note": 92,
+  "ceDrm": 2,
+  "crewMorale": 8,
+  "cvp": 0
+ },
+ "fr.peugeot": {
+  "id": "fr.peugeot",
+  "nationality": "fr",
+  "name": "Peugeot 202",
+  "kind": "vehicle",
+  "tracked": false,
+  "movementType": "truck",
+  "unarmored": true,
+  "pp": 8,
+  "mp": 33,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   },
+   "turret": {
+    "front": 0,
+    "side": 0,
+    "rear": 0
+   }
+  },
+  "turret": "NT",
+  "targetSize": "verySmall",
+  "mg": {},
+  "cs": 2,
+  "csPassengersOnly": true,
+  "note": 36,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "am.M8HMC": {
+  "id": "am.M8HMC",
+  "nationality": "am",
+  "name": "M8 HMC",
+  "kind": "vehicle",
+  "tracked": true,
+  "mp": 17,
+  "groundPressure": "normal",
+  "af": {
+   "hull": {
+    "front": 6,
+    "side": 3,
+    "rear": 3
+   },
+   "turret": {
+    "front": 4,
+    "side": 3,
+    "rear": 3
+   }
+  },
+  "turret": "T",
+  "targetSize": "small",
+  "ma": {
+   "type": "AT",
+   "caliber": 75,
+   "barrel": "*",
+   "rof": 2,
+   "ammo": {
+    "he": true,
+    "ap": false
+   },
+   "specialAmmo": [
+    {
+     "kind": "WP",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    },
+    {
+     "kind": "HEAT",
+     "steps": [
+      {
+       "n": 9
+      }
+     ]
+    },
+    {
+     "kind": "CANISTER",
+     "steps": [
+      {
+       "n": 4,
+       "from": {
+        "year": 1944
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "mg": {
+   "aamg": 4
+  },
+  "cs": 5,
+  "note": 43,
+  "openTopped": true,
+  "ceDrm": 2,
+  "crewMorale": 7,
+  "cvp": 0
+ },
+ "br.LMGf": {
+  "id": "br.LMGf",
+  "nationality": "br",
+  "kind": "sw",
+  "type": "LMG",
+  "fp": 2,
+  "range": 6,
+  "b": 11,
+  "pp": 1,
+  "rof": 1,
+  "repair": 1,
+  "removeOnRepair6": true
  }
 }

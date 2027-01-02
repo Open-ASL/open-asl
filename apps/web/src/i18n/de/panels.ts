@@ -477,6 +477,8 @@ export const panels = {
   'panels.stackInspector.caveLocation': 'Höhlen-Location (+2 TEM)',
   'panels.stackInspector.level': 'Level {level}',
   'panels.stackInspector.hill': 'Hügel (Level {level})',
+  'panels.stackInspector.onBridge': 'Auf der Brücke',
+  'panels.stackInspector.beneathBridge': 'Unter der Brücke',
   'panels.stackInspector.groundLevel': 'Bodenebene',
   'panels.casualtyLedger.hexes': 'Hexfelder',
   'panels.casualtyLedger.area': 'Gebiet',
@@ -859,7 +861,8 @@ export const panels = {
   'panels.closeCombat.captureChoiceHint':
     'Gefangennahme bei der Vernichtungszahl: Klicke auf die Einheit, die du abgibst (ein Squad gibt einen HS ab; ASLRB A20.22).',
   'panels.closeCombat.guardChoiceHint':
-    'Gefangene gemacht: Klicke auf die gefangennehmende Einheit, die sie bewacht (ASLRB A20.5). Die mit dem meisten Platz bewacht sie, bis du wählst.',
+    'Klicke auf eine markierte Einheit, die die Gefangenen bewachen soll, oder behalte die bisherige Wache (A20.5).',
+  'panels.closeCombat.keepGuard': 'Bisherige Wache behalten',
   'panels.closeCombat.hthAlt': 'H-t-H',
   'panels.closeCombat.hth':
     'Mann gegen Mann (ASLRB J2.31): Jeder Angriff hier verwendet die roten Vernichtungszahlen, solange dieses Handgemenge dauert; ein bewaffneter, nicht pinned Gurkha, der Infanterie angreift, hat -1 (A25.43).',

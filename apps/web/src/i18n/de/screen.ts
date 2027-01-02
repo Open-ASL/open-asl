@@ -320,8 +320,6 @@ export const screen = {
   'screen.bypass.bypass': 'Bypass {hex} entlang {along} zur Ecke {corner} · {mf} MF ({left} übrig)',
   'screen.bypass.onRound':
     'Weiter um {hex} entlang {along} zur Ecke {corner} · {mf} MF ({left} übrig)',
-  'screen.bypass.tag': '{mf} MF',
-  'screen.bypass.tagMore': '+{mf} MF',
   'screen.bypass.hint':
     '{text}. Dort kein Hindernis-TEM; FFMO, wo der Gegner eine Open-Ground-Ecke sieht. Der Stapel darf seine Bewegung nicht in Bypass beenden (ASLRB A4.32)',
   'screen.bypass.tracesTo': '{hex} zieht zu',
@@ -498,10 +496,10 @@ export const screen = {
   'screen.ccWithdraw.tagCx': 'L{level} · CX',
   'screen.ccWithdraw.hint': 'Rückzug in Level {level} von {hex} (ASLRB A11.21)',
   'screen.ccWithdraw.hintCx': 'Rückzug in Level {level} von {hex} (sie wird CX) (ASLRB A11.21)',
-  'screen.surrender.badge': 'Kapitulation · Rad: ablehnen',
-  'screen.surrender.badgeMany': 'Kapitulationen · Rad: ablehnen',
-  'screen.surrender.takePrisoner': 'gefangen nehmen · {room} US# Platz',
-  'screen.surrender.noRoom': 'kein Platz',
+  'screen.surrender.stack': '{units} in {hex}',
+  'screen.surrender.guard': 'Bewacher wählen',
+  'screen.surrender.accept': 'Annehmen',
+  'screen.surrender.takeSome': '{count} von {total} nehmen',
   'screen.routMap.levelTag': 'L{level} · {mf} MF',
   'screen.routMap.levelHint': 'Level {level} von {hex} als Ziel bestimmen: {mf} MF (ASLRB A10.51)',
   'screen.routMap.interdiction': '⚠ Interdiction möglich',
@@ -549,7 +547,6 @@ export const screen = {
     'Klicke auf ein bernsteinfarbenes Hexfeld jenseits der Straße, um dorthin per Dash zu ziehen (ASLRB A4.63)',
   'screen.dash.bypassText':
     'Dash in Bypass von {road} entlang {along}, über die Straße, nach {to} · {mf} MF',
-  'screen.dash.bypassTag': '{n} · Bypass {mf} MF',
   'screen.dash.bypassHint':
     '{text}. In der Straßen-Location an dieser Ecke: First Fire dort ist Area Fire (Case J für Ordnance), kein Hindernis-TEM (ASLRB A4.63, A4.34)',
   'screen.ovr.placeSmc':
@@ -1261,10 +1258,9 @@ export const screen = {
     'Der FT feuert allein, ohne Fire Group und ohne Leader ({rule}): Wähle das Ziel, 24 FP auf 1 Hexfeld oder 12 auf 2',
   'screen.fireWheel.addToGroup': 'Zur Fire Group hinzufügen',
   'screen.fireWheel.noLeaderUndirected': 'Kein Leader (ungeleitet)',
-  'screen.fireWheel.addToGroupHint':
-    'Zusammen mit den erklärten Einheiten feuern (nur benachbarte Hexfelder)',
+  'screen.fireWheel.addToGroupHint': 'Gemeinsam aus benachbarten Locations feuern, auch von verbundenen Stockwerken',
   'screen.fireWheel.addNoLeaderHint':
-    'Hier kein Leader: Eine geleitete Fire Group braucht einen in jedem Hexfeld',
+    'Eine geleitete Fire Group benötigt in jeder feuernden Location einen Leader. Hier ist keiner verfügbar.',
   'screen.fireWheel.cancel': 'Feuer abbrechen',
   'screen.fireWheel.cancelHint': 'Den Feuermarker wieder entfernen',
   'screen.fireWheel.cancelGun': 'Gun-Schuss abbrechen',
@@ -1444,9 +1440,8 @@ export const screen = {
   'screen.volBreak.done': 'Brechen beendet',
   'screen.volBreak.doneHint':
     'Den Schritt Voluntary Break beenden: die Fluchten beginnen (ASLRB A10.41)',
-  'screen.prisoner.noRoom': 'Für keinen von ihnen ist Platz (ASLRB A20.51)',
-  'screen.prisoner.take': 'Gefangen nehmen: {unit}',
-  'screen.prisoner.takeHint': 'Die Kapitulation gegenüber dieser Einheit annehmen (ASLRB A20.21)',
+  'screen.prisoner.noRoom': 'Kein Bewacher kann die verbleibenden Einheiten übernehmen.',
+  'screen.prisoner.take': 'Mit {unit} annehmen',
   'screen.prisoner.massacre': 'Massaker',
   'screen.wa.forfeit': 'Wall Advantage aufgeben ({unit})',
   'screen.wa.claim': 'Wall Advantage beanspruchen ({unit})',
@@ -2427,7 +2422,7 @@ export const screen = {
   'screen.decisionTitle.ccWithdraw': 'Aus dem Nahkampf zurückziehen',
   'screen.decisionTitle.ccArrange': 'Leader für den Nahkampf anordnen',
   'screen.decisionTitle.ccDeclare': 'Nahkampf ansagen',
-  'screen.decisionTitle.surrender': 'Kapitulation: Gefangene nehmen oder ablehnen (A20.21, A20.3)',
+  'screen.decisionTitle.surrender': 'Kapitulation',
   'screen.decisionTitle.multipleHit': 'Multiple Hits: welcher Effects-DR? (C3.8)',
   'screen.decisionTitle.gunDuel': 'Gun Duel? (C2.2401)',
   'screen.decisionTitle.hobHarden': 'Heat of Battle: Battle Harden oder ablehnen? (A15.3)',

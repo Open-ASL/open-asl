@@ -132,6 +132,7 @@ export const isSmokeType = (t: ObaMissionType | undefined): boolean => t === 'sm
 export const isWpType = (t: ObaMissionType | undefined): boolean => t === 'wp' || t === 'wpBarrage';
 export const isMissionType = (x: unknown): x is ObaMissionType => typeof x === 'string' && (MISSION_TYPES as readonly string[]).includes(x);
 export interface ObaFfe {
+  naval?: string;
   at: ObaPos;
   stage: FfeStage;
   type: ObaMissionType;
@@ -245,7 +246,30 @@ export function blastArea(env: QueryEnv, at: ObaPos, type: BlastShape = 'he', gr
 /** The offboard cubes of a Blast Area (C1.321: a SMOKE FFE's may drift onboard, C1.71). */
 export const offboardBlast = (env: QueryEnv, at: ObaPos, type: BlastShape = 'he', grain?: BarrageGrain): Cube[] => blastCubes(at, type, grain).filter((c) => !hexAt(env, c));
 /** A FFE's Blast Area. */
-export const ffeArea = (env: QueryEnv, f: ObaFfe): HexId[] => blastArea(env, f.at, ffeShape(f), f.grain);
+export function ffeArea(env:QueryEnv,f:ObaFfe):HexId[] {
+  const normal=blastArea(env,f.at,ffeShape(f),f.grain);
+  const naval=f.naval && obaBattery(env,f.naval)?.naval;
+  if(!naval)return normal;
+  // G14.65. The ray enters and leaves the concentration via opposite hexes of the second ring.
+  // Find the first ray intersection with any Voronoi cell in that ring, using cube-space dot products.
+  const ref=batteryState(env,f.naval!).navalOrigin ?? naval.origins[Math.floor(naval.origins.length/2)]!;
+  const origin=posOf(env,ref);
+  const delta={q:origin.q-f.at.q,r:origin.r-f.at.r,s:origin.s-f.at.s};
+  const dot=(a:Cube,b:Cube)=>a.q*b.q+a.r*b.r+a.s*b.s;
+  let first=Infinity;
+  let vector=DIRS[0]!;
+  for (const d of blastCubes({q:0,r:0,s:0},'harass').slice(7)) {
+    let enter=0,leave=Infinity;
+    for (const n of DIRS) {
+      const v=dot(delta,n), bound=1+dot(d,n);
+      if(v>0)leave=Math.min(leave,bound/v);
+      else if(v<0)enter=Math.max(enter,bound/v);
+      else if(bound<0)leave=-1;
+    }
+    if(enter<leave && enter<first){first=enter;vector=d;}
+  }
+  return [...normal,...[-1,1].flatMap(k=>hexAt(env,add(f.at,vector,k))??[])].filter(h=>naval.targets.includes(h));
+}
 /** E12.11: the hexes of a Barrage's two Barrage counters (its line's ends; off the map ones left out), or none. */
 export const barrageEnds = (env: QueryEnv, f: Pick<ObaFfe, 'at' | 'grain'>): ObaPos[] => {
   if (!f.grain) return [];
@@ -505,6 +529,11 @@ export const batteryHasSmoke = (env: QueryEnv, def: ObaBatteryDef): boolean => d
 
 /** Why the battery may not fire a Fire Mission of `type` (C1.7, C1.71, C1.72, the Firepower Chart), or null. */
 export function missionIllegal(env: QueryEnv, def: ObaBatteryDef, type: string): string | null {
+  if (def.assaultWp) {
+    if (type !== 'wp') return 'Only WP concentrations are available.';
+    if ((batteryState(env, def.id).missions ?? 0) >= def.assaultWp.missions) return 'Both missions have been fired.';
+  }
+  if(def.naval && type!=='he' && type!=='wp')return 'Only HE or WP concentrations are available (G14.67)';
   if (!isMissionType(type)) return 'Not a Fire Mission type in play (ASLRB C1.7)';
   if (isRocket(def) && type !== 'he') return 'Rocket OBA cannot use Harassing Fire, Barrage, IR or SMOKE (ASLRB C1.9)';
   if (type === 'harass') return harassFp(def.caliber) === null ? `Harassing Fire is NA for ${def.caliber < 70 ? 'U.S. 60mm mortars' : '250+mm'} OBA (ASLRB C1.72, the Offboard Artillery Firepower Chart)` : null;
@@ -548,6 +577,8 @@ export function arIllegal(env: QueryEnv, side: SideId, id: string, hex: HexId): 
   const why = actingIllegal(env, side, id);
   if (why) return why;
   if (batteryState(env, id).ir) return 'An IR Fire Mission: its Observer fires an IR instead (ASLRB E1.931)';
+  const battery=obaBattery(env,id)!;
+  if (battery.naval && !battery.naval.targets.includes(hex))return 'Naval fire is limited to whole hexes of board 43 (AP6 SSR 3)';
   if (obaStep(env, id) !== 'ar') return obaStep(env, id) === 'done' ? "This battery's OBA actions are over for the phase (ASLRB C1.322)" : 'An AR is placed when the battery has no SR or FFE onboard (ASLRB C1.3, C1.33)';
   const map = statics(env).map;
   if (!map.hex(hex) || map.isHidden?.(hex)) return 'Place the AR on a hex of the map (ASLRB C1.3)';
@@ -561,6 +592,7 @@ export function correctIllegal(env: QueryEnv, side: SideId, id: string, hex: Hex
   const def = obaBattery(env, id)!;
   const step = obaStep(env, id);
   const st = batteryState(env, id);
+  if (def.naval && hex && !def.naval.targets.includes(hex))return 'Naval fire is limited to whole hexes of board 43 (AP6 SSR 3)';
   if (st.ffe?.mistaken) return mistakenCorrectIllegal(env, id, hex, convert);
   if (isRocket(def)) return 'No SR is placed nor is a Rocket OBA FFE subject to Correction (ASLRB C1.9)';
   if (step !== 'options' && step !== 'srAfterFfeC') return step === 'done' ? "This battery's OBA actions are over for the phase (ASLRB C1.322)" : 'Nothing of this battery to Correct now (ASLRB C1.33)';
@@ -770,11 +802,11 @@ function placeFfe(ctx: Ctx, def: ObaBatteryDef, at: ObaPos, from: 'sr' | 'ffeC' 
   const shape: BlastShape = rocket ? 'rocket' : type;
   const exempt = exemptAt(ctx, def, at, from === 'ffeC' || (from === 'direct' ? !!accurate : !!st.srAccurate), shape, grain);
   // C1.9: one Fire Mission per Rocket OBA battery, counted as its FFE:1 appears.
-  const next: BatteryState = { ...st, ffe: { at, stage: 1, type, known: knownHexesSeen(ctx, def, at), ...(exempt ? { exempt } : {}), ...(rocket ? { rocket: true as const } : {}), ...(grain ? { grain } : {}), ...(mistaken ? { mistaken } : {}) }, missions: (st.missions ?? 0) + 1 };
+  const next: BatteryState = { ...st, ffe: { at, stage: 1, type, ...(def.naval ? {naval:def.id}:{}), known: knownHexesSeen(ctx, def, at), ...(exempt ? { exempt } : {}), ...(rocket ? { rocket: true as const } : {}), ...(grain ? { grain } : {}), ...(mistaken ? { mistaken } : {}) }, missions: (st.missions ?? 0) + 1 };
   delete next.sr;
   delete next.srAccurate;
   save(ctx, def.id, next);
-  ctx.emit(OBA_FFE_EVENT, { battery: def.id, side: def.side, at, from, type, stage: 1, area: blastArea(ctx, at, shape, grain), ...(rocket ? { rocket: true } : {}), ...(grain ? { grain, ends: barrageEnds(ctx, { at, grain }) } : {}), ...(mistaken ? { mistaken: true } : {}) });
+  ctx.emit(OBA_FFE_EVENT, { battery: def.id, side: def.side, at, from, type, stage: 1, area: ffeArea(ctx,next.ffe!), ...(rocket ? { rocket: true } : {}), ...(grain ? { grain, ends: barrageEnds(ctx, { at, grain }) } : {}), ...(mistaken ? { mistaken: true } : {}) });
   obaFfeDue(ctx, def.id);
 }
 
@@ -790,6 +822,10 @@ function resolveAr(ctx: Ctx, def: ObaBatteryDef, hex: HexId, direct?: ObaMission
   if (!extraDraw(ctx, def, posOf(ctx, hex), 'ar')) return;
   const hit = accuracy(ctx, def, hex, { preReg, ...(direct ? { direct } : {}), ...(isRocket(def) ? { rocket: true } : {}) });
   const at = hit ? posOf(ctx, hex) : error(ctx, def, hex, null, preReg, direct);
+  if (def.naval && (!at.hex || !def.naval.targets.includes(at.hex))) {
+    save(ctx,def.id,{...clearMission(ctx,def.id,batteryState(ctx,def.id),'cancelled'),step:{at:obaStamp(ctx),kind:'done'}});
+    return;
+  }
   if ((preReg || isRocket(def)) && direct) {
     // C1.731: "dispense with the SR and instead immediately place a FFE:1 on that AR. He then rolls for Accuracy, etc.".
     save(ctx, def.id, { ...batteryState(ctx, def.id), step: { at: obaStamp(ctx), kind: 'done' } });
@@ -856,6 +892,10 @@ function resolveCorrect(ctx: Ctx, def: ObaBatteryDef, hex: HexId, convert: ObaMi
   const hit = accuracy(ctx, def, hex, { convertDrm, must, preReg });
   // C1.4: one hex of error for each multiple of three hexes (FRU) Corrected, unless it had to be Corrected (C1.335).
   const at = hit ? posOf(ctx, hex) : error(ctx, def, hex, must ? null : Math.ceil(d / 3), preReg);
+  if (def.naval && (!at.hex || !def.naval.targets.includes(at.hex))) {
+    save(ctx,def.id,{...clearMission(ctx,def.id,batteryState(ctx,def.id),'cancelled'),step:{at:obaStamp(ctx),kind:'done'}});
+    return;
+  }
   if (ffe) {
     // The FFE moves (C1.4) and is resolved this phase (C1.5).
     const moved: ObaFfe = { ...ffe, at, known: [...new Set([...(ffe.known ?? []), ...knownHexesSeen(ctx, def, at)])].sort() };
@@ -930,6 +970,57 @@ function reask(ctx: Ctx, side: SideId) {
 }
 
 export function installObaMission(r: RuleBuilder) {
+  const targetChoice = 'asl.oba.sporadic';
+  r.on<{ phase: string }>({
+    id: 'asl.oba.sporadicStart',
+    event: 'turn.phaseStarted',
+    priority: 900,
+    handler(ctx, ev) {
+      if (ev.payload.phase !== 'RPh') return;
+      for (const def of obaBatteries(ctx, ctx.state.attacker))
+        if (def.sporadic && ctx.state.turn >= def.sporadic.fromTurn)
+          ctx.pushDecision({
+            kind: targetChoice,
+            owner: def.side,
+            deadlineClass: 'turn',
+            data: { battery: def.id, hexes: def.sporadic.targets },
+          });
+    },
+  });
+  r.action<Action & { hex: HexId }>({
+    type: targetChoice,
+    decisionKinds: [targetChoice],
+    legal: (_env, d) => (d.data?.['hexes'] as HexId[]).map((hex) => ({ type: targetChoice, hex })),
+    validate: (env, a, d) =>
+      obaBattery(env, String(d.data?.['battery']))?.sporadic?.targets.includes(a.hex)
+        ? null
+        : 'Choose one of the specified artillery targets.',
+    resolve(ctx, a, d) {
+      const def = obaBattery(ctx, String(d.data?.['battery']))!;
+      ctx.popDecision(d.id);
+      ctx.emit(OBA_AR_EVENT, { battery: def.id, side: def.side, hex: a.hex, purpose: 'sr', los: true, direct: 'harass' });
+      const at = error(ctx, def, a.hex, null, false, 'harass');
+      const ffe = { at, stage: 1 as const, type: 'harass' as const, known: [] };
+      save(ctx, def.id, { ...batteryState(ctx, def.id), ffe });
+      ctx.emit(OBA_FFE_EVENT, { battery: def.id, side: def.side, at, from: 'direct', type: 'harass', stage: 1, area: ffeArea(ctx, ffe) });
+      resolveFfe(ctx, def.id, true);
+    },
+  });
+  r.autoResolver({
+    id: 'asl.oba.sporadicTimeout',
+    decisionKind: targetChoice,
+    resolve: (_env, d, why) => (why === 'timeout' ? { type: targetChoice, hex: (d.data?.['hexes'] as string[])[0] } : null),
+  });
+  r.on<{ phase: string }>({
+    id: 'asl.oba.sporadicEnd',
+    event: 'turn.phaseEnded',
+    handler(ctx, ev) {
+      if (ev.payload.phase !== 'CCPh') return;
+      for (const def of obaBatteries(ctx, ctx.state.attacker))
+        if (def.sporadic && batteryState(ctx, def.id).ffe)
+          save(ctx, def.id, clearMission(ctx, def.id, batteryState(ctx, def.id), 'expired'));
+    },
+  });
   for (const type of [OBA_AR_EVENT, OBA_NO_LOS_EVENT, OBA_ACCURACY_EVENT, OBA_ERROR_EVENT, OBA_SR_EVENT, OBA_FFE_EVENT, OBA_REMOVED_EVENT, OBA_CANCELLED_EVENT, OBA_LEFT_EVENT]) r.event({ type, apply() {} });
   const mapHexes = (env: QueryEnv): HexId[] => [...statics(env).map.hexes()].map((h) => h.id).filter((h) => !statics(env).map.isHidden?.(h));
 
@@ -941,7 +1032,7 @@ export function installObaMission(r: RuleBuilder) {
       for (const def of obaBatteries(env, d.owner)) {
         // E1.931: an IR Fire Mission places no AR; its Observer fires the IR instead.
         if (actingIllegal(env, d.owner, def.id) || obaStep(env, def.id) !== 'ar' || batteryState(env, def.id).ir) continue;
-        for (const hex of mapHexes(env)) {
+        for (const hex of def.naval?.targets ?? mapHexes(env)) {
           out.push({ type: OBA_AR_ACTION, battery: def.id, hex });
           // A Rocket OBA AR is always for its HE FFE:1 (C1.9): no separate direct choice.
           if (isRocket(def)) continue;
@@ -965,7 +1056,7 @@ export function installObaMission(r: RuleBuilder) {
       for (const def of batteriesDirectedBy(env, d.owner)) {
         for (const convert of [false, true]) {
           if (correctIllegal(env, d.owner, def.id, null, convert)) continue;
-          for (const hex of mapHexes(env)) {
+          for (const hex of def.naval?.targets ?? mapHexes(env)) {
             if (correctIllegal(env, d.owner, def.id, hex, convert)) continue;
             if (!convert) out.push({ type: OBA_CORRECT_ACTION, battery: def.id, hex });
             else for (const mission of MISSION_TYPES) if (!convertMissionIllegal(env, def, mission)) out.push({ type: OBA_CORRECT_ACTION, battery: def.id, hex, convert: true, mission });

@@ -58,6 +58,14 @@ describe('B11: cliffs on boards 2 and 3', () => {
   const m2 = buildMap([{ board: '2', x: 0, y: 0 }]);
   const m3 = buildMap([{ board: '3', x: 0, y: 0 }]);
 
+  it('B11.2: the LOS from W3 to S4 crosses the high side of U4’s cliff at level two', () => {
+    expect(m2.losAt(at('2W3', 1), at('2T3', 1)).clear).toBe(true);
+    for (const [a, b] of [['2W3', '2S4'], ['2S4', '2W3']] as const) {
+      expect(m2.losAt(at(a, 1), at(b, 1))).toMatchObject({ clear: false, obstacle: { hex: '2U4', terrain: 'hill' } });
+      expect(m2.los(a, b).clear).toBe(false);
+    }
+  });
+
   it('the map carries every cliff hexside, the higher hex first (B11.1 EX: 2W5-V4, 3D3-C4)', () => {
     expect(m2.cliffSides()).toHaveLength(27);
     expect(m2.cliffSides()).toContainEqual(expect.objectContaining({ a: '2W5', b: '2V4' }));

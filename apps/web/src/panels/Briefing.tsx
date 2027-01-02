@@ -3,13 +3,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { createPortal } from 'react-dom';
 import type { SideId } from '@asl/engine';
 import { COUNTERS, availableBoards, boardHexes, productById, scenarioName, scenarioNumber, turnsLabel } from '@asl/content';
-import { CONVOY_EXIT_VC, mpText, chartLabel, forceChartVp, forcePieceIds, scenarioLeaderNames, scenarioHexName, type ConvoyExitVcParams, type CounterDef, type ForceChartParams, type ScenarioDef, type ScenarioForce, type SpecialAmmoDef, type VariableReinforcementsParams, type VehicleDef } from '@asl/rules';
-import { assetUrl, counterImage } from '../game/assets';
+import { CONVOY_EXIT_VC, mpText, chartLabel, forceChartVp, forcePieceIds, scenarioLeaderNames, scenarioHexName, type ConvoyExitVcParams, type CounterDef, type ForceChartParams, type FortificationsParams, type ScenarioDef, type ScenarioForce, type SpecialAmmoDef, type VariableReinforcementsParams, type VehicleDef } from '@asl/rules';
+import { assetUrl, counterImage, markerImage } from '../game/assets';
 import { NamedCounterPortrait } from '../game/CounterPortrait';
 import { NATION, defLabel } from '../game/describe';
 import { Emblem } from '../fx/TurnChit';
+import { fortMarker, type FortSpec } from './FortTray';
 import { MapPreview } from './MapPreview';
 import { counterNotes } from '../game/counterNotes';
+import { commercial } from '../i18n/en/commercial';
+import { objectiveLabels, peopleLabels } from '../i18n/en/panels';
 import { listAnd, listOr, t, tx, type MessageKey } from '../i18n';
 
 /** The months' names, by number (1: January). */
@@ -91,24 +94,89 @@ export function monthConditions(sc: Pick<ScenarioDef, 'boards' | 'month' | 'ssr'
   return t(inSeason ? 'panels.briefing.grainInSeasonSsr' : 'panels.briefing.grainOpenGroundSsr');
 }
 
-/**
- * A victory condition in words. `rolled` is a chart roll already made in the game (S20 SSR 1): the VP it gives
- * replace the chart's range.
- */
-/**
- * Every counter a side's order of battle puts on the table: its units and the SW they set up with, as the set-up tray counts
- * them. A vehicle's own MGs (`fixed`) are part of the vehicle, not counters of their own.
- */
-export function sideCounterCount(sc: Pick<ScenarioDef, 'forces'>, side: string): number {
-  const counters = (d: string) => (COUNTERS[d] as { fixed?: boolean } | undefined)?.fixed ? 0 : 1;
-  return sc.forces
-    .filter((f) => f.side === side)
-    .reduce((n, f) => n + f.units.reduce((m, u) => m + u.count * (1 + (u.withSw ?? []).reduce((k, d) => k + counters(d), 0)), 0), 0);
+/** Count each counter once per setup group, even when copies carry different SW. Use the original force and
+ * unit indices for leader names. A vehicle's own MGs (`fixed`) are part of the vehicle. */
+function forceCounters(force: ScenarioForce, index: number, names?: ReadonlyMap<string, string>) {
+  const counters = new Map<string, { def: string; count: number; name?: string }>();
+  const add = (def: string, count: number) => {
+    if (count) counters.set(def, { def, count: (counters.get(def)?.count ?? 0) + count });
+  };
+  for (const [j, unit] of force.units.entries()) {
+    let unnamed = unit.count;
+    if (names?.size) {
+      for (const id of forcePieceIds(force.side, index, j, unit.def, unit.count)) {
+        const name = names.get(id);
+        if (!name) continue;
+        counters.set(id, { def: unit.def, count: 1, name });
+        unnamed--;
+      }
+    }
+    add(unit.def, unnamed);
+    for (const sw of unit.withSw ?? []) {
+      if (!(COUNTERS[sw] as { fixed?: boolean } | undefined)?.fixed) add(sw, unit.count);
+    }
+  }
+  return counters;
 }
 
+/** The card may allocate fortifications to a side independently of its unit groups.
+ * Capacity and mine factors are pools, not fixed numbers of counters (B27.1, B28.5). */
+function obFortifications(sc: Partial<Pick<ScenarioDef, 'ssr'>>, side: string) {
+  const rows = new Map<string, { label: string; count: number; pool?: string }>();
+  const add = (spec: FortSpec, label: string, count = 0, pool?: string) => {
+    if (!count && !pool) return;
+    const marker = fortMarker(spec);
+    rows.set(marker, { label, count: count + (rows.get(marker)?.count ?? 0), ...(pool && { pool }) });
+  };
+  for (const rule of sc.ssr ?? []) {
+    if (rule.module !== 'fortifications' || !rule.params) continue;
+    const p = rule.params as unknown as FortificationsParams;
+    if (p.side !== side) continue;
+    add({ kind: 'trench' }, t('panels.briefing.trench'), p.trenches);
+    add({ kind: 'wire' }, t('panels.briefing.wire'), p.wire);
+    add({ kind: 'ditch' }, t('panels.briefing.ditch'), p.ditch);
+    add({ kind: 'roadblock' }, t('panels.briefing.roadblock'), p.roadblocks);
+    for (const pillbox of p.pillboxes ?? []) add({ kind: 'pillbox', pillbox }, t('panels.briefing.pillbox'), 1);
+    if (p.foxholes) add({ kind: 'foxhole' }, t('panels.briefing.foxholes'), 0, t('panels.fortTray.squads', { n: p.foxholes }));
+    if (p.mines?.factors) {
+      const n = p.mines.factors;
+      add({ kind: 'mines' }, t('panels.briefing.mines'), 0, p.mines.atOnly ? t('panels.fortTray.atButton', { n: n / 3 }) : t('panels.fortTray.factors', { n }));
+    }
+  }
+  return rows;
+}
+
+export function sideCounterCount(sc: Pick<ScenarioDef, 'forces'> & Partial<Pick<ScenarioDef, 'ssr'>>, side: string): number {
+  let total = 0;
+  for (const [i, force] of sc.forces.entries()) {
+    if (force.side === side) for (const { count } of forceCounters(force, i).values()) total += count;
+  }
+  for (const { count } of obFortifications(sc, side).values()) total += count;
+  return total;
+}
+
+/** Engine summaries combine catalog clauses with the card's own names for locations and sides. */
+type LabelKey = keyof typeof objectiveLabels | keyof typeof peopleLabels | Extract<MessageKey, `objectives.${string}`>;
+function labelKeys(labels: Partial<Record<LabelKey, string>>) {
+  return new Map(Object.entries(labels).map(([k, value]) => [value, k as LabelKey]));
+}
+const objectiveKeys = labelKeys(objectiveLabels);
+const peopleKeys = labelKeys(peopleLabels);
+for (const [key, value] of Object.entries(commercial)) {
+  if (key.startsWith('objectives.') && typeof value === 'string') objectiveKeys.set(value, key as LabelKey);
+}
+function objectiveLabel(value: string): string {
+  const key = objectiveKeys.get(value);
+  if (key) return t(key);
+  const hill = /^hill (\w+\d+)$/.exec(value);
+  return hill ? t('panels.briefing.hillAt', { hex: hill[1]! }) : value;
+}
+
+/** A victory condition in words. `rolled` replaces the chart's range with the VP rolled in the game. */
 export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioDef, rolled?: RolledChartVp | null): string {
   const hex = (h: string) => scenarioHexName(sc, h);
-  const name = (s: string) => sc.sides.find((x) => x.side === s)?.name ?? s;
+  const rawName = (s: string) => sc.sides.find((x) => x.side === s)?.name ?? s;
+  const name = (s: string) => objectiveLabel(rawName(s));
   const hexes = (h: string[]) => (h.length > 12 ? t('panels.briefing.vcHexCount', { n: h.length }) : h.map(hex).join(', '));
   const list = (xs: string[]) => listAnd(xs);
   /** Clauses joined by a message that takes two of them (`a` and `b`): "A, and B, and C". */
@@ -129,38 +197,49 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
             ? c.mmcOnly ? 'panels.briefing.vcEnemyMmc' : 'panels.briefing.vcEnemyUnits'
             : c.unbroken
               ? c.mmcOnly ? 'panels.briefing.vcUnbrokenEnemyMmc' : 'panels.briefing.vcUnbrokenEnemyUnits'
+              : c.mmcOnly && c.excludeCrews ? 'panels.briefing.vcGoodOrderNonCrew'
               : c.mmcOnly ? 'panels.briefing.vcGoodOrderEnemyMmc' : 'panels.briefing.vcGoodOrderEnemyUnits',
         );
-        const where = c.hexesLabel ? t('panels.briefing.vcTheLabel', { n: c.hexes.filter((h) => /^(?:[a-z]+|\d+)[A-Z]+\d+$/.test(h)).length, label: c.hexesLabel }) : hexes(c.hexes);
+        const where = c.hexesLabel ? t('panels.briefing.vcTheLabel', { n: c.hexes.filter((h) => /^(?:[a-z]+|\d+)[A-Z]+\d+$/.test(h)).length, label: objectiveLabel(c.hexesLabel) }) : hexes(c.hexes);
         const place = c.buildings ? t('panels.briefing.vcBuildingsIn', { place: where }) : where;
         const none = c.atMost ? t('panels.briefing.vcNoMoreThanRemain', { n: c.atMost, units, place }) : t('panels.briefing.vcNoneRemain', { units, place });
         return c.ownPresent ? `${none} ${t('panels.briefing.vcOwnPresent')}` : none;
       }
       case 'controlHexes': {
-        const held = control(c.atLeast, c.hexes.length, c.hexesLabel ? t('panels.briefing.vcTheLabel', { n: c.hexes.length, label: c.hexesLabel }) : hexes(c.hexes));
+        const held = control(c.atLeast, c.hexes.length, c.hexesLabel ? t('panels.briefing.vcTheLabel', { n: c.hexes.length, label: objectiveLabel(c.hexesLabel) }) : hexes(c.hexes));
         const located = c.allLocations ? `${held} ${t('panels.briefing.vcAllLocations')}` : held;
         return c.meleeNeutral ? `${located} ${t('panels.briefing.vcMeleeNeutral')}` : located;
       }
       case 'controlBuildings': {
-        if (c.moreThanEnemy) return t('panels.briefing.vcControlMore', { n: c.buildings.length, label: c.buildingsLabel ?? t('panels.briefing.vcBuildings'), side: name(sc.sides.find((x) => x.side !== c.side)?.side ?? '') });
+        if (c.tunnelExit) return t('panels.briefing.vcHotelTunnel');
+        if (c.enemyAtMost !== undefined) return t('panels.briefing.vcCityLimit', { n: c.enemyAtMost });
+        if (c.bridgeGoal) return t('panels.briefing.vcBridge', { n: c.atLeast, cleared: c.bridgeGoal.cleared, destroyed: c.bridgeGoal.destroyed });
+        if (c.moreThanEnemy) return t('panels.briefing.vcControlMore', { n: c.buildings.length, label: c.buildingsLabel ? objectiveLabel(c.buildingsLabel) : t('panels.briefing.vcBuildings'), side: name(sc.sides.find((x) => x.side !== c.side)?.side ?? '') });
         const held = control(c.atLeast, c.buildings.length, c.buildings.length > 6 ? t('panels.briefing.vcBuildingCount', { n: c.buildings.length }) : t('panels.briefing.vcBuildingsAt', { buildings: list(c.buildings.map((b) => buildingName(b, sc))) }));
         return c.perEnemyExit ? `${held} ${t('panels.briefing.vcPerEnemyExit', { n: c.perEnemyExit })}` : held;
       }
       case 'exitVp': {
         // A few named hexes (S28: "off hexes uI10 and/or uQ10") or a stretch of the edge.
-        const edge = EDGE_NAME[c.edge] ?? c.edge;
-        const exit = c.hexes?.length
+        const edge = edgeWords(c.edge);
+        const exit = c.casualties
+          ? t(c.casualties === 'enemy' ? 'panels.briefing.vcExitPlusCvp' : 'panels.briefing.vcExitMinusCvp', { vp: c.vp, edge })
+          : c.hexes?.length
           ? c.hexes.length <= 4
             ? t('panels.briefing.vcExitVpFrom', { vp: c.vp, edge, hexes: c.hexes.length === 2 ? t('panels.briefing.vcAndOr', { a: hex(c.hexes[0]!), b: hex(c.hexes[1]!) }) : c.hexes.map(hex).join(', ') })
             : t('panels.briefing.vcExitVpBetween', { vp: c.vp, edge, from: hex(c.hexes[0]!), to: hex(c.hexes[c.hexes.length - 1]!) })
           : t('panels.briefing.vcExitVp', { vp: c.vp, edge });
         const notes = [
+          c.gunAndAfvAdjustment ? t('panels.briefing.vcGunAndArmor') : '',
+          c.afvAndCrews ? t('panels.briefing.vcArmorAndCrews') : '',
           ...(sc.exits ?? []).filter((e) => e.side === c.side && e.infantryOnly && e.hexes?.length).map((e) => t('panels.briefing.vcInfantryAlso', { hexes: e.hexes!.map(hex).join(', ') })),
+          c.nationality ? t('panels.briefing.vcExitNationality', { nationality: objectiveLabel(NATION[c.nationality] ?? c.nationality) }) : '',
+          c.singlePrisoners ? t('panels.briefing.vcPrisonersOnce') : '',
+          c.excludeDefs ? t('panels.briefing.vcIgnored', { units: list(c.excludeDefs.map(id => COUNTERS[id] ? objectiveLabel(defLabel(COUNTERS[id]!)) : id)) }) : '',
           c.afvVpAtLeast ? t('panels.briefing.vcAfvVpAtLeast', { vp: c.afvVpAtLeast }) : '',
           c.afvVp ? (c.afvVp.ma === c.afvVp.noMa ? t('panels.briefing.vcAfvWorth', { vp: c.afvVp.ma }) : t('panels.briefing.vcAfvWorthMa', { ma: c.afvVp.ma, noMa: c.afvVp.noMa })) : '',
           c.vehicleVp
             ? `(${list(Object.entries(c.vehicleVp).map(([d, vp]) => {
-                const vehicle = COUNTERS[d] ? defLabel(COUNTERS[d]!) : d;
+                const vehicle = COUNTERS[d] ? objectiveLabel(defLabel(COUNTERS[d]!)) : d;
                 return typeof vp === 'number' ? t('panels.briefing.vcVehicleWorth', { vehicle, vp }) : t('panels.briefing.vcVehicleWorthMa', { vehicle, ma: vp.ma, noMa: vp.noMa });
               }))})`
             : '',
@@ -174,15 +253,17 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
         return c.perEnemyHsExit ? `${exit} ${t('panels.briefing.vcPerEnemyHsExit', { n: c.perEnemyHsExit })}${from}` : `${exit}${from}`;
       }
       case 'eliminateCvp': {
+        if (c.afvCount) return t('panels.briefing.vcArmorLosses', { n: c.cvp });
         // A chart the side rolls on sets the number (S20 SSR 1).
         const chart = forceChartRules(sc).find((r) => r.side === c.side && r.rows.some((row) => row.vp !== undefined));
         if (chart && rolled && rolled.side === c.side && rolled.vp !== null) {
-          return t('panels.briefing.vcAmassRolled', { vp: rolled.vp, chart: chart.chart ?? t('panels.briefing.theChart'), dr: rolled.dr, rule: chart.rule ?? t('panels.briefing.ssr') });
+          return t('panels.briefing.vcAmassRolled', { vp: rolled.vp, chart: chart.chart ? objectiveLabel(chart.chart) : t('panels.briefing.theChart'), dr: rolled.dr, rule: chart.rule ? objectiveLabel(chart.rule) : t('panels.briefing.ssr') });
         }
         if (chart) {
           const vps = chart.rows.map((row) => forceChartVp(chart, row)!);
-          return t('panels.briefing.vcAmassChart', { chart: chart.chart ?? t('panels.briefing.theChart'), min: Math.min(...vps), max: Math.max(...vps), rule: chart.rule ?? t('panels.briefing.ssr') });
+          return t('panels.briefing.vcAmassChart', { chart: chart.chart ? objectiveLabel(chart.chart) : t('panels.briefing.theChart'), min: Math.min(...vps), max: Math.max(...vps), rule: chart.rule ? objectiveLabel(chart.rule) : t('panels.briefing.ssr') });
         }
+        if (c.buildingsBonus) return t('panels.briefing.vcCvpWithBuildings', { cvp: c.cvp, bonus: c.buildingsBonus.vp });
         return t('panels.briefing.vcEliminateCvp', { cvp: c.cvp });
       }
       case 'cvpBelow':
@@ -190,7 +271,7 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
       case 'forcesInBuilding':
         return t('panels.briefing.vcForcesInBuilding', { groups: list(c.groups.map((g) => g.label)) });
       case 'fewerMmcLost':
-        return t('panels.briefing.vcFewerMmcLost', { side: people(name(sc.sides.find((x) => x.side !== c.side)?.side ?? c.side)) });
+        return t('panels.briefing.vcFewerMmcLost', { side: people(rawName(sc.sides.find((x) => x.side !== c.side)?.side ?? c.side)) });
       // A compound inside another reads as one unit ("B and C"), the outer joins set apart ("A; or if B and C"), so the
       // grouping is never ambiguous ("A, or B, and C" reads as "(A or B) and C").
       case 'all':
@@ -200,7 +281,7 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
       case 'gunsEliminatedOrCaptured': {
         const side = name(c.of);
         if (!c.defs) return t(c.eliminatedOnly ? 'panels.briefing.vcGunsEliminated' : 'panels.briefing.vcGunsEliminatedOrCaptured', { side });
-        const guns = c.defs.map((d) => (COUNTERS[d] ? defLabel(COUNTERS[d]!) : d)).join(', ');
+        const guns = c.defs.map((d) => (COUNTERS[d] ? objectiveLabel(defLabel(COUNTERS[d]!)) : d)).join(', ');
         return t(c.eliminatedOnly ? 'panels.briefing.vcGunsListEliminated' : 'panels.briefing.vcGunsListEliminatedOrCaptured', { side, guns });
       }
       case 'occupyGunHexes':
@@ -210,7 +291,7 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
           ? t('panels.briefing.vcAfvLeadExits', { edge: EDGE_NAME[c.exitedCountAsEliminated.edge] ?? c.exitedCountAsEliminated.edge })
           : t('panels.briefing.vcAfvLead');
       case 'squadEquivalentsIn': {
-        const held = t('panels.briefing.vcSquadEquivalentsIn', { n: c.atLeast, place: c.hexesLabel ?? t('panels.briefing.vcInHexes', { hexes: hexes(c.hexes) }) });
+        const held = t('panels.briefing.vcSquadEquivalentsIn', { n: c.atLeast, place: c.hexesLabel ? objectiveLabel(c.hexesLabel) : t('panels.briefing.vcInHexes', { hexes: hexes(c.hexes) }) });
         return c.afvSe ? `${held} ${t('panels.briefing.vcAfvSe', { n: c.afvSe })}` : held;
       }
       case 'mobileAfv':
@@ -221,12 +302,12 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
           ? t('panels.briefing.vcLosFirepowerVersus', {
               units: t(c.mmcOnly ? 'panels.briefing.vcUnitsInfantryMmc' : 'panels.briefing.vcUnitsAll'),
               n: c.hexes.length,
-              label: c.hexesLabel ?? t('panels.briefing.vcHexes'),
+              label: c.hexesLabel ? objectiveLabel(c.hexesLabel) : t('panels.briefing.vcHexes'),
               margin: c.versus.margin,
               fp: t(c.inherentOnly ? 'panels.briefing.vcInherentFp' : 'panels.briefing.vcFp'),
               enemy,
             })
-          : t(c.noSmoke ? 'panels.briefing.vcLosFirepowerNoSmoke' : 'panels.briefing.vcLosFirepower', { n: c.hexes.length, label: c.hexesLabel ?? t('panels.briefing.vcHexes'), fp: c.fp });
+          : t(c.noSmoke ? 'panels.briefing.vcLosFirepowerNoSmoke' : 'panels.briefing.vcLosFirepower', { n: c.hexes.length, label: c.hexesLabel ? objectiveLabel(c.hexesLabel) : t('panels.briefing.vcHexes'), fp: c.fp });
         const counts = [c.mortarFp !== undefined ? t('panels.briefing.vcMortarFp', { fp: c.mortarFp }) : '', c.latw ? t('panels.briefing.vcBazookaFp', { range: c.latw.maxRange, fp: c.latw.fp }) : ''].filter(Boolean).join(', ');
         const limits = [
           c.noAreaFire ? t('panels.briefing.vcNoAreaFire') : '',
@@ -242,12 +323,12 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
       }
       case 'vpTally': {
         const sources = c.sources
-          .map((s) => (s.kind === 'casualtyVp' ? s.label : t(s.kind === 'controlledHexes' && s.atGameEnd ? 'panels.briefing.vcVpForEachAtEnd' : 'panels.briefing.vcVpForEach', { vp: s.vp, label: s.label })))
+          .map((s) => (s.kind === 'casualtyVp' || s.kind === 'beachObservers' ? objectiveLabel(s.label) : t(s.kind === 'controlledHexes' && s.atGameEnd ? 'panels.briefing.vcVpForEachAtEnd' : 'panels.briefing.vcVpForEach', { vp: s.vp, label: objectiveLabel(s.label) })))
           .join(', ');
         return t(c.immediate ? 'panels.briefing.vcVpTallyAnyTime' : 'panels.briefing.vcVpTallyAtEnd', { vp: c.vp, sources });
       }
       case 'goodOrderVp': {
-        const place = c.hexesLabel ?? t('panels.briefing.vcInHexes', { hexes: hexes(c.hexes) });
+        const place = c.hexesLabel ? objectiveLabel(c.hexesLabel) : t('panels.briefing.vcInHexes', { hexes: hexes(c.hexes) });
         return c.leaders ? t('panels.briefing.vcGoodOrderVpLeaders', { vp: c.vp, place, leaders: c.leaders }) : t('panels.briefing.vcGoodOrderVp', { vp: c.vp, place });
       }
       case 'clearAreas':
@@ -255,34 +336,34 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
           c.unbroken
             ? c.mmcOnly ? 'panels.briefing.vcClearAreasUnbrokenMmc' : 'panels.briefing.vcClearAreasUnbroken'
             : c.mmcOnly ? 'panels.briefing.vcClearAreasMmc' : 'panels.briefing.vcClearAreas',
-          { side: name(sc.sides.find((s) => s.side !== c.side)?.side ?? ''), n: c.atLeast, total: c.areas.length, label: c.areasLabel ?? t('panels.briefing.vcAreas'), areas: list(c.areas.map((a) => a.label)) },
+          { side: name(sc.sides.find((s) => s.side !== c.side)?.side ?? ''), n: c.atLeast, total: c.areas.length, label: c.areasLabel ? objectiveLabel(c.areasLabel) : t('panels.briefing.vcAreas'), areas: list(c.areas.map((a) => objectiveLabel(a.label))) },
         );
       case 'fewerLosses':
         return t('panels.briefing.vcFewerLosses', { side: name(sc.sides.find((s) => s.side !== c.side)?.side ?? '') });
       case 'controlSwing': {
-        const enemy = name(sc.sides.find((x) => x.side !== c.side)?.side ?? '');
+        const enemy = rawName(sc.sides.find((x) => x.side !== c.side)?.side ?? '');
         return t('panels.briefing.vcControlSwing', {
           margin: c.margin,
-          taken: c.takenLabel ?? t('panels.briefing.vcTheirStartBuildings', { side: people(enemy) }),
-          held: c.heldLabel ?? t('panels.briefing.vcOwnStartBuildings'),
+          taken: c.takenLabel ? objectiveLabel(c.takenLabel) : t('panels.briefing.vcTheirStartBuildings', { side: people(enemy) }),
+          held: c.heldLabel ? objectiveLabel(c.heldLabel) : t('panels.briefing.vcOwnStartBuildings'),
           enemy: people(enemy),
         });
       }
       case 'squadRatio':
-        return t(c.measure === 'squads' ? 'panels.briefing.vcSquadRatioSquads' : 'panels.briefing.vcSquadRatio', { side: people(name(sc.sides.find((x) => x.side !== c.side)?.side ?? '')), ratio: c.ratio });
+        return t(c.measure === 'squads' ? 'panels.briefing.vcSquadRatioSquads' : 'panels.briefing.vcSquadRatio', { side: people(rawName(sc.sides.find((x) => x.side !== c.side)?.side ?? '')), ratio: c.ratio });
       case 'cvpLead':
-        return t('panels.briefing.vcCvpLead', { margin: c.margin, side: people(name(sc.sides.find((x) => x.side !== c.side)?.side ?? '')) });
+        return t('panels.briefing.vcCvpLead', { margin: c.margin, side: people(rawName(sc.sides.find((x) => x.side !== c.side)?.side ?? '')) });
       case 'roadPath':
-        return t('panels.briefing.vcRoadPath', { from: c.fromLabel ?? hexes(c.from), to: c.toLabel ?? hexes(c.to), side: name(sc.sides.find((x) => x.side !== c.side)?.side ?? '') });
+        return t('panels.briefing.vcRoadPath', { from: c.fromLabel ? objectiveLabel(c.fromLabel) : hexes(c.from), to: c.toLabel ? objectiveLabel(c.toLabel) : hexes(c.to), side: name(sc.sides.find((x) => x.side !== c.side)?.side ?? '') });
       case 'exitAfv': {
-        const edge = EDGE_NAME[c.edge] ?? c.edge;
+        const edge = edgeWords(c.edge);
         const exit = c.hexes?.length ? t('panels.briefing.vcExitAfvFrom', { n: c.atLeast, edge, hexes: hexes(c.hexes) }) : t('panels.briefing.vcExitAfv', { n: c.atLeast, edge });
-        return c.noEnemyMobileAfvIn ? `${exit} ${t('panels.briefing.vcExitAfvProviso', { side: name(sc.sides.find((x) => x.side !== c.side)?.side ?? ''), area: c.boardLabel ?? hexes(c.noEnemyMobileAfvIn) })}` : exit;
+        return c.noEnemyMobileAfvIn ? `${exit} ${t('panels.briefing.vcExitAfvProviso', { side: name(sc.sides.find((x) => x.side !== c.side)?.side ?? ''), area: c.boardLabel ? objectiveLabel(c.boardLabel) : hexes(c.noEnemyMobileAfvIn) })}` : exit;
       }
       case 'afvVpRace': {
         const enemy = sc.sides.find((x) => x.side !== c.side)?.side ?? '';
         return t('panels.briefing.vcAfvVpRace', {
-          side: people(name(enemy)),
+          side: people(rawName(enemy)),
           perAfv: c.perAfv,
           perExit: c.perExit,
           mine: (c.exits[c.side] ?? []).map(hex).join(', '),
@@ -308,13 +389,16 @@ export function describeVictory(v: ScenarioDef['victory'][number], sc: ScenarioD
   // Only what the card words "win immediately" is said to be (`immediate`); nothing is immediate by its kind.
   const immediate = 'immediate' in v && !!v.immediate;
   const endOfTurn = v.kind === 'controlHexes' ? v.atEndOfTurn : undefined;
-  // "The Germans", but "The Allies" and "The British".
   // "The Germans", "The Allies", but "The British", "The Free French", "The Japanese".
-  const people = (n: string) => (n === 'Allied' ? 'Allies' : /(s|sh|ch|ese)$/.test(n) ? n : `${n}s`);
+  const people = (n: string) => {
+    const plural = n === 'Allied' ? 'Allies' : /(s|sh|ch|ese|wealth)$/.test(n) ? n : `${n}s`;
+    const key = peopleKeys.get(plural);
+    return key ? t(key) : plural;
+  };
   const endOfPhase = v.kind === 'all' || v.kind === 'any' ? v.atEndOfPhase : undefined;
-  const side = people(name(v.side));
+  const side = people(rawName(v.side));
   const condition = clause(v);
-  if (endOfPhase !== undefined) return t('panels.briefing.winEndOfPhase', { side, phase: endOfPhase, condition });
+  if (endOfPhase !== undefined) return t('panels.briefing.winEndOfPhase', { side, phase: objectiveLabel(endOfPhase), condition });
   if ((v.kind === 'all' || v.kind === 'any') && v.atEndOfPlayerTurn) return t('panels.briefing.winAtEndOfPlayerTurn', { side, condition });
   if (endOfTurn !== undefined) return t('panels.briefing.winEndOfTurn', { side, turn: endOfTurn, condition });
   return t(immediate ? 'panels.briefing.winImmediately' : 'panels.briefing.winAtGameEnd', { side, condition });
@@ -498,7 +582,7 @@ function MapLegend({ scenario: sc, className = '' }: { scenario: ScenarioDef; cl
     <div className={`brief-map-legend ${className}`.trim()}>
       {sc.sides.map((s) => (
         <span key={s.side} className={`side-${s.side}`}>
-          <i className="sw" /> {t('panels.briefing.legendSide', { side: s.name })}
+          <i className="sw" /> {t('panels.briefing.legendSide', { side: objectiveLabel(s.name) })}
         </span>
       ))}
       <span className="objective">
@@ -730,7 +814,7 @@ export function Briefing({ scenario: sc, balance, onBalance, children }: Props) 
   const [mapOpen, setMapOpen] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
   useEffect(() => setPhotoOk(true), [sc.photo?.src]);
-  const sideName = (s: string) => sc.sides.find((x) => x.side === s)?.name ?? s;
+  const sideName = (s: string) => objectiveLabel(sc.sides.find((x) => x.side === s)?.name ?? s);
   const first = sc.sides.find((s) => s.side === sc.firstSide);
   const setsUpFirst = sc.sides.find((s) => s.setupFirst);
   const dateline = [sc.place, sc.date].filter(Boolean).join(', ');
@@ -803,11 +887,11 @@ export function Briefing({ scenario: sc, balance, onBalance, children }: Props) 
         </span>
         {setsUpFirst && (
           <span>
-            {tx('panels.briefing.setsUpFirst', { side: <b>{setsUpFirst.name}</b> })}
+            {tx('panels.briefing.setsUpFirst', { side: <b>{objectiveLabel(setsUpFirst.name)}</b> })}
           </span>
         )}
         <span>
-          {sc.firstSideRoll ? t('panels.briefing.movesFirstRolled') : tx('panels.briefing.movesFirst', { side: <b>{first?.name}</b> })}
+          {sc.firstSideRoll ? t('panels.briefing.movesFirstRolled') : tx('panels.briefing.movesFirst', { side: <b>{first && objectiveLabel(first.name)}</b> })}
         </span>
         {(sc.notes ?? []).map((n, i) => (
           <span key={i} className="brief-note">
@@ -864,7 +948,7 @@ export function Briefing({ scenario: sc, balance, onBalance, children }: Props) 
           <div className="brief-turn-notes">
             {setsUpFirst && (
               <span className={`side-${setsUpFirst.side}`}>
-                <i className="sw" /> {t('panels.briefing.setsUpFirst', { side: setsUpFirst.name })}
+                <i className="sw" /> {t('panels.briefing.setsUpFirst', { side: objectiveLabel(setsUpFirst.name) })}
               </span>
             )}
             {sc.firstSideRoll ? (
@@ -872,7 +956,7 @@ export function Briefing({ scenario: sc, balance, onBalance, children }: Props) 
             ) : (
               first && (
                 <span className={`side-${first.side}`}>
-                  <i className="sw" /> {t('panels.briefing.movesFirst', { side: first.name })}
+                  <i className="sw" /> {t('panels.briefing.movesFirst', { side: objectiveLabel(first.name) })}
                 </span>
               )
             )}
@@ -900,6 +984,17 @@ export function Briefing({ scenario: sc, balance, onBalance, children }: Props) 
 
       {sc.status !== 'coming-soon' && sc.sides.map((s) => {
         const forces = sc.forces.filter((f) => f.side === s.side);
+        const forts = [...obFortifications(sc, s.side)].map(([marker, { label, count, pool }]) => {
+          const img = markerImage(marker);
+          return (
+            <span key={marker} className="brief-unit">
+              <span className="brief-chit" title={label}>
+                {img ? <img src={img} alt={label} /> : <i>{label}</i>}
+                <b>{pool ?? `×${count}`}</b>
+              </span>
+            </span>
+          );
+        });
         return (
           <section key={s.side} className={`brief-section brief-ob side-${s.side}`}>
             <h4>
@@ -908,7 +1003,7 @@ export function Briefing({ scenario: sc, balance, onBalance, children }: Props) 
                   <Emblem side={s.side} />
                 </svg>
               </span>
-              {t('panels.briefing.orderOfBattle', { side: s.name })}
+              {t('panels.briefing.orderOfBattle', { side: objectiveLabel(s.name) })}
               <span className="brief-ob-elr">
                 {t('panels.briefing.elr', { elr: s.elr })}
                 {Object.entries(s.elrs ?? {}).map(([n, e]) => ` (${sc.nationalityNames?.[n] ?? NATION[n] ?? n} ${e})`)}
@@ -921,21 +1016,9 @@ export function Briefing({ scenario: sc, balance, onBalance, children }: Props) 
                   {f.group && <div className="brief-force-name">{f.group}</div>}
                   <div className="brief-force-rule">{t('panels.briefing.forceRule', { rule: setupRule(f, sc) })}</div>
                   <div className="brief-chits">
-                    {f.units.map((u, j) => {
-                      // Preserve the global force index: each side renders only its own forces.
-                      const ids = forcePieceIds(f.side, sc.forces.indexOf(f), j, u.def, u.count);
-                      const named = ids.filter((id) => leaderNames.has(id));
-                      const unnamed = u.count - named.length;
-                      return (
-                        <span key={j} className="brief-unit">
-                          {named.map((id) => <Chit key={id} def={u.def} count={1} name={leaderNames.get(id)} />)}
-                          {unnamed > 0 && <Chit def={u.def} count={unnamed} />}
-                          {(u.withSw ?? []).map((sw, k) => (
-                            <Chit key={k} def={sw} count={u.count} />
-                          ))}
-                        </span>
-                      );
-                    })}
+                    {[...forceCounters(f, sc.forces.indexOf(f), leaderNames)].map(([key, counter]) => (
+                      <span key={key} className="brief-unit"><Chit {...counter} /></span>
+                    ))}
                     {forceChartRules(sc)
                       .filter((c) => c.force === f.id)
                       .flatMap((c) =>
@@ -955,9 +1038,16 @@ export function Briefing({ scenario: sc, balance, onBalance, children }: Props) 
                         </span>
                       </span>
                     ))}
+                    {forces.length === 1 && forts}
                   </div>
                 </div>
               ))}
+              {forces.length !== 1 && forts.length > 0 && (
+                <div className="brief-force">
+                  <div className="brief-force-name">{t('panels.briefing.fortifications')}</div>
+                  <div className="brief-chits">{forts}</div>
+                </div>
+              )}
             </div>
             <details className="brief-notes">
               <summary>{t('panels.briefing.counterNotes')}</summary>

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Action, Engine, GameState } from '@asl/engine';
 import { FixtureBuilder, fixtureActions, newGame, scenarioById } from '@asl/content';
 import { AL_DECISION } from '@asl/rules';
+import type { BoardOverlay } from '../src/board/BoardView';
 import type { Session } from '../src/game/session';
 
 /*
@@ -16,10 +17,14 @@ const target = { hex: '' };
 vi.mock('../src/board/BoardView', () => ({
   BoardView: ({
     onHexContextMenu,
+    onHexClick,
+    overlay,
   }: {
     onHexContextMenu(hex: string, at: { x: number; y: number }): void;
+    onHexClick(hex: string, at: { shift: boolean; ctrl: boolean; at: { x: number; y: number } }): void;
+    overlay: BoardOverlay;
   }) => (
-    <button onContextMenu={() => onHexContextMenu(target.hex, { x: 420, y: 360 })}>Map menu</button>
+    <button data-highlight={overlay.highlights?.get(target.hex)} onClick={() => onHexClick(target.hex, { shift: false, ctrl: false, at: { x: 420, y: 360 } })} onContextMenu={() => onHexContextMenu(target.hex, { x: 420, y: 360 })}>Map menu</button>
   ),
 }));
 const { GameScreen } = await import('../src/GameScreen');
@@ -32,7 +37,7 @@ afterEach(async () => {
 
 const scenario = scenarioById('asl-testbed-motion')!;
 
-async function mount(engine: Engine, state: GameState, mySide?: string) {
+async function mount(engine: Engine, state: GameState, mySide?: string, card = scenario, act: Session['act'] = () => null) {
   function Game() {
     const [st] = useState(state);
     const session: Session = {
@@ -48,10 +53,10 @@ async function mount(engine: Engine, state: GameState, mySide?: string) {
         const dd = engine.currentDecision(st)!;
         return engine.validate(st, { ...a, side: dd.owner, decisionId: dd.id } as Action);
       },
-      act: () => null,
+      act,
     };
     return (
-      <GameScreen scenario={scenario} session={session} viewKey="armor-leader" onQuit={() => {}} />
+      <GameScreen scenario={card} session={session} viewKey="armor-leader" onQuit={() => {}} />
     );
   }
   const host = document.createElement('div');
@@ -79,6 +84,25 @@ it('after setup the Russian is asked to assign his 9-1 Armor Leader: Done stays 
   )!;
   expect(done.disabled).toBe(true);
   expect(done.title).toMatch(/Assign every Armor Leader/);
+});
+
+it('highlights a staged AFV and assigns its Armor Leader by clicking its offboard hex (D3.41)', async () => {
+  const card = scenarioById('asl-classic-t2')!;
+  const { engine, state } = newGame(card, 'al-offboard');
+  const f = new FixtureBuilder(engine, state);
+  f.act(engine.legalActions(state, 'ru').find((a) => a.type === 'setup.offboard')!);
+  f.until('MPh', { turn: 1, attacker: 'ru' });
+  expect(f.decision.kind).toBe(AL_DECISION);
+  const afv = engine.legalActions(f.state, 'ru').find((a) => a.type === 'armorLeader.assign')!['vehicle'] as string;
+  const loc = f.state.pieces[afv]!.loc;
+  if (loc.kind !== 'offboard' || !loc.hex) throw new Error('Expected a staged T-70');
+  target.hex = loc.hex;
+  const sent = vi.fn(() => null);
+  const host = await mount(engine, f.state, 'ru', card, sent);
+  const button = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Map menu')!;
+  expect(button.dataset['highlight']).toBe(String(0x5fd35f)); // eligible (green)
+  await reactAct(() => button.click());
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({ type: 'armorLeader.assign', vehicle: afv }));
 });
 
 it('a German panzer with its Armor Leader lists each MA Bounding First Fire shot again with him (-1); the T-34 with an Inexperienced Crew says so', async () => {

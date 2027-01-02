@@ -102,6 +102,8 @@ export function chapterHFields(id: string, counter?: Pick<VehicleDef, 'saGun'> &
   const h = CHAPTER_H[id];
   if (!h) return {};
   return {
+    // Russian Vehicle Note 21. The two hull MG positions represent the port fore and starboard aft sub-turrets.
+    ...(id==='ru.T35'?{saGun:{mount:'B' as const,type:'AT' as const,caliber:45,barrel:'L' as const,ammo:{he:true,ap:true}},rmgMount:'hull' as const,mg:{...counter?.mg,rmg:2}}:{}),
     ...(counter?.saGun && h.sa ? { saGun: { ...counter.saGun, ...(h.saB ? { b: h.saB.value } : {}) } } : {}),
     ...(h.vehicleClass ? { vehicleClass: h.vehicleClass.value } : {}),
     ...(h.vehicleClass?.variant ? { variant: true as const } : {}),

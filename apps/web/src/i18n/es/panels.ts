@@ -471,6 +471,8 @@ export const panels = {
   'panels.stackInspector.caveLocation': 'Location de cueva (+2 TEM)',
   'panels.stackInspector.level': 'Nivel {level}',
   'panels.stackInspector.hill': 'Colina (nivel {level})',
+  'panels.stackInspector.onBridge': 'Sobre el puente',
+  'panels.stackInspector.beneathBridge': 'Debajo del puente',
   'panels.stackInspector.groundLevel': 'Nivel del suelo',
   'panels.casualtyLedger.hexes': 'hexágonos',
   'panels.casualtyLedger.area': 'zona',
@@ -849,7 +851,8 @@ export const panels = {
   'panels.closeCombat.captureChoiceHint':
     'Captura con el número de eliminación: haz clic en la unidad que entregas (un squad entrega un HS; ASLRB A20.22).',
   'panels.closeCombat.guardChoiceHint':
-    'Prisioneros hechos: haz clic en la unidad captora que los custodia (ASLRB A20.5). La que tiene más espacio los custodia hasta que elijas.',
+    'Haz clic en una unidad resaltada para que custodie a los prisioneros o mantén la guardia actual (A20.5).',
+  'panels.closeCombat.keepGuard': 'Mantener la guardia actual',
   'panels.closeCombat.hthAlt': 'H-t-H',
   'panels.closeCombat.hth':
     'Mano a mano (ASLRB J2.31): todo ataque aquí usa los números de eliminación rojos mientras dure esta melé; un Gurkha armado y no pinned que ataque a infantería tiene -1 (A25.43).',

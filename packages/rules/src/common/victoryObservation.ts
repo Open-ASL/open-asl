@@ -3,6 +3,9 @@ import { otherSide, personnelInHex, statics } from './pieces';
 import type { VictoryCondition } from './statics';
 import {
   achieved,
+  bridgeRequirement,
+  urbanControl,
+  eliminatedArmor,
   atEndOfPhase,
   atEndOfTurn,
   casualtyVp,
@@ -10,8 +13,7 @@ import {
   cvpGoal,
   exitedPieces,
   exitHexesEver,
-  exitVp,
-  exitRows,
+  exitScore,
   infantryCount,
   isImmediate,
   mmcLost,
@@ -146,6 +148,13 @@ export function observeCondition(
       o.children = vc.of.map((c, i) => observeCondition(env, c, `${id}.${i}`));
       break;
     case 'controlBuildings': {
+      if (vc.enemyAtMost !== undefined) {
+        const { buildings, rows, enemyCount } = urbanControl(env, vc);
+        metric('enemyControlled', enemyCount, vc.enemyAtMost, 'targets', '<=');
+        for (const b of buildings) target('b:' + b, buildingHexes(b), ctl.buildings[b] ?? null);
+        for (const h of rows) target(h, [h], ctl.hexes[h] ?? null);
+        break;
+      }
       const mine = vc.buildings.filter((b) => ctl.buildings[b] === vc.side).length;
       const theirs = vc.buildings.filter((b) => ctl.buildings[b] === enemy).length;
       const exited = exitedPieces(env, enemy).filter((p) => !!mmc(env, p)).length;
@@ -153,7 +162,7 @@ export function observeCondition(
       metric(
         'controlled',
         mine,
-        vc.atLeast + (vc.moreThanEnemy ? 0 : (vc.perEnemyExit ?? 0) * exited),
+        bridgeRequirement(env, vc) + (vc.moreThanEnemy ? 0 : (vc.perEnemyExit ?? 0) * exited),
         'targets',
       );
       if (vc.moreThanEnemy) metric('majority', mine, theirs, 'targets', '>');
@@ -165,7 +174,7 @@ export function observeCondition(
       for (const h of canonical(vc.hexes)) target(h, [h], controlHexHolder(env, vc, h));
       break;
     case 'exitVp':
-      metric('exited', vc.excludePrisoners ? exitRows(env, vc.side).filter((e) => !e.prisoner).reduce((a, e) => a + e.vp, 0) : exitVp(env, vc.side), vc.vp, 'vp');
+      metric('exited', exitScore(env, vc), vc.vp, 'vp');
       if (vc.afvVpAtLeast !== undefined)
         metric('exitedArmor', vehicleExitVp(env, vc.side), vc.afvVpAtLeast, 'vp');
       target('exit', vc.hexes?.length ? vc.hexes : map.edge(vc.edge));
@@ -194,6 +203,7 @@ export function observeCondition(
       const holders = inside(area).filter(
         (p) =>
           p.side !== vc.side &&
+          (!vc.excludeCrews || mmc(env, p)?.kind !== 'crew') &&
           (mmc(env, p) || (!vc.mmcOnly && smc(env, p))) &&
           (vc.allUnits || (vc.unbroken ? !isBroken(p) : isGoodOrder(env, p))),
       );
@@ -222,7 +232,8 @@ export function observeCondition(
       break;
     }
     case 'eliminateCvp':
-      metric('casualties', casualtyVp(env, enemy), cvpGoal(env, vc), 'vp');
+      if (vc.afvCount) metric('armorLost', eliminatedArmor(env, vc.side), vc.cvp, 'afv');
+      else metric('casualties', casualtyVp(env, enemy), cvpGoal(env, vc), 'vp');
       break;
     case 'cvpBelow':
       metric('casualties', casualtyVp(env, vc.side), vc.cvp, 'vp', '<');

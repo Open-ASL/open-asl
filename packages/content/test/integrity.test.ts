@@ -18,7 +18,9 @@ const t14 = () => scenarioById('asl-testbed-integrity')!;
  * not on a recount). And one below: E's German [176] leaves out the 2-4-7 HS (BPV 4) its SPW 251/sMG brings as an inherent
  * Passenger (German Vehicle Note 58; Q&A to D5.341), a unit the card's OB does not print.
  */
-const PRINTED_OVER: Record<string, Record<string, number>> = { 'asl-classic-j': { ge: 10 }, 'asl-classic-g': { ru: 36 }, 'asl-classic-e': { ge: -4 } };
+const PRINTED_OVER: Record<string, Record<string, number>> = {
+  // Use the printed A16 brackets for AP2, AP3 (SS 4-4-7s), and AP6 (Rangers).
+  'asl-ap2':{ge:-5},'asl-ap3':{ge:-18},'asl-ap6':{am:-4}, 'asl-classic-j': { ge: 10 }, 'asl-classic-g': { ru: 36 }, 'asl-classic-e': { ge: -4 } };
 const bracketOf = (sc: ScenarioDef) => (sc.ssr.find((s) => s.module === BATTLEFIELD_INTEGRITY_MODULE)?.params as { bpv: Record<string, number> } | undefined)?.bpv;
 
 describe('A1.4: BPV', () => {

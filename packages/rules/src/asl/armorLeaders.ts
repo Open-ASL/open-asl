@@ -9,6 +9,7 @@ import type {
   RuleModule,
   SideId,
 } from '@asl/engine';
+import { hasLos } from '../sk1/known';
 import { isArmoredCupola } from './dugIn';
 import { byId, defOf, statics } from '../common/pieces';
 import type { SmcDef } from '../common/statics';
@@ -173,6 +174,30 @@ function baseArmorLeader(env: QueryEnv, vehicleId: PieceId): ArmorLeaderInfo | n
   const rec = armorLeaderRecordIn(env, vehicleId);
   const d = rec ? alDef(env, rec) : undefined;
   if (rec && d) return { drm: d.leadership, morale: d.morale, quasi: false, id: rec.id };
+  // The commander stays in his own tank. The bonus tracks CE status, LOS,
+  // the crew and the actual leader, without creating another casualty.
+  if (v.loc.kind === 'hex')
+    for (const rule of statics(env).scenario.ssr) {
+      if (rule.module !== 'armor-command') continue;
+      const p = rule.params as { side: string; def: string; leader: string; as: string };
+      if (v.side !== p.side || v.defId !== p.def) continue;
+      const officer = statics(env).counters[p.as] as SmcDef | undefined;
+      for (const rec of alState(env).records) {
+        const cmd = rec.vehicle && env.state.pieces[rec.vehicle];
+        if (
+          officer &&
+          cmd &&
+          cmd.side === p.side &&
+          rec.def === p.leader &&
+          cmd.loc.kind === 'hex' &&
+          isCe(cmd) &&
+          !isWreck(cmd) &&
+          !isAbandoned(cmd) &&
+          hasLos(env, v.loc.hex, cmd.loc.hex)
+        )
+          return { drm: officer.leadership, morale: officer.morale, quasi: false, id: rec.id };
+      }
+    }
   if (isInexperienced(v)) return { drm: 1, morale: 6, quasi: true };
   return null;
 }
@@ -334,6 +359,12 @@ export function alVehicleIllegal(
   if (isAbandoned(p)) return 'An Abandoned vehicle has no crew to lead (ASLRB D3.41)';
   if (isInexperienced(p))
     return 'An Inexperienced Crew already holds its quasi-Armor Leader, who can never be removed from it (ASLRB D3.45)';
+  const record = al ? alRecord(env, al) : undefined;
+  if (record)
+    for (const rule of statics(env).scenario.ssr) {
+      if (rule.module === 'armor-assignment' && record.def === rule.params?.['leader'] && p.defId !== rule.params?.['vehicle'])
+        return 'Assign this armor leader to the designated vehicle type.';
+    }
   const other = armorLeaderRecordIn(env, vehicleId);
   if (other && other.id !== al) return 'That AFV already has an Armor Leader (ASLRB D3.41)';
   return null;

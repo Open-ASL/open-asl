@@ -8,7 +8,7 @@ import {
   type Cube,
   type HexId,
 } from '@asl/engine';
-import type { GameMap, HexsideCrossing, HexsideObstacle, LosAtOptions, LosEnd, LosResult, MapHex } from './statics';
+import type { GameMap, HexsideCrossing, HexsideFeature, HexsideObstacle, LosAtOptions, LosEnd, LosResult, MapHex } from './statics';
 import { blindHexesBehind, obstacleEffect, type HeightObstacle } from './losHeights';
 import { depressionLos, isDepressionHex, isPrintedBridgeHex, terrainBase, type DepressionMap, type DepressionTrace } from './depressions';
 
@@ -117,6 +117,11 @@ export function hexPixel(cube: Cube): { x: number; y: number } {
   return { x: hexWidth * o.col, y: o.col % 2 === 0 ? hexHeight * o.row - hexHeight / 2 : hexHeight * o.row };
 }
 
+/** The board trace and the rules must agree on the base of a wall/hedge (B9.35, B9.6). */
+export function wallElevation(a: number, b: number, lower = false) {
+  return { level: lower ? Math.min(a, b) : Math.max(a, b), hillside: !lower && a !== b };
+}
+
 export interface HexTerrainSpec {
   terrain: string;
   features?: string[];
@@ -153,7 +158,7 @@ export interface HexGridMapOptions {
    * applies it to every LOS as an obstacle (B9.2, B9.3). An object is a map built with it (a test map) for the full ASL
    * rules, which add its LOS obstacles themselves through `hexsideFeatures()` (`asl/hexsideTerrain.ts`).
    */
-  hexsideTerrain?: ([HexId, HexId, 'wall' | 'hedge' | 'cliff'] | { a: HexId; b: HexId; kind: 'wall' | 'hedge' | 'bocage' | 'cliff' })[];
+  hexsideTerrain?: ([HexId, HexId, 'wall' | 'hedge' | 'cliff', 'lower'?] | { a: HexId; b: HexId; kind: 'wall' | 'hedge' | 'bocage' | 'rowhouse' | 'cliff' })[];
   /**
    * The printed walls and hedges given as tuples are also the full ASL rules' own (`hexsideFeatures()`: TEM, Wall Advantage,
    * crossing costs, B9.3-B9.4), as on the geomorphic boards. `los()` still applies them; `losAt` leaves each to the copy the
@@ -244,7 +249,8 @@ export class HexGridMap implements GameMap {
   private roads = new Set<string>();
   private printedSides = new Map<string, HexsideObstacle & { kind: 'wall' | 'hedge' }>();
   private paths = new Set<string>();
-  private sideTerrain = new Map<string, { kind: 'wall' | 'hedge' | 'bocage' | 'cliff' }[]>();
+  private rowhouseBars = new Set<string>();
+  private sideTerrain = new Map<string, { kind: 'wall' | 'hedge' | 'bocage' | 'rowhouse' | 'cliff' }[]>();
   /** Cliff hexsides (ASLRB B11.1), `a` the higher hex, `k` its hexside toward `b`. */
   private cliffs: { a: HexId; b: HexId; k: number }[] = [];
   /** Offboard virtual hexes by id, and their ids per board-relative side. */
@@ -313,7 +319,7 @@ export class HexGridMap implements GameMap {
       if (index < 0) throw new Error(`Non-adjacent hexside ${id}`);
       const la = a.elevation ?? 0;
       const lb = b.elevation ?? 0;
-      this.printedSides.set(id, { id, a: a.id, b: b.id, kind, k: (index + 4) % 6, level: Math.max(la, lb), hillside: la !== lb, tem: kind === 'wall' ? 2 : 1, extension: [] });
+      this.printedSides.set(id, { id, a: a.id, b: b.id, kind, k: (index + 4) % 6, ...wallElevation(la, lb, side[3] === 'lower'), tem: kind === 'wall' ? 2 : 1, extension: [] });
     }
     for (const [a, b] of opts.pathHexsides ?? []) this.paths.add(this.pairKey(this.canon(a), this.canon(b)));
     for (const x of opts.hexsideTerrain ?? []) {
@@ -325,6 +331,7 @@ export class HexGridMap implements GameMap {
         continue;
       }
       const k = this.pairKey(this.canon(x.a), this.canon(x.b));
+      if (x.kind === 'rowhouse') this.rowhouseBars.add(k);
       this.sideTerrain.set(k, [...(this.sideTerrain.get(k) ?? []), { kind: x.kind }]);
     }
     this.buildOffboard();
@@ -603,6 +610,7 @@ export class HexGridMap implements GameMap {
     const b = this.hex(to);
     if (!a || !b) throw new Error(`los: unknown hex ${!a ? from : to}`);
     if (this.hidden.has(a.id) || this.hidden.has(b.id)) return { clear: a.id === b.id, crossed: [] };
+    if (this.rowhouseBars.size && this.rowhouseBars.has(this.pairKey(a.id, b.id))) return { clear: false, crossed: [] };
     const k = `${a.id}>${b.id}`;
     let res = this.losCache.get(k) ?? (opts.clearOnly ? this.losClearCache.get(k) : undefined);
     if (!res) {
@@ -620,29 +628,30 @@ export class HexGridMap implements GameMap {
   private losClearCache = new Map<string, LosResult>();
 
   /** Printed hexside terrain between two adjacent hexes (`hexsideTerrain`; none on boards t–z), or undefined. */
-  hexside(a: HexId, b: HexId): { kind: 'wall' | 'hedge' | 'bocage' | 'cliff' }[] | undefined {
+  hexside(a: HexId, b: HexId): { kind: 'wall' | 'hedge' | 'bocage' | 'rowhouse' | 'cliff' }[] | undefined {
     if (!this.sideTerrain.size && !this.printedSides.size) return undefined;
     const k = this.pairKey(this.canon(a), this.canon(b));
     const printed = this.printedSides.get(k)?.kind;
     const sides = [...(printed ? [{ kind: printed }] : []), ...(this.sideTerrain.get(k) ?? [])];
     return sides.length ? sides : undefined;
   }
-  /** Every printed hexside terrain feature given as an object (`hexsideTerrain`), hexes as given. */
-  hexsideFeatures(): readonly { a: HexId; b: HexId; kind: 'wall' | 'hedge' | 'bocage' }[] {
+  /** Wall, hedge and bocage features used by the full ASL rules. */
+  hexsideFeatures(): readonly HexsideFeature[] {
     if (this.featureCache) return this.featureCache;
-    const out: { a: HexId; b: HexId; kind: 'wall' | 'hedge' | 'bocage' }[] = [];
+    const out: HexsideFeature[] = [];
     for (const x of this.opts.hexsideTerrain ?? []) {
       if (!Array.isArray(x)) {
-        if (x.kind !== 'cliff') out.push(x as { a: HexId; b: HexId; kind: 'wall' | 'hedge' | 'bocage' });
-      } else if (this.opts.printedRules && x[2] !== 'cliff' && this.hex(x[0]) && this.hex(x[1])) out.push({ a: x[0], b: x[1], kind: x[2] });
+        if (x.kind !== 'cliff' && x.kind !== 'rowhouse') out.push({ a: x.a, b: x.b, kind: x.kind });
+      } else if (this.opts.printedRules && x[2] !== 'cliff' && this.hex(x[0]) && this.hex(x[1])) out.push({ a: x[0], b: x[1], kind: x[2], ...(x[3] === 'lower' ? { lower: true } : {}) });
     }
     return (this.featureCache = out);
   }
-  private featureCache: { a: HexId; b: HexId; kind: 'wall' | 'hedge' | 'bocage' }[] | undefined;
+  private featureCache: HexsideFeature[] | undefined;
 
   /** LOS between heights is memoized like `los()` (permanent terrain; the season is part of the key). */
   private losAtCache = new Map<string, LosResult>();
   private losAtClearCache = new Map<string, LosResult>();
+  private wallTraces = new WeakMap<LosResult, { key: string; walls: HexsideObstacle[]; result: LosResult }>();
 
   /**
    * LOS between two ends at given heights (full ASL; ASLRB A6.2, A6.4–A6.43, B10.2–B10.23, B14.2). The ends are put in
@@ -655,6 +664,9 @@ export class HexGridMap implements GameMap {
     if (this.hidden.has(a.id) || this.hidden.has(b.id)) return { clear: a.id === b.id, crossed: [] };
     const [hi, lo] = to.height > from.height || (to.height === from.height && b.id < a.id) ? [{ ...to, hex: b.id }, { ...from, hex: a.id }] : [{ ...from, hex: a.id }, { ...to, hex: b.id }];
     const pt = (e: LosEnd) => (e.vertex !== undefined ? `v${e.vertex}` : e.side !== undefined ? `s${e.side}` : '');
+    // B23.71. The bar blocks a centre-to-centre thread on every floor until both hexes are rubble.
+    if (!opts.rowhouseOpening && this.rowhouseBars.size && !pt(hi) && !pt(lo) && this.rowhouseBars.has(this.pairKey(a.id, b.id)) &&
+      !(opts.rubbled?.[a.id] && opts.rubbled?.[b.id])) return { clear: false, crossed: [] };
     const rub = opts.rubbled ? Object.entries(opts.rubbled).map(([h, r]) => `${h}:${r.hex}${r.art !== undefined ? `/${r.art}` : ''}`).sort().join(',') : '';
     const k = `${hi.hex}@${hi.height}${pt(hi)}>${lo.hex}@${lo.height}${pt(lo)}${opts.orchardInSeason ? '+o' : ''}${opts.noBlind ? '+nb' : ''}${rub ? `+r${rub}` : ''}`;
     let res = this.losAtCache.get(k) ?? (opts.clearOnly ? this.losAtClearCache.get(k) : undefined);
@@ -670,12 +682,18 @@ export class HexGridMap implements GameMap {
       if (res.clear || !opts.clearOnly || !this.opts.losAt) this.losAtCache.set(k, res);
       else this.losAtClearCache.set(k, res);
     }
-    // Full ASL hexside obstacles (B9.2, B29.2): a segment test on top of the terrain trace, never cached with it. A printed
-    // wall the rules hand in themselves (`printedRules`) is tested once, as theirs.
+    // Only the frozen set of printed walls may reuse a segment test. A roadblock
+    // or drift creates another list, and a cleared roadblock restores the old one.
+    // Keying on the terrain result keeps clear-only and complete traces separate.
+    const walls = opts.hexsides && Object.isFrozen(opts.hexsides) ? opts.hexsides : undefined;
+    const prior = walls && this.wallTraces.get(res);
+    if (prior && prior.key === k && prior.walls === walls) return prior.result;
     const given = new Set((opts.hexsides ?? []).map((o) => this.pairKey(this.canon(o.a), this.canon(o.b))));
     const printed = [...this.printedSides.values()].filter((o) => !given.has(this.pairKey(o.a, o.b)));
     const obstacles = printed.length ? [...printed, ...(opts.hexsides ?? [])] : opts.hexsides;
-    return obstacles?.length ? withHexsides(this, hi, lo, res, obstacles) : res;
+    const result = obstacles?.length ? withHexsides(this, hi, lo, res, obstacles) : res;
+    if (walls) this.wallTraces.set(res, { key: k, walls, result });
+    return result;
   }
 
   private bypassCache = new Map<HexId, number>();

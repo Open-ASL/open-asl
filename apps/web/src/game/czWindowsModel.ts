@@ -34,6 +34,7 @@ const WHAT = {
   wa: 'game.czWindowsModel.ownerWa',
   interdict: 'game.czWindowsModel.ownerInterdict',
   searchCasualty: 'game.czWindowsModel.ownerSearchCasualty',
+  detect: 'game.czWindowsModel.ownerDetect',
   forceOut: 'game.czWindowsModel.ownerForceOut',
   sniperForfeit: 'game.czWindowsModel.ownerSniperForfeit',
   sniperReveal: 'game.czWindowsModel.ownerSniperReveal',
@@ -49,6 +50,7 @@ const WAITING = {
   wa: 'game.czWindowsModel.waitingWa',
   interdict: 'game.czWindowsModel.waitingInterdict',
   searchCasualty: 'game.czWindowsModel.waitingSearchCasualty',
+  detect: 'game.czWindowsModel.waitingDetect',
   forceOut: 'game.czWindowsModel.waitingForceOut',
   sniperForfeit: 'game.czWindowsModel.waitingSniperForfeit',
   sniperReveal: 'game.czWindowsModel.waitingSniperReveal',
@@ -74,7 +76,7 @@ export type CzReader = 'owner' | 'waiting' | { owner: string; enemy: string };
  * - the A12.41 choice of a "?" stack or hidden units an enemy vehicle has entered: reveal, or take the combined PAATC and
  *   risk being pinned and revealed. It decides the vehicle's Overrun there (D7.1), so the player is asked each time.
  */
-const ALWAYS_ASKS: readonly string[] = ['sniperCheck', 'paatc'];
+const ALWAYS_ASKS: readonly string[] = ['sniperCheck', 'paatc','detect'];
 export const czAlwaysAsks = (d: Decision | undefined | null): boolean => !!d && d.kind === CZ_WINDOW && ALWAYS_ASKS.includes(czWindowData(d).window) && !czNothingToAnswer(d);
 
 /**
@@ -85,7 +87,7 @@ export const czAlwaysAsks = (d: Decision | undefined | null): boolean => !!d && 
 export const czNothingToAnswer = (d: Decision | undefined | null): boolean => {
   if (!d || d.kind !== CZ_WINDOW) return false;
   const w = czWindowData(d);
-  return w.window === 'paatc' && !(w.stacks ?? []).length && !(w.units ?? []).length;
+  return (w.window === 'paatc'||w.window==='detect') && !(w.stacks ?? []).length && !(w.units ?? []).length;
 };
 
 /** What a window asks, in one line (the prompt's title, the log), as `reader` reads it (`true`: the side waiting on it). */
@@ -151,6 +153,8 @@ export function czPromptChoices(env: QueryEnv, d: Decision, held: CzChoice | nul
       return yesNo(t('game.czWindowsModel.paatcYes'), t('game.czWindowsModel.paatcNo'), { yes: t('game.czWindowsModel.paatcYesTag'), no: t('game.czWindowsModel.paatcNoTag') });
     case 'wa':
       return yesNo(t('game.czWindowsModel.waYes'), t('game.czWindowsModel.waNo'));
+    case 'detect':
+      return yesNo(t('game.czWindowsModel.detectYes'), t('game.czWindowsModel.detectNo'));
     case 'forceOut':
       return yesNo(t('game.czWindowsModel.forceOutYes'), t('game.czWindowsModel.forceOutNo'));
     case 'sniperForfeit':

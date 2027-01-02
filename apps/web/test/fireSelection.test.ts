@@ -3,7 +3,7 @@ import type { Action, Engine, GameState, Piece, PieceId } from '@asl/engine';
 import { ALL_SCENARIOS, DEMO_VEHICLES_SCENARIO, newGame, newSk1Game } from '@asl/content';
 import { CZ5_DEF_ID, CZ_DEF_ID, defOf } from '@asl/rules';
 import { act, makeEngine } from '../../../packages/rules/test/fixtures';
-import { aimsAt, needsVehicleShot, beyondRange, fireLeaders, fireSelectable, firstFireLeftOut, leaderSwBarred, rofRepeat, swCarriers, withinRange } from '../src/game/fireSelection';
+import { aimsAt, needsVehicleShot, beyondRange, activeFireDirectors, fireGroupAdditions, fireLeaderGroups, fireLeaders, fireSelectable, firstFireLeftOut, leaderSwBarred, rofRepeat, swCarriers, withinRange } from '../src/game/fireSelection';
 import { slow } from '../../../testing/slow';
 
 /** The click selection the game screen makes on `side`'s stack in `hex` (GameScreen selectableAt, fire phases). */
@@ -429,3 +429,34 @@ describe('the DFPh: a squad marked First Fire whose MG kept its ROF (SK1 3.4; AS
   });
 });
 
+
+describe('direction by Location (A7.531)', () => {
+  it('uses the upstairs leader for his MMG, and both leaders when the ground floor joins', () => {
+    const { engine, state } = makeEngine({
+      startPhase: 'PFPh',
+      pieces: [
+        { id: 'l', def: 'am.L91', side: 'am', hex: 'yP5' },
+        { id: 'a', def: 'am.747', side: 'am', hex: 'yP5' },
+        { id: 'u', def: 'am.L80', side: 'am', hex: 'yP5', level: 1 },
+        { id: 'b', def: 'am.747', side: 'am', hex: 'yP5', level: 1 },
+        { id: 'mg', def: 'am.MMG', side: 'am', heldBy: 'b' },
+        { id: 'g', def: 'ge.467', side: 'ge', hex: 'yN5' },
+      ],
+    });
+    const env = engine.env(state);
+    const own = selection(engine, state, 'am', 'yP5');
+    const directors = (ids: string[]) => fireLeaderGroups(env, ids, own).map((group) => group.map((p) => p.id).sort());
+    expect(directors(['mg'])).toEqual([['u']]);
+    expect(directors(['u', 'b', 'mg'])).toEqual([['u']]);
+    expect(directors(['a', 'u'])).toEqual([['l']]);
+    expect(directors(own)).toEqual([['l', 'u']]);
+    const upper = new Set(['b', 'u', 'mg']);
+    expect(fireGroupAdditions(env, upper, own)).toEqual([['l', 'a']]);
+    expect(fireGroupAdditions(env, new Set(own), own)).toEqual([]);
+    expect(activeFireDirectors(env, new Set(own), ['u']).sort()).toEqual(['l', 'u']);
+    expect(activeFireDirectors(env, upper, ['u', 'l'])).toEqual(['u']);
+    expect(activeFireDirectors(env, new Set(own), [])).toEqual([]);
+    const noLeaderUpstairs = own.filter((id) => id !== 'u');
+    expect(fireLeaderGroups(env, noLeaderUpstairs, noLeaderUpstairs)).toEqual([]);
+  });
+});

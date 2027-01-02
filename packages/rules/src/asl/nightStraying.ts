@@ -57,6 +57,11 @@ function trackHex(env: QueryEnv, hex: HexId): boolean {
 
 /** E1.531: why the moving stack makes no Movement DR from its hex now, or null. */
 export function strayExempt(env: QueryEnv, ms: MoveState): string | null {
+  if (
+    statics(env).scenario.ssr.some((s) => s.params?.['partisanNight']) &&
+    ms.units.every((id) => env.state.pieces[id]?.defId.startsWith('pa.'))
+  )
+    return 'Partisans (PP9)';
   const hex = ms.hex!;
   const first = env.state.pieces[ms.units[0]!];
   if (!first) return 'no unit';

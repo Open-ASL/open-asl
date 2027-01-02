@@ -1,5 +1,5 @@
 import type { Ctx, GameEvent, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
-import { byId, otherSide, statics, swHeldBy } from '../common/pieces';
+import { byId, defOf, otherSide, statics, swHeldBy } from '../common/pieces';
 import { cornerHexes, cornerOffset, sideHex } from '../common/hexCorners';
 import { adjacentLocs, hexOfLoc, levelOfLoc, locOf, parseLoc, type LocId } from '../common/location';
 import { hexPixel } from '../common/map';
@@ -58,7 +58,7 @@ import { prcVulnerable } from './prc';
  * non-berserk, non-heroic enemy/Melee Personnel unit", the counter stays "until they all leave the Location ..., become
  * berserk/heroic, are eliminated, or are captured" (A7.7), and A7.72 applies "to any non-heroic/non-berserk unit". So such a
  * unit adds nothing to the units a seal needs, keeps no counter alive by staying, and takes none of the effects.
- * Not built: the Japanese exception (G1.62), cellars, Scaling.
+ * Not built: cellars, Scaling.
  */
 
 export const ENC_EXT = 'asl.encirclement';
@@ -508,7 +508,7 @@ export const aslEncirclementModule: RuleModule = {
       ref: 'ASLRB A7.7',
       layer: 900,
       label: '-1 Encircled',
-      when: ({ unit, check }, env) => !!check && check !== 'LLMC' && check !== 'LLTC' && isEncircled(env, unit),
+      when: ({ unit, check }, env) => !!check && check !== 'LLMC' && check !== 'LLTC' && isEncircled(env, unit) && (isBroken(pieceOf(env, unit)) || defOf(env, pieceOf(env, unit)).nationality !== 'ja'), // G1.62
       apply: (v) => v - 1,
     });
     r.contribute({

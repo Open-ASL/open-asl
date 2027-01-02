@@ -1,5 +1,101 @@
 import type { Catalog } from '..';
 
+/** Names supplied by the scenario to the victory clauses. Look them up by their English
+ * value so a custom card can still supply its own label. */
+export const objectiveLabels = {
+  'panels.objective.occupied': 'buildings initially occupied by the Germans',
+  'panels.objective.held': 'Russian initially-held stone buildings',
+  'panels.objective.rowK': 'on/east-of hexrow xK',
+  'panels.objective.controlN9': 'building hex Controlled within 6 hexes of vN9',
+  'panels.objective.artillery': 'Russian ART Gun eliminated',
+  'panels.objective.numberedBuildings': 'building hexes numbered ≥ 8',
+  'panels.objective.chartOne': 'Chart 1',
+  'panels.objective.ruleOne': 'SSR 1',
+  'panels.objective.aa37': '37L AA Gun',
+  'panels.objective.aa40': '40L AA Gun',
+  'panels.objective.buildingsU': 'buildings of hexrows I to P of board U',
+  'panels.objective.hillsV': 'hills of board v',
+  'panels.objective.hillsT': 'hills of board t',
+  'panels.objective.eastX': 'hexes on/east of hexrow X',
+  'panels.objective.factoryX': 'hexes of building X3',
+  'panels.objective.rowBuildings': 'building hexes on/between hexrows N and U',
+  'panels.objective.boardThree': 'on board 3',
+  'panels.objective.stream41': 'buildings south of the stream on board 41',
+  'panels.objective.levelThree': 'level 3 hexes',
+  'panels.objective.esplanade': 'hexes within two hexes of the esplanade',
+  'panels.objective.board41': 'hexes on board 41',
+  'panels.objective.hill621': 'level 3 hexes of Hill 621',
+  'panels.objective.manhole': 'Manhole buildings',
+  'panels.objective.boardW': 'board w hexes numbered 1-5',
+  'panels.objective.boardT': 'board t hexes',
+  'panels.objective.boardT12': 'board t hexes numbered 1-2',
+  'panels.objective.boardX': 'board x hexes',
+  'panels.objective.boardX14': 'board x hexes numbered 1-4',
+  'panels.objective.factoryHexes': 'hexes of building 1X3',
+  'panels.objective.factory': 'building 1X3',
+  'panels.objective.stone': 'stone building hexes on board 3',
+  'panels.objective.summit': 'Level 3 hill hexes on board 2',
+  'panels.objective.boardTwo': 'board 2',
+  'panels.objective.fromEast': 'the east edge of Board 2',
+  'panels.objective.toWest': 'the west edge of Board 4',
+  'panels.objective.numbered': 'hexes numbered ≤ 5 on/between hexrows H–P',
+  'panels.objective.multiStone': 'multi-hex stone buildings on Board 3',
+  'panels.objective.south': 'on or south of 42K',
+  'panels.objective.nonHut': 'non-hut buildings in the Japanese setup area',
+  'panels.objective.axisBuildings': 'Axis building Locations',
+  'panels.objective.americanBuildings': 'American building Locations',
+  'panels.objective.beach': 'Axis units overlooking the beach',
+  'panels.objective.nearN8': 'within 2 hexes of 43N8',
+  'panels.objective.buildingHexes': 'building hexes',
+  'panels.objective.eastRiver': 'east of the river in hexes numbered ≤ 16',
+  'panels.objective.railBridge': 'RR Bridge hexes',
+  'panels.objective.hill': 'hill hexes',
+  'panels.objective.road': 'road hexes',
+  'panels.objective.levelOne': 'Level 1 hexes',
+  'panels.objective.west': 'west of the river',
+  'panels.objective.rail': 'railroad hexes',
+  'panels.objective.bridge': 'bridge hexes',
+  'panels.objective.hilltops': 'hilltops',
+  'panels.objective.hillLevelOne': 'Level 1 hill hexes',
+  'panels.objective.movement': 'MPh',
+  'panels.objective.crewOne': '1-2-7 crew',
+  'panels.objective.crewTwo': '1-2-8 crew',
+  'panels.objective.truck': '3/4 ton truck',
+  'panels.objective.German': 'German',
+  'panels.objective.American': 'American',
+  'panels.objective.Russian': 'Russian',
+  'panels.objective.Italian': 'Italian',
+  'panels.objective.Allied': 'Allied',
+  'panels.objective.Axis': 'Axis',
+  'panels.objective.Greek': 'Greek',
+  'panels.objective.FreeFrench': 'Free French',
+  'panels.objective.British': 'British',
+  'panels.objective.Commonwealth': 'Commonwealth',
+  'panels.objective.Japanese': 'Japanese',
+  'panels.objective.Dutch': 'Dutch',
+  'panels.objective.Polish': 'Polish',
+  'panels.objective.Chinese': 'Chinese',
+  'panels.objective.Canadian': 'Canadian',
+} as const;
+
+export const peopleLabels = {
+  'panels.people.German': 'Germans',
+  'panels.people.American': 'Americans',
+  'panels.people.Russian': 'Russians',
+  'panels.people.Italian': 'Italians',
+  'panels.people.Allied': 'Allies',
+  'panels.people.Axis': 'Axis',
+  'panels.people.Greek': 'Greeks',
+  'panels.people.FreeFrench': 'Free French',
+  'panels.people.British': 'British',
+  'panels.people.Commonwealth': 'Commonwealth',
+  'panels.people.Japanese': 'Japanese',
+  'panels.people.Dutch': 'Dutch',
+  'panels.people.Polish': 'Polish',
+  'panels.people.Chinese': 'Chinese',
+  'panels.people.Canadian': 'Canadians',
+} as const;
+
 /** The English text of the panels (src/panels, but the rules charts). */
 export const panels = {
   /** The group of Rate of Fire choices shown on the map, by its accessible name. */
@@ -599,6 +695,8 @@ export const panels = {
   'panels.stackInspector.caveLocation': 'Cave Location (+2 TEM)',
   'panels.stackInspector.level': 'Level {level}',
   'panels.stackInspector.hill': 'Hill (level {level})',
+  'panels.stackInspector.onBridge': 'On the bridge',
+  'panels.stackInspector.beneathBridge': 'Beneath the bridge',
   'panels.stackInspector.groundLevel': 'Ground level',
 
   /** What a Victory Condition counts, when the card does not name it: "the FP … with a LOS to the hexes". */
@@ -743,6 +841,9 @@ export const panels = {
   'panels.briefing.vcOrCompound': '{a}; or if {b}',
   'panels.briefing.vcOrPart': '{a} or {b}',
   /** A long list of hexes, counted. */
+  'panels.briefing.hillAt': 'hill {hex}',
+  ...objectiveLabels,
+  ...peopleLabels,
   'panels.briefing.vcHexCount': '{n} hexes',
   /**
    * `units` is one of the `vc…Enemy…` phrases; `place` the hexes ("P5, P6"), after `vcBuildingsIn` when only
@@ -755,6 +856,7 @@ export const panels = {
   'panels.briefing.vcUnbrokenEnemyUnits': 'unbroken enemy units',
   'panels.briefing.vcUnbrokenEnemyMmc': 'unbroken enemy MMC',
   'panels.briefing.vcGoodOrderEnemyUnits': 'Good Order enemy units',
+  'panels.briefing.vcGoodOrderNonCrew': 'Good Order enemy MMC other than crews',
   'panels.briefing.vcGoodOrderEnemyMmc': 'Good Order enemy MMC',
   /** Before the hexes of a condition that counts only buildings. */
   'panels.briefing.vcBuildingsIn': 'buildings {place}',
@@ -771,8 +873,20 @@ export const panels = {
   /** `buildings` lists them, each by a hex ("P1 (O3/P1/P2)"). */
   'panels.briefing.vcBuildingsAt': 'the buildings at {buildings}',
   /** Added after a control clause. */
+  'panels.briefing.vcHotelTunnel': 'they control the Golf Hotel and the hidden tunnel exit hex',
+  'panels.briefing.vcCityLimit': 'they leave at most {n} buildings on board 20 in German control (each rowhouse hex counts separately)',
+  'panels.briefing.vcBridge': 'they control at least {n} buildings on board 3 ({cleared} if the bridge is cleared, {destroyed} if it is demolished)',
+  'panels.briefing.vcGunAndArmor': '(add 3 VP per captured German gun and subtract 1 VP per French AFV eliminated, recalled or immobilized)',
+  'panels.briefing.vcArmorAndCrews': '(only AFV and surviving vehicle crews count)',
+  'panels.briefing.vcArmorLosses': 'they eliminate at least {n} enemy AFV',
   'panels.briefing.vcPerEnemyExit': '({n} more for every enemy MMC that exits the map)',
   /** `edge` is an edge's name ("north"). */
+  'panels.briefing.vcExitPlusCvp': 'their VP exited off the {edge} edge plus enemy CVP lost total at least {vp}',
+  'panels.briefing.vcExitMinusCvp': 'their VP exited off the {edge} edge minus their own CVP lost total at least {vp}',
+  'panels.briefing.vcExitNationality': '({nationality} units only)',
+  'panels.briefing.vcPrisonersOnce': '(prisoners count once for CVP)',
+  'panels.briefing.vcIgnored': '(ignore {units})',
+  'panels.briefing.vcCvpWithBuildings': 'they score {cvp} adjusted CVP including {bonus} per qualifying building they control',
   'panels.briefing.vcExitVp': 'they exit {vp} VP off the {edge} edge',
   /** `hexes` lists the exit hexes ("uI10 and/or uQ10"). */
   'panels.briefing.vcExitVpFrom': 'they exit {vp} VP off the {edge} edge from {hexes}',
@@ -1001,6 +1115,14 @@ export const panels = {
   'panels.briefing.sanTitle': 'Sniper Activation Number (ASLRB A14.1)',
   'panels.briefing.san': 'SAN {san}',
   /** The counters a side fields. */
+  'panels.briefing.trench': 'Trench',
+  'panels.briefing.wire': 'Wire',
+  'panels.briefing.ditch': 'Anti-tank ditch',
+  'panels.briefing.roadblock': 'Roadblock',
+  'panels.briefing.pillbox': 'Pillbox',
+  'panels.briefing.foxholes': 'Foxhole capacity',
+  'panels.briefing.mines': 'Mine factors',
+  'panels.briefing.fortifications': 'Fortifications',
   'panels.briefing.counters': '{n} counters',
   /** A force's setup instruction, before its counters. */
   'panels.briefing.forceRule': '{rule}:',
@@ -1131,7 +1253,8 @@ export const panels = {
   'panels.closeCombat.captureChoiceHint':
     'Capture at the Kill Number: click the unit you give up (a squad gives up one HS; ASLRB A20.22).',
   'panels.closeCombat.guardChoiceHint':
-    'Prisoners taken: click the capturing unit that guards them (ASLRB A20.5). The one with most room guards them until you choose.',
+    'Click a highlighted unit to guard the prisoners or keep the current guard (A20.5).',
+  'panels.closeCombat.keepGuard': 'Keep current guard',
   /** Alt text of the Hand-to-Hand counter. */
   'panels.closeCombat.hthAlt': 'H-t-H',
   'panels.closeCombat.hth':

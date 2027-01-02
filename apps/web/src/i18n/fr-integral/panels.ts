@@ -333,11 +333,83 @@ export const panels = {
     'céréales en saison (règle spéciale de scénario) : gêne visuelle, 1½ facteur de mouvement',
   'panels.briefing.grainOpenGround': 'céréales en terrain dégagé',
   'panels.briefing.grainOpenGroundSsr': 'céréales en terrain dégagé (règle spéciale de scénario)',
+  'panels.objective.controlN9': 'hexagone de bâtiment contrôlé à six hexagones ou moins de vN9',
+  'panels.objective.numberedBuildings': 'hexagones de bâtiment de numéro supérieur ou égal à 8',
+  'panels.objective.ruleOne': 'règle spéciale de scénario 1',
+  'panels.objective.aa37': 'canon antiaérien 37L',
+  'panels.objective.aa40': 'canon antiaérien 40L',
+  'panels.objective.eastX': 'hexagones sur la rangée X ou à l’est de celle-ci',
+  'panels.objective.factoryX': 'hexagones du bâtiment X3',
+  'panels.objective.rowBuildings': 'hexagones de bâtiment des rangées N à U incluses',
+  'panels.objective.boardThree': 'sur la carte 3',
+  'panels.objective.stream41': 'bâtiments au sud du ruisseau de la carte 41',
+  'panels.objective.levelThree': 'hexagones de niveau 3',
+  'panels.objective.esplanade': 'hexagones à deux hexagones ou moins de l’esplanade',
+  'panels.objective.board41': 'hexagones de la carte 41',
+  'panels.objective.hill621': 'hexagones de niveau 3 de la colline 621',
+  'panels.objective.boardW': 'hexagones de la carte w numérotés de 1 à 5',
+  'panels.objective.boardT': 'hexagones de la carte t',
+  'panels.objective.boardT12': 'hexagones de la carte t numérotés de 1 à 2',
+  'panels.objective.boardX': 'hexagones de la carte x',
+  'panels.objective.boardX14': 'hexagones de la carte x numérotés de 1 à 4',
+  'panels.objective.factoryHexes': 'hexagones du bâtiment 1X3',
+  'panels.objective.factory': 'hexagones du bâtiment 1X3',
+  'panels.objective.stone': 'hexagones de bâtiment en pierre de la carte 3',
+  'panels.objective.summit': 'hexagones de colline de niveau 3 de la carte 2',
+  'panels.objective.numbered': 'hexagones numérotés de 0 à 5 des rangées H à P incluses',
+  'panels.objective.multiStone': 'bâtiments en pierre de plusieurs hexagones de la carte 3',
+  'panels.objective.axisBuildings': 'emplacement de bâtiment de l’Axe',
+  'panels.objective.americanBuildings': 'emplacement de bâtiment américain',
+  'panels.objective.nearN8': 'hexagones à deux hexagones ou moins de 43N8',
+  'panels.objective.buildingHexes': 'hexagones de bâtiment',
+  'panels.objective.eastRiver': 'à l’est de la rivière dans les hexagones de numéro inférieur ou égal à 16',
+  'panels.objective.railBridge': 'hexagones de pont ferroviaire',
+  'panels.objective.hill': 'hexagones de colline',
+  'panels.objective.road': 'hexagones de route',
+  'panels.objective.levelOne': 'hexagones de niveau 1',
+  'panels.objective.rail': 'hexagones de voie ferrée',
+  'panels.objective.bridge': 'hexagones de pont',
+  'panels.objective.hillLevelOne': 'hexagones de colline de niveau 1',
+  'panels.objective.movement': 'phase de mouvement',
+  'panels.briefing.vcExitPlusCvp':
+    'la somme de leurs points de victoire sortis par le bord {edge} et des points de victoire de pertes ennemies atteint au moins {vp}',
+  'panels.briefing.vcExitMinusCvp':
+    'leurs points de victoire sortis par le bord {edge}, déduction faite de leurs propres points de victoire de pertes, atteignent au moins {vp}',
+  'panels.briefing.vcPrisonersOnce': '(les prisonniers ne comptent qu’une fois dans les points de victoire de pertes)',
+  'panels.briefing.vcCvpWithBuildings':
+    'ils marquent {cvp} points de victoire de pertes après ajustement, dont {bonus} par bâtiment admissible qu’ils contrôlent',
+  'panels.briefing.vcAllLocations':
+    '(tous les emplacements de bâtiment de chaque hexagone, au rez-de-chaussée et aux étages)',
+  'panels.briefing.vcMeleeNeutral': '(aucun camp ne contrôle un hexagone où se déroule une mêlée)',
+  'panels.briefing.vcSquadRatio':
+    'sur la carte, le rapport de leurs équivalents groupe non démoralisés à ceux des {side} est d’au moins {ratio} contre 1 (un demi-groupe ou un équipage compte pour un demi-groupe)',
+  'panels.briefing.vcSquadRatioSquads':
+    'sur la carte, le rapport de leurs groupes de combat non démoralisés à ceux des {side} est d’au moins {ratio} contre 1',
+  'panels.briefing.vcCvpLead': 'ils ont accumulé au moins {margin} points de victoire de pertes de plus que les {side}',
+  'panels.briefing.vcRoadPath':
+    'une suite continue d’hexagones de route relie {from} et {to} sans aucun pion de plusieurs hommes du camp {side} en bon ordre sur ce trajet ni adjacent à celui-ci',
+  'panels.briefing.vcExitAfv':
+    'le nombre de blindés dotés d’un armement principal en état de marche qu’ils font sortir par le bord {edge} atteint au moins {n}',
+  'panels.briefing.vcExitAfvFrom':
+    'le nombre de blindés dotés d’un armement principal en état de marche qu’ils font sortir par le bord {edge} depuis {hexes} atteint au moins {n}',
+  'panels.briefing.vcExitAfvProviso':
+    '(seuls comptent les blindés sortis pendant un tour de joueur où aucun blindé mobile du camp {side} ne se trouve sur {area})',
+  'panels.briefing.vcAfvVpRace':
+    'ils ont plus de points de victoire que les {side}. Chaque camp marque {perAfv} point de victoire par blindé ennemi éliminé, immobilisé ou abandonné et {perExit} points de victoire par blindé ami doté d’un armement principal en état de marche sorti par ses hexagones de sortie ({mine} pour eux, {theirs} pour les {side})',
+  'panels.briefing.vcGunsSilenced':
+    'aucun canon du camp {side} n’est à la fois en état de marche et aux mains d’un équipage en bon ordre',
   'panels.briefing.vcHexCount': '{n} hexagones',
   'panels.briefing.vcEnemyMmc': 'de pions de plusieurs hommes ennemis',
   'panels.briefing.vcUnbrokenEnemyMmc': 'de pions de plusieurs hommes ennemis non démoralisés',
   'panels.briefing.vcGoodOrderEnemyUnits': 'd’unités ennemies en bon ordre',
+  'panels.briefing.vcGoodOrderNonCrew': 'de pions de plusieurs hommes ennemis en bon ordre autres que les équipages',
   'panels.briefing.vcGoodOrderEnemyMmc': 'de pions de plusieurs hommes ennemis en bon ordre',
+  'panels.briefing.vcHotelTunnel': 'ils contrôlent le Golf Hotel et l’hexagone de sortie du tunnel secret',
+  'panels.briefing.vcCityLimit': 'ils laissent au plus {n} bâtiments de la carte 20 sous contrôle allemand (chaque hexagone de maisons mitoyennes compte séparément)',
+  'panels.briefing.vcBridge': 'ils contrôlent au moins {n} bâtiments sur la carte 3 ({cleared} si le pont est dégagé, {destroyed} s’il est détruit)',
+  'panels.briefing.vcGunAndArmor': '(ajouter 3 points de victoire par canon allemand capturé et retrancher 1 point de victoire par véhicule blindé français éliminé, rappelé ou immobilisé)',
+  'panels.briefing.vcArmorAndCrews': '(seuls comptent les véhicules blindés et les équipages de véhicules survivants)',
+  'panels.briefing.vcArmorLosses': 'ils éliminent au moins {n} véhicules blindés ennemis',
   'panels.briefing.vcPerEnemyExit':
     '({n} de plus pour chaque pion de plusieurs hommes ennemi qui sort de la carte)',
   'panels.briefing.vcExitVp': 'ils font sortir {vp} points de victoire par le bord {edge}',
@@ -399,12 +471,12 @@ export const panels = {
   'panels.briefing.vcPerControlledHex':
     'le total {enemy} moins {fp} facteurs de puissance de feu pour chacun de ces hexagones qu’ils contrôlent, sans descendre sous 0',
   'panels.briefing.vcVpTallyAtEnd':
-    'ils ont au moins {vp} points de victoire en fin de partie ({sources})',
+    'leur total de points de victoire atteint au moins {vp} en fin de partie ({sources})',
   'panels.briefing.vcVpTallyAnyTime':
-    'ils ont au moins {vp} points de victoire à tout moment ({sources})',
-  'panels.briefing.vcVpForEach': '{vp} points de victoire pour chaque {label}',
+    'leur total de points de victoire atteint au moins {vp} à tout moment ({sources})',
+  'panels.briefing.vcVpForEach': 'variation de {vp} pour chaque {label}',
   'panels.briefing.vcVpForEachAtEnd':
-    '{vp} points de victoire pour chaque {label} en fin de partie',
+    'variation de {vp} pour chaque {label} en fin de partie',
   'panels.briefing.vcGoodOrderVp':
     'ils ont au moins {vp} points de victoire d’infanterie en bon ordre {place} (un groupe de combat ou un équipage 2 points, un demi-groupe 1, un chef 1 plus 1 par modificateur négatif)',
   'panels.briefing.vcGoodOrderVpLeaders':
@@ -469,8 +541,6 @@ export const panels = {
     'Évasion : glissez ici un prisonnier pour tenter sa chance (en mêlée : pas de test de tâche normal, A20.55)',
   'panels.closeCombat.captureChoiceHint':
     'Capture au facteur de destruction : cliquez sur l’unité que vous cédez (un groupe de combat cède un demi-groupe ; A20.22).',
-  'panels.closeCombat.guardChoiceHint':
-    'Prisonniers faits : cliquez sur l’unité de capture qui les garde (A20.5). Celle qui a le plus de place les garde tant que vous n’avez pas choisi.',
   'panels.closeCombat.hthAlt': 'Corps à corps',
   'panels.closeCombat.hth':
     'Corps à corps (J2.31) : chaque attaque ici utilise les facteurs de destruction rouges tant que dure cette mêlée ; un Gurkha armé, non cloué, qui attaque de l’infanterie a -1 (A25.43).',

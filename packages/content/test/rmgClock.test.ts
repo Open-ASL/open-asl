@@ -16,10 +16,11 @@ describe('turret Rear MG positions from the counter backs', () => {
     expect([rmgSpine(v('ja.ty95hago'), 0), rmgSpine(v('ja.ty89Bchiro'), 0), rmgSpine(v('ja.ty97Bchiha'), 0)]).toEqual([2, 4, 3]);
   });
 
-  it('every imported Rear MG follows the CMG FP: a turret RMG (ASLRB D1.82), the NT KV-2\'s too (Russian Vehicle Note 24)', () => {
+  it('uses turret arcs for printed rear MGs and hull facings for the T-35 aft sub-turret (H Russian Notes 21, 24)', () => {
     const rmgs = Object.values(COUNTERS).filter((d): d is VehicleDef => d.kind === 'vehicle' && d.mg.rmg !== undefined);
     expect(rmgs.length).toBeGreaterThan(0);
-    for (const d of rmgs) expect([d.id, d.rmgMount]).toEqual([d.id, 'turret']);
+    expect(v('ru.T35')).toMatchObject({ mg: { rmg: 2 }, rmgMount: 'hull' });
+    for (const d of rmgs) expect([d.id, d.rmgMount]).toEqual([d.id, d.id === 'ru.T35' ? 'hull' : 'turret']);
   });
 
   it('"MG:VCA only" on an AFV whose only MG is its AAMG restricts that AAMG (ASLRB D1.83; German Vehicle Note P)', () => {

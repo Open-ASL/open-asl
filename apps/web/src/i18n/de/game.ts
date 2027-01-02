@@ -822,18 +822,15 @@ export const game = {
     'Sein heldenhafter -1 gilt für diesen Angriff statt seines Leadership-DRM (ASLRB A15.21, A15.24). Klicke, um stattdessen seine Leadership zu nutzen',
   'game.heatOfBattle.chipLeadershipHint':
     'Sein Leadership-DRM gilt für diesen Angriff. Klicke, um stattdessen seinen heldenhaften -1 zu nutzen: ein heldenhafter Leader darf beides nicht kombinieren (ASLRB A15.21, A15.24)',
-  'game.prisoners.takes':
-    '{guard}: nimmt {units} gefangen; Wachkapazität {used} von {capacity} US# (A20.51)',
-  'game.prisoners.noRoom':
-    '{guard}: kein Platz für einen von ihnen; Wachkapazität {used} von {capacity} US# (A20.51)',
-  'game.prisoners.clickAccept': '{text}. Klicke, um die Kapitulation anzunehmen (A20.21).',
+  'game.prisoners.takes': '{guard} bewacht {units}.',
+  'game.prisoners.clickAccept': 'Klicken, um mit {guard} anzunehmen.',
+  'game.prisoners.chooseGuard': 'Klicken, um einen Bewacher zu wählen.',
   'game.prisoners.enemy': 'Gegner',
-  'game.prisoners.refuse': 'Ablehnen: kein Pardon (A20.3)',
-  'game.prisoners.refuseHint':
-    'Der Stapel wird eliminiert, und Einheiten von {enemy} werden sich dir nie wieder nach der RtPh-Methode ergeben, auch nicht wenn Disrupted (A20.3)',
-  'game.prisoners.free': 'Als unbewaffnet freilassen: {unit}',
-  'game.prisoners.freeHint':
-    'Keine Wache hat Platz für sie: sie wird als unbewaffnete Einheit in ihrer Location freigelassen (A20.21, A20.51)',
+  'game.prisoners.refuse': 'Kapitulation ablehnen',
+  'game.prisoners.refuseTitle': 'Kapitulation ablehnen?',
+  'game.prisoners.refuseHint': 'Die Ablehnung eliminiert die kapitulierenden Einheiten und löst „No Quarter“ aus. Bis zum Spielende werden sich Einheiten der Seite {enemy} dir auf der Flucht nicht mehr ergeben.',
+  'game.prisoners.free': '{unit} unbewaffnet freilassen',
+  'game.prisoners.freeHint': 'Kein Bewacher kann diese Einheit übernehmen. Sie bleibt unbewaffnet in ihrem Hex.',
   'game.prisoners.guard': 'Wache: {guard} · Platz {room} US#',
   'game.prisoners.guardAsNow': 'Wache: {guard} (wie jetzt) · Platz {room} US#',
   'game.prisoners.guardHint':
@@ -1489,9 +1486,9 @@ export const game = {
   'game.humanWave.drop': '{unit}: {sw} fallen lassen',
   'game.humanWave.dropHint':
     'Eine SW fallen zu lassen kostet keine MF: in jedem Impuls erlaubt (ASLRB D14.31)',
-  'game.humanWave.fireHere': 'Jetzt auf diese Menschenwellen-Location feuern',
+  'game.humanWave.fireHere': 'Ziel zu {hex} wechseln',
   'game.humanWave.turnTo':
-    'Zuerst zu {hex} wechseln; die verlassene Location kommt danach wieder an die Reihe (ASLRB D14.32)',
+    'Zuerst zu {hex} wechseln, dann den Angriff wählen. Der Wechsel löst keinen Schuss aus. Die jetzige Location kommt danach wieder an die Reihe (ASLRB D14.32)',
   'game.humanWave.inTurnHint':
     '{hex} kommt der Reihe nach dran: eine Location, die du schon verlassen hast oder zu der du zurückgekehrt bist, wird nicht erneut verlassen (ASLRB D14.32)',
   'game.humanWave.inTurn': '{hex} kommt der Reihe nach dran (ASLRB D14.32)',

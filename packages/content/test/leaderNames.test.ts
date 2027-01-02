@@ -18,6 +18,7 @@ describe('curated leader names', () => {
           ['am.L92', 'American 9-2 leader (Hagan)'],
           ['br.L80', `${scenario.nationalityNames?.br ?? 'British'} 8-0 leader (Ambrose)`],
           ['br.L91', `${scenario.nationalityNames?.br ?? 'British'} 9-1 leader (Sgt Reddell)`],
+          ['ch.L91', 'Chinese 9-1 leader (Lt. Soong)'],
           ['ge.L70', 'German 7-0 leader (Wily)'],
           ['ge.L81', 'German 8-1 leader (Xavier)'],
           ['ge.L91', 'German 9-1 leader (Marell)', 'German 9-1 leader (Obl Stuwahrt)'],

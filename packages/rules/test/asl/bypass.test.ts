@@ -53,6 +53,16 @@ describe('Bypass movement (ASLRB A4.3, A4.31)', () => {
     expect(check(engine, s, { type: 'move.step', to: 'uR3', bypass: ['uR4'] })).toMatch(/Starter Kit/);
   });
 
+  it('forbids Bypass of gully-woods even when the obstacle leaves room along the hexside (A4.3)', () => {
+    const { engine, state } = game([squad(), far], { terrain: { uR3: { terrain: 'woods', features: ['gully'], elevation: -1 } } });
+    const s = start(engine, state);
+    const entries = engine.legalActions(s, 'ge').filter((a) => a.type === 'move.step' && a['to'] === 'uR3');
+    expect(entries.some((a) => !a['bypass'])).toBe(true);
+    expect(entries.some((a) => a['bypass'])).toBe(false);
+    expect(check(engine, s, { type: 'move.step', to: 'uR3', bypass: ['uR4'] })).toMatch(/gully/i);
+    expect(ms(engine, step(engine, s, { to: 'uR3' })).spent['g']).toBe(4);
+  });
+
   it('round a building from the next hex costs one MF for one or two hexsides, and puts the stack at the corner', () => {
     const { engine, state } = game([squad(), far]);
     const s = start(engine, state);

@@ -2,8 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { act as reactAct, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { GE_VS_BR, makeEngine } from '../../../packages/rules/test/fixtures';
-import { StackPeek } from '../src/board/StackPeek';
+import { newGame, scenarioById } from '@asl/content';
+import { CZ_DEF, CZ_DEF_ID } from '@asl/rules';
+import { personnelStack } from '../src/board/stacking';
+import { GE_VS_BR, RU_VS_GE, makeEngine } from '../../../packages/rules/test/fixtures';
+import { StackPeek, stackIn } from '../src/board/StackPeek';
 import { StackInspector } from '../src/panels/StackInspector';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -17,6 +20,30 @@ function rows(el: ReturnType<typeof createElement>, sel: string): string[] {
   reactAct(() => root.unmount());
   return out;
 }
+
+describe('stack views of a mixed stack (A12.11)', () => {
+  it('keeps exposed broken units above a real concealment counter on the board and in the inspector (A12.11)', () => {
+    const { engine, state } = makeEngine({
+      scenario: RU_VS_GE,
+      counters: { [CZ_DEF_ID]: CZ_DEF },
+      pieces: [
+        { id: 'a', def: 'ru.447', side: 'ru', hex: 'yK5', tags: { broken: true, dm: true } },
+        { id: 'c', def: 'ru.L91', side: 'ru', hex: 'yK5', tags: { concealed: true } },
+        { id: 'q', def: CZ_DEF_ID, side: 'ru', hex: 'yK5' },
+        { id: 'g', def: 'ge.467', side: 'ge', hex: 'yK8' },
+      ],
+    });
+    const env = engine.env(state);
+    const here = Object.values(state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === 'yK5');
+    expect(personnelStack(env, here).map((p) => p.id)).toEqual(['c', 'q', 'a']);
+    expect(stackIn(env, 'yK5').map(({ piece }) => piece.id)).toEqual(['a', 'q', 'c']);
+    const list = rows(createElement(StackInspector, { env, hex: 'yK5', selected: new Set(), onToggle: () => {} }), '.pieces > li');
+    expect(list).toHaveLength(3);
+    expect(list[0]).toMatch(/broken/i);
+    expect(list[1]).toContain('?');
+    expect(list[2]).toMatch(/9-1/);
+  });
+});
 
 /*
  * SW were once listed under the unit carrying them. A SW belongs to the unit beneath it
@@ -84,4 +111,20 @@ describe('a SMC-held Gun in a stack of two leaders', () => {
     const list = rows(createElement(StackInspector, { env: one.engine.env(one.state), hex: 'yK5', selected: new Set(), onToggle: () => {} }), '.pieces > li');
     expect(list.some((n) => /held by/.test(n))).toBe(false);
   });
+});
+
+it('distinguishes the bridge deck from the stream below it in both stack views (B6.4)', () => {
+  const { engine, state } = newGame(scenarioById('asl-classic-t2')!, 'bridge');
+  const hex = '22K2';
+  const car = Object.values(state.pieces).find((p) => p.defId === 'ge.psw2342')!;
+  const tank = Object.values(state.pieces).find((p) => p.defId === 'ru.T70')!;
+  const env = engine.env({ ...state, pieces: { ...state.pieces,
+    [car.id]: { ...car, loc: { kind: 'hex', hex } },
+    [tank.id]: { ...tank, loc: { kind: 'hex', hex, sub: 'beneath' } },
+  } });
+  const panel = createElement(StackInspector, { env, hex, selected: new Set(), onToggle: () => {} });
+  expect(rows(panel, 'h3').join()).not.toMatch(/story/i);
+  expect(rows(panel, '.loc-head')).toEqual(['On the bridge', 'Beneath the bridge']);
+  const peek = createElement(StackPeek, { env, hex, at: { x: 10, y: 10 }, bounds: { w: 800, h: 600 } });
+  expect(rows(peek, '.loc-head')).toEqual(['On the bridge', 'Beneath the bridge']);
 });

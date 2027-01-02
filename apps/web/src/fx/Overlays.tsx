@@ -63,8 +63,14 @@ interface GameOverProps {
   awards?: MatchAwards | null;
 }
 
-export function GameOver({ winner, reason, decidedBy = [], sideName, onLobby, lobbyLabel = t('fx.overlays.backToLobby'), onReview, aar = null, awards = null }: GameOverProps) {
+export function AarButton({ aar }: { aar: AarCue }) {
   const navigate = useNavigate();
+  if (aar.kind === 'none') return null;
+  if (aar.kind === 'pending') return <button disabled>{t('fx.overlays.preparingReport')}</button>;
+  return <button onClick={() => navigate(aar.href)}>{t('fx.overlays.aar')}</button>;
+}
+
+export function GameOver({ winner, reason, decidedBy = [], sideName, onLobby, lobbyLabel = t('fx.overlays.backToLobby'), onReview, aar = null, awards = null }: GameOverProps) {
   return (
     <div className={`gameover ${winner ? `side-${winner}` : ''}`}>
       <div className="box">
@@ -85,8 +91,7 @@ export function GameOver({ winner, reason, decidedBy = [], sideName, onLobby, lo
           <button className="primary" onClick={onLobby}>
             {lobbyLabel}
           </button>
-          {aar?.kind === 'link' && <button onClick={() => navigate(aar.href)}>{t('fx.overlays.aar')}</button>}
-          {aar?.kind === 'pending' && <button disabled>{t('fx.overlays.preparingReport')}</button>}
+          {aar && <AarButton aar={aar} />}
           <button onClick={onReview}>{t('fx.overlays.review')}</button>
         </div>
         {awards && (awards.earned.length > 0 || awards.advanced.length > 0) && <MatchAwardsNote awards={awards} />}

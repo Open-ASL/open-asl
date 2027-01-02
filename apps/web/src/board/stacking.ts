@@ -1,5 +1,5 @@
 import type { Piece, QueryEnv } from '@asl/engine';
-import { UNINSPECTED, UNKNOWN_DEF_ID, byId, stackOrder, vehicle as vehicleDef } from '@asl/rules';
+import { UNINSPECTED, UNKNOWN_DEF_ID, byId, isCz, stackOrder, vehicle as vehicleDef } from '@asl/rules';
 
 /**
  * The personnel and vehicles of a hex, bottom to top, side by side. A side's Infantry lie beneath its vehicle: only
@@ -12,12 +12,29 @@ import { UNINSPECTED, UNKNOWN_DEF_ID, byId, stackOrder, vehicle as vehicleDef } 
  * concealed stack sits on top of its "?", not among the concealed units where it would look concealed.
  */
 export function personnelStack(env: QueryEnv, people: Piece[], selected?: ReadonlySet<string>): Piece[] {
-  return [...new Set(people.map((p) => p.side))].sort().flatMap((side) => {
+  return stacksBySide(env, people, selected).flat();
+}
+
+/** Both inspectors list each side from the top down, with any prisoners and passengers above their unit. */
+export function inspectionStack(env: QueryEnv, people: Piece[]): Piece[] {
+  const s = env.state;
+  return stacksBySide(env, people)
+    .flatMap((stack) => stack.reverse())
+    // Full ASL: a Guard's prisoners directly above it (ASLRB A20.5).
+    .flatMap((p) => [...Object.values(s.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === p.id).sort((a, b) => (a.id < b.id ? -1 : 1)), p])
+    // Full ASL: a vehicle's Passengers, and the weapons lying in it, directly above it (ASLRB D6.3, D6.31).
+    .flatMap((p) => [...Object.values(s.pieces).filter((x) => x.loc.kind === 'aboard' && x.loc.by === p.id).sort((a, b) => (a.id < b.id ? 1 : -1)), p]);
+}
+
+function stacksBySide(env: QueryEnv, people: Piece[], selected?: ReadonlySet<string>): Piece[][] {
+  return [...new Set(people.map((p) => p.side))].sort().map((side) => {
     const mine = people.filter((p) => p.side === side);
     // A stack this seat may not inspect (full ASL A12.16): its stand-in is the counters beneath everything shown.
     const uninspected = mine.filter((p) => p.defId === UNKNOWN_DEF_ID && p.tags[UNINSPECTED] === true);
-    const standIns = mine.filter((p) => p.defId === UNKNOWN_DEF_ID && p.tags[UNINSPECTED] !== true);
-    const known = mine.filter((p) => p.defId !== UNKNOWN_DEF_ID);
+    // The owner sees actual concealment counters, the opponent sees stand-ins.
+    // Both belong above concealed units and below Known units (A12.11).
+    const covers = mine.filter((p) => isCz(p) || (p.defId === UNKNOWN_DEF_ID && p.tags[UNINSPECTED] !== true)).sort(byId);
+    const known = mine.filter((p) => p.defId !== UNKNOWN_DEF_ID && !isCz(p));
     const under = (p: Piece) => p.tags['concealed'] === true || p.tags['hip'] === true;
     const isVehicle = (p: Piece) => !!vehicleDef(env, p);
     const wrecks = known.filter((p) => isVehicle(p) && p.tags['wreck']).sort(byId);
@@ -28,7 +45,7 @@ export function personnelStack(env: QueryEnv, people: Piece[], selected?: Readon
       ...wrecks,
       ...infantry.filter(under),
       ...vehicles.filter(under),
-      ...standIns,
+      ...covers,
       ...infantry.filter((p) => !under(p)),
       ...vehicles.filter((p) => !under(p)),
     ];

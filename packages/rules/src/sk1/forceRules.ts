@@ -1,5 +1,5 @@
 import type { Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
-import { otherSide, personnelAt, statics } from '../common/pieces';
+import { defOf, otherSide, personnelAt, statics } from '../common/pieces';
 import type { UnitQuality } from '../common/statics';
 import { mmc, pieceOf, smc } from './status';
 
@@ -112,6 +112,7 @@ export function targetThDrm(env: QueryEnv, side: SideId, hex: string): number {
 
 export const CAPTURED_USE_EXEMPT_MODULE = 'captured-use-exempt';
 export interface CapturedUseExemptParams {
+  nationality?:string;
   side: SideId;
   /** The captured weapons concerned, e.g. ['it.AR75s_n9']. */
   defs: string[];
@@ -126,7 +127,7 @@ export function capturedUseExempt(env: QueryEnv, weapon: PieceId, firer: PieceId
   const f = firer ? env.state.pieces[firer] : undefined;
   if (!g) return false;
   return paramsOf<CapturedUseExemptParams>(env, CAPTURED_USE_EXEMPT_MODULE).some(
-    (q) => q.side === g.side && q.defs.includes(g.defId) && (!q.crewsOnly || (!!f && mmc(env, f)?.kind === 'crew')),
+    (q) => q.side === g.side && q.defs.includes(g.defId) && (!q.nationality || (!!f && defOf(env,f).nationality === q.nationality)) && (!q.crewsOnly || (!!f && mmc(env, f)?.kind === 'crew')),
   );
 }
 

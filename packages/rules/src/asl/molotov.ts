@@ -38,6 +38,7 @@ import { ecDrm } from './wind';
 
 export const MOLOTOV_MODULE = 'molotov';
 export interface MolotovParams {
+  forces?: string[];
   /** The side with MOL capability; every side when left out. */
   side?: SideId;
   rule?: string;
@@ -115,6 +116,12 @@ export const molNeed = (drm: number) => MOL_CHECK_NEED - drm;
  */
 export function molThrowerIllegal(env: QueryEnv, unit: PieceId, mode: FireMode, side: SideId): string | null {
   if (!molCapable(env, side)) return 'This side has no Molotov Cocktails (ASLRB A22.61: by special rule only)';
+  const sc = statics(env).scenario;
+  const group = sc.forces[Number(env.state.pieces[unit]?.tags['force'])]?.id;
+  if (!sc.ssr.some(s => {
+    const rule = s.params as MolotovParams | undefined;
+    return s.module === MOLOTOV_MODULE && (!rule?.side || rule.side === side) && (!rule?.forces || rule.forces.includes(group ?? ''));
+  })) return 'This force has no MOL capability';
   const p = env.state.pieces[unit];
   if (!p || p.side !== side) return `${unit} is not yours`;
   if (p.loc.kind !== 'hex') return `${unit} is not on the map`;

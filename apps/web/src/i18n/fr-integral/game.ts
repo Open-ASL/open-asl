@@ -560,14 +560,6 @@ export const game = {
     'Son -1 héroïque s’applique à cette attaque au lieu de son modificateur de commandement (A15.21, A15.24). Cliquez pour utiliser plutôt son commandement',
   'game.heatOfBattle.chipLeadershipHint':
     'Son modificateur de commandement s’applique à cette attaque. Cliquez pour utiliser plutôt son -1 héroïque : un chef héroïque ne peut pas cumuler les deux (A15.21, A15.24)',
-  'game.prisoners.takes':
-    '{guard} : capture {units} ; capacité de garde {used} sur {capacity} (taille d’unité, A20.51)',
-  'game.prisoners.noRoom':
-    '{guard} : aucune place pour ces prisonniers ; capacité de garde {used} sur {capacity} (taille d’unité, A20.51)',
-  'game.prisoners.refuseHint':
-    'La pile est éliminée, et les unités du camp {enemy} ne se rendront plus jamais à vous par la méthode de la phase de déroute, même désorganisées (A20.3)',
-  'game.prisoners.freeHint':
-    'Aucun gardien n’a de place pour elle : elle est libérée comme unité désarmée dans son emplacement (A20.21, A20.51)',
   'game.prisoners.guard': 'Gardien : {guard} · place {room} (taille d’unité)',
   'game.prisoners.guardAsNow': 'Gardien : {guard} (actuel) · place {room} (taille d’unité)',
   'game.prisoners.guardHint':
@@ -1086,9 +1078,9 @@ export const game = {
   'game.humanWave.optionHint': 'Sa seule action pendant cette impulsion (A25.232)',
   'game.humanWave.dropHint':
     'Abandonner une arme de soutien ne coûte aucun facteur de mouvement : permis pendant n’importe quelle impulsion (D14.31)',
-  'game.humanWave.fireHere': 'Tirer maintenant sur cet emplacement de la vague humaine',
+  'game.humanWave.fireHere': 'Changer de cible pour {hex}',
   'game.humanWave.turnTo':
-    'Passer d’abord à {hex} ; l’emplacement que vous quittez reviendra après lui (D14.32)',
+    'Passez à {hex} avant de choisir votre attaque. Ce changement ne déclenche aucun tir. L’emplacement actuel reviendra ensuite (D14.32)',
   'game.humanWave.inTurnHint':
     '{hex} vient à son tour : un emplacement déjà quitté, ou retrouvé, ne se quitte pas une seconde fois (D14.32)',
   'game.humanWave.inTurn': '{hex} vient à son tour (D14.32)',

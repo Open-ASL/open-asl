@@ -490,6 +490,15 @@ input[type='checkbox'] { accent-color: var(--brass); width: 16px; height: 16px; 
   font-family: var(--font-head); font-size: 11px; text-transform: uppercase; letter-spacing: 0.2em; font-weight: 700; color: var(--side);
 }
 .decision .who::before { content: ''; width: 8px; height: 8px; background: var(--side); border-radius: 50%; box-shadow: 0 0 8px var(--side); animation: blink 1.6s steps(10, jump-none) infinite; }
+.surrender-panel { display: grid; gap: 7px; }
+.surrender-panel h3 { margin: 6px 0 1px; }
+.surrender-guard { display: flex; align-items: center; gap: 10px; padding: 6px 10px; min-height: 48px; text-align: left; }
+.surrender-guard img { width: 34px; height: 34px; border-radius: 3px; }
+.surrender-unit { flex: 1; font: 600 15px/1.25 var(--font-body); text-transform: none; letter-spacing: normal; }
+.surrender-unit span { margin-left: 6px; font: 500 12px var(--font-mono); color: var(--muted); }
+.surrender-unit small { display: block; font-weight: 400; }
+.surrender-guard strong { color: var(--brass-hi); font-weight: 500; }
+.surrender-refuse { justify-self: start; margin-top: 3px; padding: 10px 5px; color: #ff9389; }
 .composer { display: grid; gap: 10px; }
 .composer .row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .composer .row b { text-align: right; }

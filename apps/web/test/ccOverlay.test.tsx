@@ -17,6 +17,7 @@ function closeCombat(dice = [1, 2, 2, 1, 6, 6, 6, 6], tables?: Partial<Tables>) 
   const { engine, state } = makeEngine({
     startPhase: 'APh',
     dice,
+    counters: { 'am.336g': { id: 'am.336g', nationality: 'am', kind: 'squad', quality: 'G', fp: 3, range: 3, morale: 6, brokenMorale: 6, selfRally: false, assaultFire: false, elrExempt: false } },
     ...(tables ? { tables } : {}),
     pieces: [
       { id: 'a1', def: 'am.747', side: 'am', hex: 'yN5' },
@@ -62,6 +63,53 @@ afterEach(() => {
   reactAct(() => root?.unmount());
   root = null;
   vi.useRealTimers();
+});
+
+it.each([
+  ['asl.guardChoice', { loc: 'yO5', candidates: ['a1'], units: ['g1'] }, { type: 'prisoners.chooseGuard', to: 'a1' }],
+  ['asl.captureChoice', { hex: 'yO5', units: ['a1'] }, { type: 'capture.choose', unit: 'a1' }],
+] as const)('accepts a click on a non-draggable counter for %s (A20.5, A20.22)', (kind, data, order) => {
+  const { engine, before } = closeCombat();
+  const decision = { ...engine.currentDecision(before)!, kind, owner: 'am', data };
+  const run = vi.fn(() => null);
+  reactAct(() => root!.render(createElement(CloseCombat, {
+    env: engine.env(before), log: [], decision, owner: 'am', waitingOn: undefined, resolving: false,
+    sideName: (s) => s ?? '', run, check: () => null, plain: (m) => m ?? null, animate: false,
+  })));
+  const choice = host.querySelector<HTMLButtonElement>('.cc-unit.choose[data-cc-unit="a1"]')!;
+  reactAct(() => choice.click());
+  expect(run).toHaveBeenCalledExactlyOnceWith(order);
+});
+
+it('can confirm the current guard from the Close Combat footer (A20.5)', () => {
+  const { engine, before } = closeCombat();
+  const held = { ...before.pieces['g1']!, loc: { kind: 'guarded' as const, by: 'a1' } };
+  const env = engine.env({ ...before, pieces: { ...before.pieces, g1: held } });
+  const decision = { ...engine.currentDecision(before)!, kind: 'asl.guardChoice', owner: 'am', data: { loc: 'yO5', candidates: ['a1'], units: ['g1'] } };
+  const run = vi.fn(() => null);
+  reactAct(() => root!.render(createElement(CloseCombat, {
+    env, log: [], decision, owner: 'am', waitingOn: undefined, resolving: false,
+    sideName: (s) => s ?? '', run, check: () => null, plain: (m) => m ?? null, animate: false,
+  })));
+  const button = host.querySelector<HTMLButtonElement>('.cc-foot button.primary')!;
+  expect(button.textContent).toBe('Keep current guard');
+  reactAct(() => button.click());
+  expect(run).toHaveBeenCalledExactlyOnceWith({ type: 'prisoners.chooseGuard', to: 'a1' });
+});
+
+it('offers each rearm counter inside Close Combat when the choice names only the unit (A20.551)', () => {
+  const { engine, before } = closeCombat();
+  const decision = { ...engine.currentDecision(before)!, kind: 'asl.rearmChoice', owner: 'am', data: { unit: 'a1', options: ['am.536', 'am.336g'] } };
+  const run = vi.fn(() => null);
+  reactAct(() => root!.render(createElement(CloseCombat, {
+    env: engine.env(before), log: [], decision, owner: 'am', waitingOn: undefined, resolving: false,
+    sideName: (s) => s ?? '', run, check: () => null, plain: (m) => m ?? null, animate: false,
+  })));
+  const choices = [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Rearm as'));
+  expect(choices).toHaveLength(2);
+  expect(choices[0]!.textContent).toContain('broken morale 6');
+  reactAct(() => choices[1]!.click());
+  expect(run).toHaveBeenCalledWith({ type: 'prisoners.rearmAs', unit: 'a1', def: 'am.336g' });
 });
 
 /** Each side's result card: whether it shows dice, its text, and the units it attacks. */

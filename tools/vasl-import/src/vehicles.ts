@@ -265,6 +265,9 @@ export function parseVehicleInfo(info: string): { cs?: number; csRed?: boolean; 
     // the Komsomolets' and the Aerosans' arcs and Stun notes, a pointer to the MA's Multi-Applicable Note ("*MAVN:CC", the
     // Churchill VII's).
     else if (/^(?:MG:\s*)?\d+MA(?:\[red\])?&\d+(?:\[\/red\])?(?:&\d+)?$/.test(tok) || /^\[\d+\]TH\+$/.test(tok) || /^Blk TH#/.test(tok) || /^Pas CE; \+1 VCA$/.test(tok) || /^(?:R\/S |R)VCA & Aerial NA$/.test(tok) || /^Stun=Recall CE\/FP NA$/.test(tok) || /^\*MAVN:\s*[A-Z]{1,2}$/.test(tok)) note(tok);
+    // U.S. TDs receive APCR in the ETO from August 1944, A6 in 1945.
+    else if (tok === 'A^E^5^A4^/6^5') rest.push('A5^A4^/6^5^');
+    else if (['AAMG:TCA only', 'CE:+1RT', '4MA[red]&4&4[/red]', 'MA:12.7(a)', 'MA:MMG(a)'].includes(tok)) note(tok);
     else if (gunInfoToken(tok)) rest.push(tok);
     else unknown.push(tok);
   }

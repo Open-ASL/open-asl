@@ -1,7 +1,7 @@
 import type { Ctx, GameEvent, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { byId, defOf, statics } from '../common/pieces';
 import { RP, type FieldPromotionFn } from '../sk1/rally';
-import { pieceOf, setTags } from '../sk1/status';
+import { isGoodOrder, pieceOf, setTags } from '../sk1/status';
 
 /**
  * Fanaticism (ASLRB A10.8, A.18, A1.32, A7.9, A11.6, A15.3, A19.12).
@@ -31,6 +31,8 @@ export interface FanaticParams {
    * hex of the building, each of its levels): the unit is Fanatic while it stands in one of them, and not elsewhere. A
    * prisoner is never in a hex of its own (it is above its Guard, A20.5), so never Fanatic by it.
    */
+  leaderNationality?: string;
+  leaderDrm?: number;
   hexes?: HexId[];
   rule?: string;
 }
@@ -43,7 +45,10 @@ const paramsOf = (env: QueryEnv): FanaticParams[] =>
     .map((s) => s.params as unknown as FanaticParams);
 
 /** Whether the scenario makes a unit of this side and counter type Fanatic. */
-export const fanaticBySsr = (env: QueryEnv, side: SideId, defId: string): boolean => paramsOf(env).some((q) => !q.hexes && q.side === side && (!q.defs || q.defs.includes(defId)));
+export const fanaticBySsr = (env: QueryEnv, side: SideId, defId: string): boolean =>
+  paramsOf(env).some(
+    (q) => !q.hexes && q.leaderDrm === undefined && !q.leaderNationality && q.side === side && (!q.defs || q.defs.includes(defId)),
+  );
 
 /** Whether a "while in" SSR makes `p` Fanatic where it stands now (Personnel in one of its hexes). */
 const fanaticHere = (env: QueryEnv, p: Piece): boolean => {
@@ -51,7 +56,27 @@ const fanaticHere = (env: QueryEnv, p: Piece): boolean => {
   const k = defOf(env, p).kind;
   if (k !== 'squad' && k !== 'hs' && k !== 'crew' && k !== 'leader') return false;
   const hex = p.loc.hex;
-  return paramsOf(env).some((q) => !!q.hexes && q.side === p.side && (!q.defs || q.defs.includes(p.defId)) && q.hexes.includes(hex));
+  return paramsOf(env).some((q) => {
+    if (q.side !== p.side || (q.defs && !q.defs.includes(p.defId))) return false;
+    if (q.hexes) return q.hexes.includes(hex);
+    if (!q.leaderNationality && q.leaderDrm === undefined) return false;
+    return Object.values(env.state.pieces).some((l) => {
+      if (
+        l.side !== p.side ||
+        l.loc.kind !== 'hex' ||
+        l.loc.hex !== hex ||
+        (l.loc.level ?? 0) !== (p.loc.kind === 'hex' ? (p.loc.level ?? 0) : 0)
+      )
+        return false;
+      const d = defOf(env, l);
+      return (
+        d.kind === 'leader' &&
+        (!q.leaderNationality || d.nationality === q.leaderNationality) &&
+        d.leadership <= (q.leaderDrm ?? 99) &&
+        isGoodOrder(env, l)
+      );
+    });
+  });
 };
 
 export const aslFanaticModule: RuleModule = {
@@ -71,13 +96,20 @@ export const aslFanaticModule: RuleModule = {
     });
     // "While in" the SSR's hexes: the tag follows each unit as it is placed, moves, is Replaced or taken prisoner.
     const follow = (ctx: Ctx) => {
-      if (!paramsOf(ctx).some((q) => q.hexes)) return;
+      if (!paramsOf(ctx).some((q) => q.hexes || q.leaderNationality || q.leaderDrm !== undefined)) return;
       for (const p of Object.values(ctx.state.pieces).sort(byId)) {
         const want = fanaticHere(ctx, p);
         if (want !== (p.tags[FANATIC_HERE] === true)) setTags(ctx, p.id, { [FANATIC_HERE]: want ? true : null });
       }
     };
     for (const event of ['piece.moved', 'piece.created', 'piece.replaced']) r.on({ id: `asl.fanatic.here.${event}`, event, handler: (ctx) => follow(ctx) });
+    r.on<{ tags: Record<string, unknown> }>({
+      id: 'asl.fanatic.leader',
+      event: 'piece.tagged',
+      handler(ctx, ev) {
+        if (!(FANATIC_HERE in ev.payload.tags) && paramsOf(ctx).some((q) => q.leaderDrm !== undefined || q.leaderNationality)) follow(ctx);
+      },
+    });
     // A SMC created from a Fanatic MMC is also Fanatic (A10.8).
     r.procedure<FieldPromotionFn>(RP.fieldPromotion, (next) => (ctx, unit, morale, opts) => {
       const fanatic = ctx.state.pieces[unit] ? isFanatic(pieceOf(ctx, unit)) : false;

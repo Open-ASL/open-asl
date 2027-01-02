@@ -214,7 +214,7 @@ export const CAMPAIGNS: { id: string; name: string; pacific?: true }[] = [
 
 export const ARMY_NAMES: Record<string, string> = {
   american: 'Americans', german: 'Germans', russian: 'Russians', british: 'British', canadian: 'Canadians',
-  'free-french': 'Free French', italian: 'Italians', greek: 'Greeks', dutch: 'Dutch', japanese: 'Japanese',
+  'free-french': 'Free French', italian: 'Italians', greek: 'Greeks', dutch: 'Dutch', polish: 'Poles', japanese: 'Japanese',
 };
 
 const AXIS = new Set(['german', 'italian', 'japanese']);

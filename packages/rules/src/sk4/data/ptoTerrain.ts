@@ -14,6 +14,17 @@ export const PTO_TERRAIN: Record<string, TerrainDef> = {
   jungle: { id: 'jungle', name: 'Dense Jungle', mf: 2, tem: 2, los: 'obstacle', openGround: false, inherent: true, routShelter: true, rallyCover: true, height: 1, concealment: true, airBursts: true, mortarTem: -1, stackingSe: 2, noMultiHexFg: true, recoveryDrm: 2, ambushAttackerDrm: 1 },
   'jungle-light': { id: 'jungle-light', name: 'Light Jungle', mf: 2, tem: 1, los: 'obstacle', openGround: false, routShelter: true, rallyCover: true, height: 1, concealment: true, airBursts: true, recoveryDrm: 2, ambushAttackerDrm: 1 },
   bamboo: { id: 'bamboo', name: 'Bamboo', mf: 2, tem: 1, los: 'obstacle', openGround: false, inherent: true, ambush: true, height: 1, concealment: true, heTem: -1, stackingSe: 2, noMultiHexFg: true, recoveryDrm: 2, ambushAttackerDrm: 1, allMf: true },
+  // AP5 SSR 2. Hemp uses the Bamboo rules with a fixed entry cost and normal +1 TEM.
+  hemp: { id:'hemp', name:'Hemp Plantation', mf:3, tem:1, los:'obstacle', openGround:false, inherent:true, ambush:true, height:1, concealment:true, stackingSe:2,noMultiHexFg:true,recoveryDrm:2,ambushAttackerDrm:1 },
+  beach: { ...SK1_TERRAIN.open!, id: 'beach', name: 'Hard Sand Beach' },
+  'ocean-deep': { ...SK1_TERRAIN.open!, id: 'ocean-deep', name: 'Deep Ocean', mf: Infinity, waterObstacle: 'ocean' },
+  'ocean-shallow': { ...SK1_TERRAIN.open!, id: 'ocean-shallow', name: 'Shallow Ocean', mf: 3, noMultiHexFg: true },
+  // B7, B12.7, B17 and B18. The runway penalty is per unarmored target.
+  runway: { ...SK1_TERRAIN.open!, id:'runway', name:'Runway' },
+  vineyard: { ...SK1_TERRAIN.brush!, id:'vineyard',name:'Vineyard', inherent:true,concealment:true },
+  crag: { id:'crag',name:'Crag', mf:2,tem:1, los:'hindrance',openGround:false,inherent:true,concealment:true },
+  graveyard: { id:'graveyard',name:'Graveyard',mf:1,tem:1,los:'hindrance',openGround:false,inherent:true,concealment:true },
+  olive: { ...SK1_TERRAIN.orchard!, id:'olive',name:'Olive Grove',mf:2,tem:1,obstacleBetweenLevels:true },
   palm: { id: 'palm', name: 'Palm Trees', mf: 1, tem: 0, los: 'hindrance', openGround: false, inherent: true, concealment: true, obstacleBetweenLevels: true },
   kunai: { id: 'kunai', name: 'Kunai', mf: 2, tem: 0, los: 'hindrance', openGround: false, ambush: true, concealment: true, noMultiHexFg: true, recoveryDrm: 2, ambushAttackerDrm: 1 },
   hut: { id: 'hut', name: 'Hut', mf: 2, tem: 1, los: 'hindrance', openGround: false, routShelter: true, rallyCover: true, height: 1, concealment: true, artHindrance: true, building: true },

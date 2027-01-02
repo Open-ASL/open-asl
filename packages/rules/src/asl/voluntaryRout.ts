@@ -1,4 +1,6 @@
 import type { RuleModule } from '@asl/engine';
+import { pieceOf } from '../sk1/status';
+import { isBerserk, isLeaderUnit } from './heatOfBattle';
 import { ppCarried } from '../sk1/movement';
 
 /*
@@ -29,10 +31,15 @@ export const aslVoluntaryRoutModule: RuleModule = {
       },
     });
     r.contribute({
-      id: 'asl.voluntaryRout.portage',
+      id: 'asl.voluntaryRout.escort',
       query: 'rout.escortIllegal',
       ref: 'ASLRB A10.711, A4.42',
-      apply: (v, { leader }, env) => v ?? (ppCarried(env, leader) > 2 ? `${leader} carries more than two PP, more than a SMC may ever portage (ASLRB A4.42): he cannot rout with the unit (A10.711)` : null),
+      apply(v, { leader }, env) {
+        if (v) return v;
+        const p = pieceOf(env, leader);
+        if (!isLeaderUnit(env, p) || isBerserk(p)) return `${leader} cannot rout with the unit: a non-berserk leader is required (ASLRB A10.711, A15.2)`;
+        return ppCarried(env, leader) > 2 ? `${leader} carries more than two PP, more than a SMC may ever portage (ASLRB A4.42): he cannot rout with the unit (A10.711)` : null;
+      },
     });
   },
 };

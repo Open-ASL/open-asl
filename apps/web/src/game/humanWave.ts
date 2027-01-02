@@ -461,7 +461,7 @@ export function hwWindowEntry(env: QueryEnv, hex: HexId, legal: Action[]): HwEnt
   const why = offer ? null : plain(env, hwWindowIllegal(env, loc));
   const tpbf = why && /mandatory TPBF/.test(why) ? why : null;
   return {
-    label: t('game.humanWave.fireHere'),
+    label: t('game.humanWave.fireHere', { hex: hexName(env, loc) }),
     hint: offer ? t('game.humanWave.turnTo', { hex: hexName(env, loc) }) : (tpbf ?? t('game.humanWave.inTurnHint', { hex: hexName(env, loc) })),
     action: offer,
     disabled: offer ? null : (tpbf ?? t('game.humanWave.inTurn', { hex: hexName(env, loc) })),

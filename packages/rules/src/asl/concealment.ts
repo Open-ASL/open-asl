@@ -5,7 +5,7 @@ import { hexOfLoc, locKey, locOf, locationAt, locationsOf, parseLoc, type LocId 
 import { UNKNOWN_DEF_ID, type UnknownDef } from '../common/statics';
 import { FP, areaFireColumn, type ApplyResultFn, type FireAttackCtx } from '../sk1/fire';
 import { hasLos, isVisibleTo, knownEnemyAt } from '../sk1/known';
-import { FIRST_FIRE, MOVE_ENTER, MOVE_ENTERED, MOVE_FINISH, type MoveEnteredFn, moveInternals, moveState, type MoveEnterFn, type MoveFinishFn, type MoveState } from '../sk1/movement';
+import { FIRST_FIRE, MOVE_CANCELLED_EVENT, MOVE_ENTER, MOVE_ENTERED, MOVE_FINISH, type MoveEnteredFn, moveInternals, moveState, type MoveEnterFn, type MoveFinishFn, type MoveState } from '../sk1/movement';
 import { OFFBOARD_SETUP_DECISION, SETUP_PLACED, placementHexes, type SetupAction, type SetupPlacedFn } from '../sk1/scenario';
 import { P as MP, type CasualtyFn } from '../sk1/morale';
 import { ROUT_ENDING, ROUT_ENTER, ROUT_START_SIDE, type RoutEndingFn, type RoutEnterFn, type RoutStartSideFn } from '../sk1/rout';
@@ -30,7 +30,7 @@ import { revealGun } from '../sk2/guns';
 import { hiddenActs, revealUnit } from '../sk2/hip';
 import { CZ_START_ANSWER, CZ_WINDOW, askCzWindow, type CzChoice, type CzStartAnswerFn, type CzWindowData } from './czWindow';
 import { locationHindrance, ovrEnter, ovrIllegal, ovrTarget } from './infantryOvr';
-import { concealmentTerrainAt, isPillboxLoc, minefieldAt } from './fortifications';
+import { jungleHip, concealmentTerrainAt, isPillboxLoc, minefieldAt } from './fortifications';
 import { usNumber } from './prisoners';
 import { isLax, isStealthy } from './stealth';
 import { noteOriginalDr } from '../common/dice';
@@ -877,6 +877,8 @@ export function czTerrainFor(env: QueryEnv, p: Piece, loc: LocId, from?: LocId, 
 
 /** The Table's gain Case for a unit (A12.121): [NA], a Case needing the Concealment dr (I, K), or none needed (J). */
 export function gainCase(env: QueryEnv, p: Piece): 'na' | 'dr' | 'free' {
+  // G13.4212. The shallow ocean at Gela offers no daytime concealment gain.
+  if (p.loc.kind === 'hex' && statics(env).map.hex(p.loc.hex)?.terrain === 'ocean-shallow' && !env.query('concealment.gainFree', { unit: p.id }, false)) return 'na';
   const loc = locOfP(env, p)!;
   if (realAt(env, loc, otherSide(env.state, p.side)!).some((e) => !isBroken(e))) return 'na';
   const d = deniers(env, loc, p.side);
@@ -1049,7 +1051,8 @@ export function cz58Illegal(env: QueryEnv, side: SideId, loc: LocId, d: Cz58Dumm
   if (!Number.isInteger(d.n) || d.n < 2) return 'A single "?" may not stand alone (A12.1 footnote 18): a Dummy stack needs two or more';
   if (d.claim !== 'vehicle' && d.claim !== 'gun') return 'A 5/8" Dummy stack claims to be a vehicle or an Emplaced Gun (A12.11)';
   if (!Number.isInteger(d.ca) || d.ca < 0 || d.ca > 5) return 'A 5/8" Dummy stack is placed with a Covered Arc (Q&A to A2.9, A12.3 & C3.2)';
-  if (!concealmentTerrainAt(env, hex)) return `${hex} is not terrain listed in red on the Terrain Chart: no OB "?" may be placed there (A12.12)`;
+  if (!env.query('concealment.setupAnywhere', { side }, false) && !concealmentTerrainAt(env, hex))
+    return `${hex} is not terrain listed in red on the Terrain Chart: no OB "?" may be placed there (A12.12)`;
   return czSetupAreaRefusal(env, side, hex);
 }
 
@@ -1282,28 +1285,40 @@ export const aslConcealmentModule: RuleModule = {
     r.contribute({ id: 'asl.cz.fullAsl', query: 'concealment.fullAsl', apply: () => true });
     r.contribute({ id: 'asl.cz.lossSeen', query: 'concealment.lossSeen', ref: 'ASLRB A12.121, A12.14', apply: (_v, c, env) => lossSeen(env, c.hexes, c.side, c.reason, c.units) });
     r.contribute({ id: 'asl.cz.row', query: 'concealment.row', ref: 'ASLRB A12.121', apply: (v, { unit }, env) => (env.state.pieces[unit] ? czRow(env, env.state.pieces[unit]!) : v) });
+    r.contribute({
+      id: 'asl.cz.setupOutsideCover',
+      query: 'concealment.setupAnywhere',
+      apply: (v, { side }, env) => v || statics(env).scenario.ssr.some((s) => s.module === 'open-dummies' && s.params?.['side'] === side),
+    });
     // Concealment Terrain is the Terrain Chart's red terrain (A12.12).
     r.contribute({ id: 'asl.cz.terrain', query: 'hex.concealmentTerrain', layer: 1, apply: (_v, { hex }, env) => concealmentTerrainAt(env, hex) });
 
     // ---------------------------------------------------------------- the Strip choice (A12.14)
     r.procedure<UnseenLossFn>(CZ_UNSEEN_LOSS, () => (ctx, units, reason, hexes) => unseenLoss(ctx, units, reason, hexes));
+    const stripError = (env: QueryEnv, d: Decision) => {
+      if (d.data?.['czStrip'] === true) return null;
+      const m = concealmentActive(env) ? moverStrip(env) : null;
+      if (!m) return 'No concealed unit of the moving stack has made a "?"-loss activity here (A12.14)';
+      const w = stripWatchers(env, [m.at], env.state.attacker, m.reason, m.units);
+      return w.stacks.length || w.units.length ? null : 'None of your concealed or hidden Good Order units sees it within 16 hexes (A12.14)';
+    };
+    // A12.14: the DEFENDER may show a watcher before firing. Once the mover IDs have been
+    // hidden, the client cannot reconstruct this choice. Send only the offer, never the IDs.
+    r.redact({
+      id: 'asl.cz.stripOffer',
+      redactDecision(d, viewer, env) {
+        if (d.kind !== FIRST_FIRE || d.owner !== viewer || stripError(env, d)) return d;
+        return { ...d, data: { ...d.data, czStrip: true } };
+      },
+    });
     r.action<Action & { type: 'cz.strip' }>({
       type: 'cz.strip',
       decisionKinds: [FIRST_FIRE],
-      legal(env) {
-        const m = concealmentActive(env) ? moverStrip(env) : null;
-        if (!m) return [];
-        const w = stripWatchers(env, [m.at], env.state.attacker, m.reason, m.units);
-        return w.stacks.length || w.units.length ? [{ type: 'cz.strip' }] : [];
-      },
-      validate(env) {
-        const m = concealmentActive(env) ? moverStrip(env) : null;
-        if (!m) return 'No concealed unit of the moving stack has made a "?"-loss activity here (A12.14)';
-        const w = stripWatchers(env, [m.at], env.state.attacker, m.reason, m.units);
-        return w.stacks.length || w.units.length ? null : 'None of your concealed or hidden Good Order units sees it within 16 hexes (A12.14)';
-      },
+      legal: (env, d) => stripError(env, d) ? [] : [{ type: 'cz.strip' }],
+      validate: (env, _action, d) => stripError(env, d),
       resolve(ctx) {
-        const m = moverStrip(ctx)!;
+        const m = moverStrip(ctx);
+        if (!m) return; // Only the unredacted state can reveal or remove the moving stack.
         const w = stripWatchers(ctx, [m.at], ctx.state.attacker, m.reason, m.units);
         if (!showWatcher(ctx, w, ctx.state.attacker)) return;
         // A Dummy stack cannot lose a "?" and stay: it is removed (A12.14 "loses its concealment" of nothing real).
@@ -1349,10 +1364,13 @@ export const aslConcealmentModule: RuleModule = {
         const loc = locKey(p.loc);
         const top = czAt(env, loc, p.side)[0];
         // Dummies move as real units do (A12.11), so a stack of either kind shows it has moved alike.
-        const done = standInDoneTags([...czAt(env, loc, p.side), ...realConcealedAt(env, loc, p.side)]);
+        const units = realConcealedAt(env, loc, p.side);
+        const done = standInDoneTags([...czAt(env, loc, p.side), ...units]);
+        // A.12, A7.8, A12.16: the Pin counter sits above the "?". It identifies neither a unit nor how many are pinned.
+        const pin = units.some((u) => u.tags['pinned']);
         // 5/8" with its Covered Arc when it is a 5/8" stack (A12.2; Q&A [K33] to A2.9, A12.3 & C3.2); a Dummy's claim never shows.
         const look = czLook(env, loc, p.side);
-        return { id: `?:${p.side}:${loc}`, defId: UNKNOWN_DEF_ID, side: p.side, loc: top?.loc ?? p.loc, tags: { [T4.concealed]: true, counters: czHeight(env, loc, p.side), ...done, ...(look.big ? { big: true } : {}), ...(look.ca !== undefined ? { [CZ_CA]: look.ca } : {}), ...(look.big ? movedAsVehicle(env, loc, p.side) : {}) } };
+        return { id: `?:${p.side}:${loc}`, defId: UNKNOWN_DEF_ID, side: p.side, loc: top?.loc ?? p.loc, tags: { [T4.concealed]: true, counters: czHeight(env, loc, p.side), ...done, ...(pin ? { pinMarker: true } : {}), ...(look.big ? { big: true } : {}), ...(look.ca !== undefined ? { [CZ_CA]: look.ca } : {}), ...(look.big ? movedAsVehicle(env, loc, p.side) : {}) } };
       },
     });
 
@@ -1956,6 +1974,35 @@ export const aslConcealmentModule: RuleModule = {
 
     // ---------------------------------------------------------------- moving "?" (A12.11)
     r.contribute({ id: 'asl.cz.movable', query: 'move.movable', apply: (v, { piece }, env) => v || isCz(env.state.pieces[piece]) });
+    // A12.11: a step naming the real units carries their "?" just as move.start does. Only a genuine
+    // split leaves a concealed subgroup behind and creates a new "?" for the units moving on.
+    r.contribute({
+      id: 'asl.cz.stepUnits',
+      query: 'move.stepUnits',
+      apply(units, { ms }, env) {
+        const cz = czMoving(env, ms);
+        if (!cz.length || cz.some((id) => units.includes(id) || isCloakCz(env.state.pieces[id]))) return units;
+        const real = ms.units.filter((id) => {
+          const p = env.state.pieces[id];
+          return p && isConcealed(p) && isInfantry(env, p);
+        });
+        return real.length && real.every((id) => units.includes(id)) ? [...units, ...cz] : units;
+      },
+    });
+    r.contribute({
+      id: 'asl.cz.stop',
+      query: 'move.stopIllegal',
+      apply(v, { ms, stopping, split }, env) {
+        if (v || !czMoving(env, ms).length) return v;
+        const going = ms.units.filter((id) => !stopping.includes(id));
+        // Stopping all the units ends their move. Splitting them off would send just their cover on.
+        if (split && going.every((id) => isCz(env.state.pieces[id])) && stopping.some((id) => isInfantry(env, pieceOf(env, id)))) {
+          return 'The "?" cannot move on without its units (ASLRB A12.11)';
+        }
+        return env.query('move.stepUnits', { ms }, going).length !== going.length
+          ? 'The "?" moves with the concealed units it covers (ASLRB A12.11)' : null;
+      },
+    });
     // A "?" moves with its stack; a Dummy stack moves "as if it contains a real unit" (4 MF, 6 claiming a leader).
     r.contribute({
       id: 'asl.cz.mf',
@@ -2038,6 +2085,20 @@ export const aslConcealmentModule: RuleModule = {
           }
         }
         return out;
+      },
+    });
+    // A12.11: putting the moving part back undoes its split. The original stack still has its own
+    // "?" and the move's initial MF record identifies the counters chosen before the split.
+    r.on({
+      id: 'asl.cz.cancelSplit',
+      event: MOVE_CANCELLED_EVENT,
+      handler(ctx) {
+        const ms = moveState(ctx);
+        if (!ms?.cancel || !ms.hex || ms.vehicle) return;
+        const cz = czMoving(ctx, ms);
+        const loc = cz.length ? locOf(ctx.state, pieceOf(ctx, cz[0]!)) : null;
+        if (!loc || !czAt(ctx, loc, ctx.state.attacker).some((q) => !cz.includes(q.id))) return;
+        removeCz(ctx, cz.filter((id) => ms.cancel!.spent[id] === undefined), 'combined');
       },
     });
     // A split: the concealed part that moves off gets its own newly created "?" on top (A12.11).
@@ -2484,7 +2545,10 @@ function forcePairs(env: QueryEnv, watcher: SideId): string[] {
   const out = new Set<string>();
   // A "?" stack is named by its top "?" (the same stack as it moves on, as the other side sees it move), a fixed Location
   // by itself.
-  const name = (from: string) => (from === '*' ? from : czAt(env, from as LocId, watcher)[0]?.id ?? from);
+  // Only stacks can change a Location's name. On a large board a single stack
+  // may see hundreds of candidate HIP Locations during the same check.
+  const names = new Map<string, string>(stacks.map((l) => [l, czAt(env, l, watcher)[0]!.id]));
+  const name = (from: string) => names.get(from) ?? from;
   const key = (from: string, to: string) => `${watcher}|${name(from)}>${to}`;
   const pair = (from: LocId, to: LocId) => {
     if (hexOfLoc(from) !== hexOfLoc(to) && hasLos(env, from, to)) out.add(key(from, to));
@@ -2507,10 +2571,10 @@ function forcePairs(env: QueryEnv, watcher: SideId): string[] {
 }
 
 /** The RPh window's own condition: any pair at all, the fixed ones included (A12.34 "e.g., at the start of the first RPh"). */
-function forceOpenAtRph(env: QueryEnv, watcher: SideId): boolean {
+function forceOpenAtRph(env: QueryEnv, watcher: SideId, pairs: readonly string[]): boolean {
   const side = otherSide(env.state, watcher);
   if (!side) return false;
-  if (forcePairs(env, watcher).length) return true;
+  if (pairs.length) return true;
   const watchSpots = hiddenPossibleLocs(env, watcher);
   const gunSpots = hiddenGunLocs(env, side);
   // A hideable Location against a hidden vehicle's woods-road or orchard-road Location, along the road: fixed on both ends.
@@ -2543,8 +2607,8 @@ function forceOutCheck(ctx: Ctx, atRph: boolean, force = false) {
     if (!watcher) continue;
     const now = forcePairs(ctx, watcher);
     const before = (stateOf(ctx).force ?? []).filter((k) => k.startsWith(`${watcher}|`));
-    const fresh = now.filter((k) => !before.includes(k));
-    const open = atRph ? forceOpenAtRph(ctx, watcher) : fresh.length > 0;
+    const seen = new Set(before);
+    const open = atRph ? forceOpenAtRph(ctx, watcher, now) : now.some((k) => !seen.has(k));
     if (JSON.stringify(before) !== JSON.stringify(now)) setState(ctx, { force: [...(stateOf(ctx).force ?? []).filter((k) => !k.startsWith(`${watcher}|`)), ...now].sort() });
     if (open) forceOutWindow(ctx, watcher);
   }
@@ -2565,7 +2629,7 @@ function startForceOut(ctx: Ctx, from: number): boolean {
     const now = forcePairs(ctx, watcher);
     const all = stateOf(ctx).force ?? [];
     if (JSON.stringify(all.filter((x) => x.startsWith(`${watcher}|`))) !== JSON.stringify(now)) setState(ctx, { force: [...all.filter((x) => !x.startsWith(`${watcher}|`)), ...now].sort() });
-    if (!forceOpenAtRph(ctx, watcher)) continue;
+    if (!forceOpenAtRph(ctx, watcher, now)) continue;
     const c = forceOutContent(ctx, watcher);
     if (!c) continue;
     ctx.pushDecision({ kind: CZ_WINDOW, owner: watcher, deadlineClass: 'window', data: { window: 'forceOut', stacks: c.realStacks, units: c.hiddenUnits, fallback: { yes: c.realStacks.length > 0 }, start: k } as unknown as Record<string, unknown> });
@@ -2593,7 +2657,9 @@ function forceOutContent(ctx: Ctx, watcher: SideId): { side: SideId; realStacks:
 function forceOutWindow(ctx: Ctx, watcher: SideId) {
   const c = forceOutContent(ctx, watcher);
   if (!c) return;
-  const choice = askCzWindow(ctx, watcher, { window: 'forceOut', stacks: c.realStacks, units: c.hiddenUnits, fallback: { yes: c.realStacks.length > 0 } });
+  // The owner's view still shows a moving stack in the hex it left. Keep its order keys with the owner's question.
+  const stackKeys = c.realStacks.flatMap((l) => czAt(ctx, l, watcher).map((p) => p.id));
+  const choice = askCzWindow(ctx, watcher, { window: 'forceOut', stacks: c.realStacks, stackKeys, units: c.hiddenUnits, fallback: { yes: c.realStacks.length > 0 } });
   forceOutChosen(ctx, watcher, choice, c.side, c.realStacks, c.hiddenUnits);
 }
 
@@ -2709,12 +2775,23 @@ function ovrAfterDetection(env: QueryEnv, ms: MoveState, to: LocId, cost: number
  * move goes on), 'gone' (the concealed mover was a Dummy stack, removed), or 'bounced' (a unit revealed by Random
  * Selection; the mover has lost its "?" and must be forced back).
  */
+// G.4. Ask on every eligible entry, including an empty Location. Neither the presence of the
+// window nor its timing may tell the mover whether there is an ambush.
+function retainHip(ctx:Ctx,loc:LocId,enemy:SideId) {
+  const hex=hexOfLoc(loc);
+  if(ctx.state.phase!=='MPh'||!jungleHip(ctx,hex)||isPillboxLoc(loc)||statics(ctx).map.hex(hex)?.buildingId)return false;
+  const occupants=Object.values(ctx.state.pieces).filter(p=>p.side===enemy && p.loc.kind==='hex' && locKey(p.loc)===loc && isCzUnit(ctx,p));
+  const entitled=occupants.length && occupants.every(p=>isHidden(p)&&isInfantry(ctx,p)&&isStealthy(ctx,p)&&!swHeldBy(ctx.state,p.id).some(w=>defOf(ctx,w).kind==='gun'));
+  const answer=askCzWindow(ctx,enemy,{window:'detect',loc,units:entitled?occupants.map(p=>p.id):[],fallback:{yes:false}});
+  return !!entitled && !answer.yes;
+}
 function detectAt(ctx: Ctx, ms: MoveState, to: LocId, cost = 0): 'on' | 'gone' | 'bounced' | 'ovr' {
   const enemy = otherSide(ctx.state, ctx.state.attacker)!;
   // The Location entered, as every Location id it is held as: IN a Depression and Crest status there are one Location
   // (Index, Location; A.6, B20.98), so a unit entering either meets a "?" in the other (`stack.sharedLocations`).
   const locs = ctx.query('stack.sharedLocations', { loc: to }, [to]);
   const inLoc = (p: Piece) => p.loc.kind === 'hex' && locs.includes(locKey(p.loc));
+  if(retainHip(ctx,to,enemy))return 'on';
   const hidden = Object.values(ctx.state.pieces).some((p) => p.side === enemy && inLoc(p) && isHidden(p) && isCzUnit(ctx, p));
   const czLocs = () => locs.filter((l) => czAt(ctx, l, enemy).length);
   if (!czLocs().length && !hidden) return 'on';
@@ -2858,6 +2935,7 @@ export function vehicleEntersCz(ctx: Ctx, ms: MoveState, loc: LocId) {
   const all = realConcealedAt(ctx, loc, enemy);
   const real = all.filter((p) => isInfantry(ctx, p));
   const hidden = hiddenPaatcUnits(ctx, loc, enemy);
+  if(retainHip(ctx,loc,enemy))return;
   const vehiclesOnly = !real.length && all.length > 0;
   const choice = askCzWindow(ctx, enemy, { window: 'paatc', loc, stacks: stack ? [loc] : [], units: hidden.map((p) => p.id), fallback: { yes: false } });
   if (dummyMover) return;

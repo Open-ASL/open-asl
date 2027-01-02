@@ -141,7 +141,7 @@ function pushOnly(env: QueryEnv, hex: HexId, alongRoad: boolean): boolean {
 }
 
 /** Why the stack's units may not ride motorcycle `cycleId` once all aboard (D15.1 capacity, D15.2 SW, D15.4 mover size), or null. */
-export function cycleLoadIllegal(env: QueryEnv, cycleId: PieceId, riders: Piece[]): string | null {
+export function cycleLoadIllegal(env: QueryEnv, cycleId: PieceId, riders: Piece[], carried = (p: Piece) => swHeldBy(env.state, p.id)): string | null {
   const d = cycleDef(env, cycleId);
   const m = d.motorcycle;
   const size = m?.size ?? 3;
@@ -157,7 +157,7 @@ export function cycleLoadIllegal(env: QueryEnv, cycleId: PieceId, riders: Piece[
   const smcCap = size === 1 ? (m?.sidecar ? 3 : 2) : 4;
   if (smcs.length > smcCap) return `${name} carries ≤ ${smcCap} SMC (ASLRB D15.1)`;
   if (size === 1 && !smcs.length) return 'Mount a SMC on a single motorcycle (ASLRB D15.1)';
-  const sws = riders.flatMap((p) => swHeldBy(env.state, p.id));
+  const sws = riders.flatMap(carried);
   if (sws.length && !m?.sidecar) return 'A cycle carries no SW: drop them before mounting (ASLRB D15.2)';
   const pp = sws.reduce((n, w) => n + ((defOf(env, w) as SwDef).pp ?? 0), 0);
   const cap = d.pp ?? size;

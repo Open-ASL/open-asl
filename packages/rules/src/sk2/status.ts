@@ -161,6 +161,7 @@ export function ordnanceOf(env: QueryEnv, p: Piece): GunDef | null {
       qsu: false,
       gunshield: false,
       ammo: d.vehicleSa.ammo,
+      ...(hd?.id==='ru.T35'?{noIntensive:true}:{}),
       ...(d.vehicleSa.rof ? { rof: d.vehicleSa.rof } : {}),
       ...(d.b !== undefined ? { b: d.b } : {}),
       repair: 1,

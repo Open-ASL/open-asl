@@ -5,6 +5,7 @@ import type { SwDef, VehicleDef } from '../common/statics';
 import { hexName } from '../labels';
 import { moveState } from '../sk1/movement';
 import { fireMarker, pieceOf, setTags } from '../sk1/status';
+import { inCoveredArc } from '../sk2/arc';
 import { T2 } from '../sk2/status';
 import { T3, tcaOf, vcaOf, vehicle } from '../sk3/status';
 
@@ -77,9 +78,9 @@ export const saDefId = (vehicleDefId: string): string => `${vehicleDefId}.sa`;
 export function saDefs(d: Pick<VehicleDef, 'id' | 'name' | 'nationality' | 'saGun' | 'ma'>): SwDef[] {
   const g = d.saGun;
   if (!g) return [];
-  return [
-    {
-      id: saDefId(d.id),
+  const ids=d.id==='ru.T35'?[saDefId(d.id),saDefId(d.id)+'.aft']:[saDefId(d.id)];
+  return ids.map(id => ({
+      id,
       nationality: d.nationality,
       kind: 'sw',
       type: SA_TYPE,
@@ -91,8 +92,7 @@ export function saDefs(d: Pick<VehicleDef, 'id' | 'name' | 'nationality' | 'saGu
       repair: 1,
       ordnance: { caliber: g.caliber, ...(g.barrel ? { barrel: g.barrel } : {}) },
       vehicleSa: { mount: g.mount, type: g.type, ammo: g.ammo, ...(sharesRof(d) && d.ma?.rof ? { rof: d.ma.rof } : {}) },
-    },
-  ];
+    }));
 }
 
 const saDefOf = (env: QueryEnv, w: Piece): SwDef | null => {
@@ -101,7 +101,8 @@ const saDefOf = (env: QueryEnv, w: Piece): SwDef | null => {
 };
 
 /** The SA weapon piece of a vehicle, if it has one. */
-export const saPieceOf = (env: QueryEnv, vehicleId: PieceId): Piece | undefined => swHeldBy(env.state, vehicleId).find((w) => !!saDefOf(env, w));
+export const saPiecesOf = (env: QueryEnv, vehicleId: PieceId): Piece[] => swHeldBy(env.state, vehicleId).filter((w) => !!saDefOf(env, w));
+export const saPieceOf = (env: QueryEnv, vehicleId: PieceId): Piece | undefined => saPiecesOf(env,vehicleId)[0];
 
 /** Whether `w` is a vehicle's SA weapon piece. */
 export const isSaPiece = (env: QueryEnv, w: Piece): boolean => !!saDefOf(env, w);
@@ -116,8 +117,7 @@ function allArmamentDisabled(env: QueryEnv, v: Piece): boolean {
   const d = vehicle(env, v);
   if (!d) return false;
   const maGone = !d.ma || v.tags[T3.maDisabled] === true;
-  const sa = saPieceOf(env, v.id);
-  return maGone && (!sa || sa.tags[T3.mgDisabled] === true);
+  return maGone && saPiecesOf(env,v.id).every(sa=>sa.tags[T3.mgDisabled]===true);
 }
 const passengerOrTow = (d: VehicleDef) => (d.pp ?? 0) > 0 || d.tow !== undefined;
 
@@ -127,6 +127,17 @@ export const aslSecondaryArmamentModule: RuleModule = {
   summary: 'An ordnance Secondary Armament fires as a Gun of its own through the VCA (bow) or TCA (turret); MA and SA disabled Recall.',
   requires: ['sk1.status'],
   install(r) {
+    // H-ru 21. Each independently aimed 45L covers the front and starboard or the rear and port facings.
+    r.contribute({id:'asl.sa.subTurret',query:'arc.covers',layer:990,ref:'H-ru 21',apply:(v,{piece,spine,target},env)=>{
+      const w=env.state.pieces[piece];
+      if(!w || !w.defId.startsWith('ru.T35.sa') || w.loc.kind!=='held')return v;
+      const holder=env.state.pieces[w.loc.by];
+      if(holder?.loc.kind!=='hex')return v;
+      const m=statics(env).map, from=m.hex(holder.loc.hex), to=m.hex(target);
+      if(!from || !to)return false;
+      const start=w.defId.endsWith('.aft')?3:0;
+      return [start,start+1,start+2].some(n=>inCoveredArc(from.cube,spine+n,to.cube));
+    }});
     // The SA comes with its vehicle, as its MGs do (SK4 7.8).
     r.on<{ piece: Piece }>({
       id: 'asl.sa.create',
@@ -137,7 +148,7 @@ export const aslSecondaryArmamentModule: RuleModule = {
         if (!d?.saGun || saPieceOf(ctx, v.id)) return;
         for (const sa of saDefs(d)) {
           if (!statics(ctx).counters[sa.id]) continue;
-          ctx.emit('piece.created', { piece: { id: `${v.id}.sa`, defId: sa.id, side: v.side, loc: { kind: 'held', by: v.id }, tags: { [T2.ca]: saArc(ctx, v, { defId: sa.id } as Piece) } } });
+          ctx.emit('piece.created', { piece: { id: v.id+sa.id.slice(d.id.length), defId: sa.id, side: v.side, loc: { kind: 'held', by: v.id }, tags: { [T2.ca]: saArc(ctx, v, { defId: sa.id } as Piece) } } });
         }
       },
     });
@@ -151,8 +162,7 @@ export const aslSecondaryArmamentModule: RuleModule = {
         const p = ctx.state.pieces[ev.payload.id];
         if (!p) return;
         if (vehicle(ctx, p)) {
-          const sa = saPieceOf(ctx, p.id);
-          if (sa && sa.tags[T2.ca] !== saArc(ctx, p, sa)) setTags(ctx, sa.id, { [T2.ca]: saArc(ctx, p, sa) });
+          for (const sa of saPiecesOf(ctx, p.id)) if (sa.tags[T2.ca] !== saArc(ctx, p, sa)) setTags(ctx, sa.id, { [T2.ca]: saArc(ctx, p, sa) });
           return;
         }
         // An SA disabled for good: D3.7's Recall once the MA is too.
@@ -195,12 +205,11 @@ export const aslSecondaryArmamentModule: RuleModule = {
         const d = p && vehicle(env, p);
         if (!p || !d) return v;
         // Asked as the MA is disabled: the SA decides.
-        const sa = saPieceOf(env, p.id);
-        return v && (!sa || sa.tags[T3.mgDisabled] === true) && !passengerOrTow(d);
+        return v && saPiecesOf(env,p.id).every(sa=>sa.tags[T3.mgDisabled]===true) && !passengerOrTow(d);
       },
     });
     // ---------------------------------------------------------------- D3.3: the SA's Bounding First Fire
-    r.contribute({ id: 'asl.sa.bffWeapon', query: 'vehicle.bffWeapon', ref: 'ASLRB D1.34, D3.3', apply: (v, { vehicle: id, weapon }, env) => v || saPieceOf(env, id)?.id === weapon });
+    r.contribute({ id: 'asl.sa.bffWeapon', query: 'vehicle.bffWeapon', ref: 'ASLRB D1.34, D3.3', apply: (v, { vehicle: id, weapon }, env) => v || saPiecesOf(env,id).some(sa=>sa.id===weapon) });
     r.contribute({
       id: 'asl.sa.bff',
       query: 'ordnance.maIllegal',

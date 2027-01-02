@@ -17,17 +17,21 @@ import { act, makeEngine, type PieceSpec } from '../fixtures';
 const SK: RuleModule[] = [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules];
 const ASL: RuleModule[] = [...SK, ...aslCoreModules];
 
-function game(leaderSw: number, woods: string, modules = ASL) {
+function game(leaderSw: number, woods: string, modules = ASL, others: PieceSpec[] = []) {
   const terrain: Record<string, HexTerrainSpec> = { [woods]: { terrain: 'woods' } };
   const pieces: PieceSpec[] = [
     { id: 'b', def: 'ru.447', side: 'ru', hex: 'uO5', tags: { broken: true, dm: true } },
     { id: 'l', def: 'ru.L91', side: 'ru', hex: 'uO5' },
+    ...others,
     ...Array.from({ length: leaderSw }, (_, i): PieceSpec => ({ id: `lmg${i + 1}`, def: 'ru.LMG', side: 'ru', heldBy: 'l' })),
     { id: 'gfar', def: 'ge.467', side: 'ge', hex: 'uGG1' },
     { id: 'rfar', def: 'ru.447', side: 'ru', hex: 'uA1' },
   ];
   const scenario = { firstSide: 'ru', sides: [{ side: 'ge', name: 'German', nationality: 'ge', elr: 3 }, { side: 'ru', name: 'Russian', nationality: 'ru', elr: 3 }], forces: [] };
-  return makeEngine({ board: 'u', terrain, scenario, modules, pieces, startPhase: 'RtPh' });
+  return makeEngine({
+    board: 'u', terrain, scenario, modules, pieces, startPhase: 'RtPh',
+    counters: { 'ru.hero': { id: 'ru.hero', nationality: 'ru', kind: 'leader', morale: 9, brokenMorale: 9, leadership: 0, selfRally: true, hero: { fp: 1, range: 4 } } },
+  });
 }
 const check = (engine: Engine, s: GameState, a: Record<string, unknown>) => engine.validate(s, { side: 'ru', decisionId: engine.currentDecision(s)!.id, ...a } as never);
 const firstSteps = (engine: Engine, s: GameState) => engine.legalActions(s, 'ru').filter((a) => a.type === 'rout.step' && a['unit'] === 'b' && !a['lowCrawl']);
@@ -46,6 +50,20 @@ function routAll(engine: Engine, s: GameState, leaders: string[]): GameState {
 }
 
 describe('A leader routing voluntarily portages his own SW (A10.711, A4.42)', () => {
+  it('allows a heroic leader to accompany a rout, but excludes a hero counter and a berserk leader (A10.711, A15.2)', () => {
+    const { engine, state } = game(0, 'uJ5', ASL, [
+      { id: 'hero', def: 'ru.hero', side: 'ru', hex: 'uO5' },
+      { id: 'hl', def: 'ru.L91', side: 'ru', hex: 'uO5', tags: { heroic: true } },
+      { id: 'ber', def: 'ru.L91', side: 'ru', hex: 'uO5', tags: { berserk: true } },
+    ]);
+    expect(routEscorts(engine.env(state), 'b')).toEqual(['hl', 'l']);
+    const [step] = firstSteps(engine, state);
+    for (const id of ['hero', 'ber']) expect(check(engine, state, { ...step!, leaders: [id] })).toMatch(/cannot rout/);
+    const end = routAll(engine, state, ['hl']);
+    expect(end.pieces['hl']!.loc).toMatchObject({ hex: 'uJ5' });
+    expect(end.pieces['hero']!.loc).toMatchObject({ hex: 'uO5' });
+  });
+
   it('two PP: he may rout with the unit, on one MF less; where the shelter needs all six MF the two may not rout together and the unit routs alone', () => {
     // J5 is the nearest woods, six MF away: four Open Ground hexes and the woods.
     const { engine, state } = game(2, 'uJ5');

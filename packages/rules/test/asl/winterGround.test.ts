@@ -111,6 +111,12 @@ describe('E3.64, E3.723, E3.733: Infantry MF', () => {
     const hill = { yN4: { terrain: 'open', elevation: 1 } };
     expect(mfInto({ ground: 'snow', terrain: hill }, 'yN3', 'yN4') - mfInto({ terrain: hill }, 'yN3', 'yN4')).toBe(1);
   });
+  it('distinguishes the uphill cost in Ground Snow from the MF left after four Double Time steps', () => {
+    const { engine, state } = game([{ id: 'a', def: 'am.666', side: 'am', hex: 'yN2' }], { ground: 'snow', terrain: { yN7: { terrain: 'open', elevation: 1 } } });
+    let s = act(engine, state, { type: 'move.start', units: ['a'], doubleTime: true }).state;
+    for (const to of ['yN3', 'yN4', 'yN5', 'yN6']) s = step(engine, s, to);
+    expect(check(engine, s, { type: 'move.step', to: 'yN7' })).toContain('3 MF required, 2 MF left');
+  });
   it('Deep Snow along a plowed road: no extra MF (E3.733)', () => {
     const plowed = [{ module: 'plowed-roads', params: { hexes: ['yM2', 'yM3', 'yM4'] } }];
     expect(mfInto({ ground: 'deepSnow', ssr: plowed }, 'yM3', 'yM4')).toBe(1);

@@ -6,6 +6,7 @@ import { MOVE_BEFORE_FIRST_FIRE, MOVE_FINISH, finishDefensiveFire, firstFireIlle
 import { firstFireTargets, moveLoc, moveState } from '../sk1/moveState';
 import type { MoveState } from '../sk1/movement';
 import { T, fireMarker, inMelee, isBroken, mmc, pieceOf, smc, sw } from '../sk1/status';
+import { banzaiState } from '../sk4/banzai';
 import { heightOf } from '../sk2/elevation';
 import { isHidden } from '../sk2/status';
 import { isWreck } from '../sk3/status';
@@ -123,6 +124,9 @@ export function mandatoryTpbfDue(env: QueryEnv, ms: MoveState | undefined = move
 
 /** Opens mandatory TPBF at the moving stack's Location when A8.312 asks for it: true when the decision was pushed. */
 export function openMandatoryTpbf(ctx: Ctx): boolean {
+  // G1.5. The charge driver resolves TPBF on each entering MMC itself. Its temporary
+  // move state is gone when the Impulse finishes, so it cannot also leave a fire decision.
+  if (banzaiState(ctx)) return false;
   const ms = moveState(ctx);
   const loc = ms && moveLoc(ms);
   if (!ms || !loc || ms.vehicle) return false;

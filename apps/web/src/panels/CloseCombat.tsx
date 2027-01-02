@@ -5,6 +5,8 @@ import {
   ccDefensiveGroup,
   ccStateOf,
   ccUnits,
+  REARM_CHOICE_DECISION,
+  hexOfLoc,
   declarationOptions,
   drmNotes,
   isBroken,
@@ -31,6 +33,7 @@ import { hexNamer, pieceLabel } from '../game/describe';
 import { cdwsButtons } from '../game/cdwsUi';
 import { ccHeroicChips, toggleHeroicIn } from '../game/heatOfBattle';
 import { markerImage } from '../game/assets';
+import { prisonerEntries } from '../game/prisoners';
 import { gurkhaHthEntry, gurkhaHthMarkers, hthCounter } from '../game/gurkha';
 import { announceViews, announcedOf, keepLabel, withdrawBanner, withdrawZoneUse, withdrawers, type AnnounceView } from '../game/ccWithdrawal';
 import { t, tx, type MessageKey } from '../i18n';
@@ -126,7 +129,7 @@ interface AmbushView {
   ambusher: SideId | null | undefined;
 }
 
-type Step = 'announce' | 'arrange' | 'ambush' | 'declare' | 'withdraw' | 'resolving' | 'escape' | 'escapeAttack' | 'captureChoice' | 'guardChoice';
+type Step = 'announce' | 'arrange' | 'ambush' | 'declare' | 'withdraw' | 'resolving' | 'escape' | 'escapeAttack' | 'captureChoice' | 'guardChoice' | 'rearmChoice';
 
 interface View {
   hex: HexId;
@@ -381,6 +384,10 @@ function buildView(session: CcSession, here: CcSlice, env: QueryEnv, log: Logged
   } else if (forHex?.kind === 'asl.guardChoice') {
     step = 'guardChoice';
     acting = forHex.owner;
+  } else if (decision?.kind === REARM_CHOICE_DECISION) {
+    // A20.551 interrupts CC before the board is accessible again. The decision names the unit, not a hex.
+    step = 'rearmChoice';
+    acting = decision.owner;
   } else if (ambush && ambush.ambusher === undefined) step = 'ambush';
   return { hex, attacker, defender, step, ...(acting ? { acting } : {}), sequential, ambush, roster, cards, order, melee: env.state.hexMarkers[hex]?.['melee'] === true };
 }
@@ -527,6 +534,10 @@ function Panel({ env, resolving, decision, owner, waitingOn, sideName, run, chec
   const escapeReady = mine && step === 'escape' ? Object.values(env.state.pieces).filter((p) => p.side === me && p.tags['escapeFrom'] !== undefined && p.tags['escaping'] !== true).map((p) => p.id) : [];
   const choosable = mine && step === 'captureChoice' ? ((decision?.data?.['units'] as PieceId[] | undefined) ?? []) : [];
   const guardables = mine && step === 'guardChoice' ? ((decision?.data?.['candidates'] as PieceId[] | undefined) ?? []).filter((id) => !check({ type: 'prisoners.chooseGuard', to: id })) : [];
+  const prisoner = guardables.length ? (decision?.data?.['units'] as PieceId[])[0] : undefined;
+  const held = prisoner && env.state.pieces[prisoner]?.loc;
+  const currentGuard = held && held.kind === 'guarded' && guardables.includes(held.by) ? held.by : null;
+  const canChoose = (id: PieceId) => !closing && (choosable.includes(id) || guardables.includes(id));
   const withdrawingNow = (id: PieceId) => announced.withdraw.includes(id) && !unitOf(id)?.dead && !unitOf(id)?.away;
 
   // --- the declaring player's groups, started afresh for each decision.
@@ -695,9 +706,9 @@ function Panel({ env, resolving, decision, owner, waitingOn, sideName, run, chec
   const sides = order;
   const unitsOf = (side: SideId) => roster[side] ?? [];
   const free = (u: UnitView) => inGroup(u.id) < 0;
-  const unitCls = (u: UnitView) => `cc-unit side-${u.side}${u.away ? ' away' : u.captured ? ' captured' : u.dead ? ' dead' : ''}${u.reduced ? ' reduced' : ''}${u.spent && u.side === me ? ' spent' : ''}${canDrag(u.id) ? ' grab' : ''}${choosable.includes(u.id) || guardables.includes(u.id) ? ' choose' : ''}${dragging === u.id ? ' lifted' : ''}`;
+  const unitCls = (u: UnitView) => `cc-unit side-${u.side}${u.away ? ' away' : u.captured ? ' captured' : u.dead ? ' dead' : ''}${u.reduced ? ' reduced' : ''}${u.spent && u.side === me ? ' spent' : ''}${canDrag(u.id) ? ' grab' : ''}${canChoose(u.id) ? ' choose' : ''}${dragging === u.id ? ' lifted' : ''}`;
   const unit = (u: UnitView, small = false) => (
-    <button key={u.id} type="button" className={`${unitCls(u)}${small ? ' small' : ''}`} data-cc-unit={u.id} title={viewOf(u.id)?.withdrawWhy ? t('panels.closeCombat.unitWhy', { unit: u.label, why: String(plain(viewOf(u.id)!.withdrawWhy)) }) : u.label} {...handlers(u.id)}>
+    <button key={u.id} type="button" className={`${unitCls(u)}${small ? ' small' : ''}`} data-cc-unit={u.id} title={viewOf(u.id)?.withdrawWhy ? t('panels.closeCombat.unitWhy', { unit: u.label, why: String(plain(viewOf(u.id)!.withdrawWhy)) }) : u.label} {...(canChoose(u.id) ? { onClick: () => tap(u.id) } : handlers(u.id))}>
       <span className="cc-face">
         {u.img ? <img src={u.img} alt={u.label} draggable={false} /> : <i>{u.label}</i>}
         {u.pinned && <span className="cc-pinned">{t('panels.closeCombat.pinned')}</span>}
@@ -941,6 +952,8 @@ function Panel({ env, resolving, decision, owner, waitingOn, sideName, run, chec
       ? t('panels.closeCombat.captureChoiceTitle', { side: sideName(acting) })
       : step === 'guardChoice'
       ? t('panels.closeCombat.guardChoiceTitle', { side: sideName(acting) })
+      : step === 'rearmChoice'
+      ? t('screen.decisionTitle.rearm')
       : closing
       ? view.melee
         ? t('panels.closeCombat.melee')
@@ -1035,6 +1048,19 @@ function Panel({ env, resolving, decision, owner, waitingOn, sideName, run, chec
             </button>
           )}
           {error && <span className="cc-error">{error}</span>}
+          {currentGuard && !closing && (
+            <button type="button" className="primary" onClick={() => tap(currentGuard)}>
+              {t('panels.closeCombat.keepGuard')}
+            </button>
+          )}
+          {mine && step === 'rearmChoice' && prisonerEntries(env, decision, owner, hexOfLoc(hex)).map((entry) => {
+            const why = plain(check(entry.action));
+            return (
+              <button key={String(entry.action['def'])} className="primary" disabled={!!why} title={why ?? entry.hint} onClick={() => setError(plain(run(entry.action)))}>
+                {entry.label}
+              </button>
+            );
+          })}
           {!error && lockErr && attacks.length > 0 && <span className="cc-error">{lockErr}</span>}
           {mine && step === 'arrange' && (
             <button className="primary" onClick={() => setError(run({ type: 'cc.arranged' }))}>

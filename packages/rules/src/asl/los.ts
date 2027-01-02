@@ -6,6 +6,7 @@ import type { LosResult } from '../common/statics';
 import { grainInSeason, terrainOf, type LosTrace } from '../sk1/terrain';
 import { heightOf } from '../sk2/elevation';
 import { orchardsInSeason } from '../sk2/ssr';
+import { rowhouseOpening } from '../common/rowhouse';
 import { rubbledHeights } from './rubble';
 import { CAVES_LOS_GROUND } from '../sk4/caves';
 import { hexName } from '../labels';
@@ -48,7 +49,7 @@ export const aslLosModule: RuleModule = {
         if (!map.losAt) throw new Error('asl.los: the map has no LOS between heights');
         const rubbled = rubbledHeights(env);
         const hexsides = env.query('los.hexsides', {}, []);
-        const res = map.losAt({ hex: from, height: heightOf(env, c.from), ...c.fromAt }, { hex: to, height: heightOf(env, c.to), ...c.toAt }, { orchardInSeason: orchardsInSeason(env), ...(c.noBlind ? { noBlind: true } : {}), ...(Object.keys(rubbled).length ? { rubbled } : {}), ...(hexsides.length ? { hexsides } : {}), ...(c.clearOnly ? { clearOnly: true } : {}) });
+        const res = map.losAt({ hex: from, height: heightOf(env, c.from), ...c.fromAt }, { hex: to, height: heightOf(env, c.to), ...c.toAt }, { ...(env.state.ext['asl.breach'] && rowhouseOpening(env, c.from, c.to) ? { rowhouseOpening: true } : {}), orchardInSeason: orchardsInSeason(env), ...(c.noBlind ? { noBlind: true } : {}), ...(Object.keys(rubbled).length ? { rubbled } : {}), ...(hexsides.length ? { hexsides } : {}), ...(c.clearOnly ? { clearOnly: true } : {}) });
         if (!res.clear) {
           return {
             clear: false,

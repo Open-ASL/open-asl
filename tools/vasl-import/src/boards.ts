@@ -78,6 +78,15 @@ export const MANHOLES: Record<string, string[]> = {
 /** VASL terrain codes (SharedBoardMetadata.xml) found on the imported boards. */
 export const CODES = {
   open: 0,
+  crag: 26,
+  graveyard: 28,
+  market: 49,
+  elevated: 67,
+  sunken: 68,
+  water: 8,
+  marsh: 14,
+  path: 70,
+  rowhouse: 77,
   shellholes: 15,
   grain: 24,
   brush: 25,
@@ -111,9 +120,9 @@ export const CODES = {
   multipleStone: 206,
 } as const;
 
-const STONE = new Set<number>([CODES.stone, CODES.stone1, CODES.stone2, CODES.stone3, CODES.multipleStone]);
+const STONE = new Set<number>([CODES.stone, CODES.stone1, CODES.stone2, CODES.stone3, CODES.market, CODES.rowhouse, CODES.multipleStone]);
 const BUILDING = new Set<number>([...STONE, CODES.wood, CODES.wood1, CODES.wood2, CODES.wood3, CODES.multipleWood]);
-const ROAD = new Set<number>([CODES.dirtRoad, CODES.pavedRoad]);
+const ROAD = new Set<number>([CODES.elevated, CODES.sunken, CODES.dirtRoad, CODES.pavedRoad]);
 /** Depressions (ASLRB A6.3): a gully (B19) and the streams (B20), dry, shallow or deep by SSR (B20.4). */
 const STREAM = new Set<number>([CODES.dryStream, CODES.shallowStream, CODES.deepStream]);
 /** Bridges (ASLRB B6): stone or wooden, drawn over a gully or stream. */
@@ -128,6 +137,15 @@ export type HexsideKind = 'wall' | 'hedge' | 'bocage' | 'cliff';
  */
 export function terrainIdFor(code: number): string | null {
   switch (code) {
+    case CODES.water:
+      return 'pond';
+    case CODES.marsh:
+      return 'marsh';
+    case CODES.crag: return 'crag';
+    case CODES.graveyard: return 'graveyard'
+    case CODES.elevated:
+    case CODES.sunken:
+    case CODES.path:
     case CODES.open:
     case CODES.dirtRoad:
     case CODES.pavedRoad:
@@ -251,8 +269,8 @@ const HEXSIDE_SHARE = 0.5;
 /** Below this share of a hexside lined with hexside art, the art is not listed as a close call. */
 const HEXSIDE_REVIEW_SHARE = 0.15;
 
-type AreaKind = 'building' | 'woods' | 'brush' | 'orchard' | 'grain' | 'open';
-const AREA_TERRAIN: Record<Exclude<AreaKind, 'building' | 'open'>, string> = { woods: 'woods', brush: 'brush', orchard: 'orchard', grain: 'grain' };
+type AreaKind = 'building' | 'woods' | 'brush' | 'orchard' | 'grain' | 'pond' | 'marsh' | 'crag' | 'graveyard' | 'open';
+const AREA_TERRAIN: Record<Exclude<AreaKind, 'building' | 'open'>, string> = { woods: 'woods', brush: 'brush', orchard: 'orchard', grain: 'grain', pond: 'pond', marsh: 'marsh', crag: 'crag', graveyard: 'graveyard' };
 
 /** What a hex holds: px per kind of terrain, building px per material and per connected building. */
 interface HexCover {
@@ -294,6 +312,10 @@ function grainArea(g: LosGrid): Uint8Array {
 }
 
 function areaKind(code: number, inGrain: boolean): AreaKind {
+  if (code === CODES.crag) return 'crag';
+  if (code === CODES.graveyard) return 'graveyard'
+  if (code === CODES.water) return 'pond';
+  if (code === CODES.marsh) return 'marsh';
   if (BUILDING.has(code)) return 'building';
   if (code === CODES.woods || code === CODES.forest) return 'woods';
   if (code === CODES.brush) return 'brush';
@@ -347,7 +369,7 @@ export function deriveBoard(board: string, g: LosGrid, shape: BoardShape = GEO):
 
   // Every pixel belongs to the hex with the nearest center: tally what each whole hex holds.
   const grain = grainArea(g);
-  const cover: HexCover[] = centers.map(() => ({ px: 0, kind: { building: 0, woods: 0, brush: 0, orchard: 0, grain: 0, open: 0 }, stone: 0, wood: 0, buildings: new Map(), gully: 0, stream: 0, shellholes: 0, bridge: { stone: 0, wood: 0 }, depression: 0 }));
+  const cover: HexCover[] = centers.map(() => ({ px: 0, kind: { building: 0, woods: 0, brush: 0, orchard: 0, grain: 0, pond: 0, marsh: 0, crag: 0, graveyard: 0, open: 0 }, stone: 0, wood: 0, buildings: new Map(), gully: 0, stream: 0, shellholes: 0, bridge: { stone: 0, wood: 0 }, depression: 0 }));
   const unknownCodes: Record<number, number> = {};
   const manholes = new Set((MANHOLES[board] ?? []).map((h) => `${board}${h}`));
   const { hexWidth, hexHeight } = GEO.px;
@@ -406,6 +428,7 @@ export function deriveBoard(board: string, g: LosGrid, shape: BoardShape = GEO):
     const cov = cover[i]!;
     const code = at(g, c.x + 1, c.y - 1);
     const features: string[] = [];
+    if (code === CODES.sunken || code === CODES.elevated) features.push('road:dirt', code === CODES.sunken ? 'sunken-road' : 'elevated-road');
     if (code === CODES.dirtRoad) features.push('road:dirt');
     if (code === CODES.pavedRoad) features.push('road:paved');
     let terrain: string;

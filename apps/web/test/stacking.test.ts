@@ -64,6 +64,8 @@ describe('board stacking', () => {
     const unit = (tags: Record<string, unknown>) => ({ id: 'a', defId: 'ja.447', side: 'ja', loc: { kind: 'hex', hex: 'yK5' }, tags }) as never;
     expect(unitMarkers(unit({ concealed: true, pinned: true, cx: true, ti: true }), 'ja')).toEqual(['qmark-ja', 'pin', expect.stringMatching(/CX/i), 'TI']);
     expect(unitMarkers(unit({ pinned: true }), 'ja')).toEqual(['pin']);
+    const stack = { id: 'stack', defId: UNKNOWN_DEF_ID, side: 'ge', loc: { kind: 'hex' as const, hex: '2U6' }, tags: { concealed: true, pinMarker: true } };
+    expect(unitMarkers(stack, 'ge')).toEqual(['pin']);
   });
 
   it('names a "?" covered by a status marker with a badge: Double Time CX keeps the unit concealed (SK4 8.3)', () => {

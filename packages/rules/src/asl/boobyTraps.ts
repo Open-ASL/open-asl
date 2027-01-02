@@ -3,6 +3,7 @@ import { otherSide, personnelAt, statics } from '../common/pieces';
 import { locOf, type LocId } from '../common/location';
 import { P as MP, type CasualtyFn, type CheckUnitFn, type FlushFn, type RandomSelectFn } from '../sk1/morale';
 import { isBroken, isPinned, pieceOf } from '../sk1/status';
+import { isHeroLike } from './heatOfBattle';
 
 /*
  * Booby Traps (ASLRB B28.9; full ASL only, by special rule: `booby-traps`, params `BoobyTrapParams`).
@@ -11,7 +12,7 @@ import { isBroken, isPinned, pieceOf } from '../sk1/status';
  * taken by a unit of the other side in a Location of such a board triggers a Booby Trap attack on an Original DR of 12
  * (Level C), of 11 (Level B), or of ≥ 11 (Level A), as the text gives them: Casualty Reduction to at least one Personnel
  * unit in that Location, chosen by Random Selection (every unit tied for the pick, A.9), not necessarily the unit that
- * took the TC, and of either side (the placing side's units only so). Infantry normally immune to a PTC (broken or pinned)
+ * took the TC, and of either side (the placing side's units only so). Infantry normally immune to a PTC (including heroes)
  * take it for the Booby Trap only. The Task Checks the engine rolls: the IFT PTC, the Leader Loss TC, the PAATC, a Kindling
  * NTC (B25.11), a vehicle crew's PTC and NTC (Q&A to B28.9: a CE crew's PTC triggers it, the crew itself is unaffected). A
  * MC, a Rally DR and a Clearance DR are no TC (Q&A to A10.1 & B28.9, to B24.7 & B28.9). Any Booby Trap capability lets the
@@ -68,7 +69,7 @@ export const boobyTrapsModule: RuleModule = {
       const p = ctx.state.pieces[unit];
       return p && p.loc.kind === 'hex' ? { loc: locOf(ctx.state, p)!, side: p.side } : null;
     };
-    // The IFT PTC and the Leader Loss TC (and the PTC a broken or pinned unit takes for this alone, below).
+    // The IFT PTC and the Leader Loss TC. The trap-only PTC is handled separately below.
     r.on<{ unit: PieceId; kind: string; dr: number }>({
       id: 'asl.boobyTrap.check',
       event: 'sk1.check',
@@ -104,11 +105,11 @@ export const boobyTrapsModule: RuleModule = {
         if (w) boobyTrapCheck(ctx, w.loc, w.side, ev.payload.vehicle, ev.payload.dr[0] + ev.payload.dr[1], ev.payload.kind);
       },
     });
-    // Infantry normally immune to a PTC (broken or pinned) take it for Booby Trap resolution only (B28.9): the DR is
+    // Infantry normally immune to a PTC take it for Booby Trap resolution only (B28.9): the DR is
     // rolled where a Booby Trap could trigger; it has no other effect.
     r.procedure<CheckUnitFn>(MP.checkUnit, (next) => (ctx, unit, opts) => {
       const p = pieceOf(ctx, unit);
-      if (opts.kind !== 'PTC' || !(isBroken(p) || isPinned(p)) || p.loc.kind !== 'hex') return next!(ctx, unit, opts);
+      if (opts.kind !== 'PTC' || p.loc.kind !== 'hex' || !(isBroken(p) || isPinned(p) || isHeroLike(ctx, p))) return next!(ctx, unit, opts);
       const loc = locOf(ctx.state, p)!;
       if (!boobyTrapsAt(ctx, loc.split(':')[0]!, p.side)) return next!(ctx, unit, opts);
       const roll = ctx.roll(`${opts.reason}: PTC for ${unit} (Booby Trap only, ASLRB B28.9)`);

@@ -3,7 +3,7 @@ import { freshId } from './freshId';
 import { Layer } from '@asl/engine';
 import { defOf, statics } from '../common/pieces';
 import type { SmcDef } from '../common/statics';
-import { FP, firedOwnFpThisPhase, type FireAttackCtx, type FireDeclaration, type FireResolvedFn } from '../sk1/fire';
+import { FP, fireLog, firedOwnFpThisPhase, type FireAttackCtx, type FireDeclaration, type FireResolvedFn } from '../sk1/fire';
 import { OP, type OrdnanceFireFn, type ShotCtx } from '../sk2/ordnance';
 import { coveredArc, isMgOrdnance } from '../sk2/status';
 import type { GunDef } from '../common/statics';
@@ -291,6 +291,13 @@ export const aslHeroesModule: RuleModule = {
       setTags(ctx, unit, { [T.wounds]: 1 });
       return 'wounded';
     });
+    // A PTC could only activate a Sniper. B28.9 handles its own trap-only DR. A10.2 exempts him from the LLTC.
+    r.contribute({
+      id: 'asl.hero.ptc',
+      query: 'morale.exempt',
+      ref: 'ASLRB A15.2, A14.1, A10.2',
+      apply: (v, { unit, kind }, env) => v || ((kind === 'ptc' || kind === 'lltc') && !!heroAt(env, unit)),
+    });
     // No pins (A15.2) but by a wound (A17.2); Minimum Move and PF checks set the pin themselves.
     r.procedure<UnitFn>(MP.pin, (next) => (ctx, unit, reason) => {
       if (isHeroLike(ctx, pieceOf(ctx, unit)) && reason !== 'wound') return;
@@ -336,6 +343,12 @@ export const aslHeroesModule: RuleModule = {
       ref: 'ASLRB A15.21, A15.24',
       apply(v, { decl }, env) {
         if (v) return v;
+        for (const id of decl.units) {
+          const unit = env.state.pieces[id];
+          if (!unit || !smc(env,unit)?.leaderFire) continue;
+          if (fireLog(env).directedThisPhase?.includes(id)) return 'This leader already directed fire this phase';
+          if (decl.sw.length || decl.units.some(u => env.state.pieces[u] && !smc(env,pieceOf(env,u)))) return 'Leader inherent fire may combine only with other SMC (AP4 SSR 4)';
+        }
         const directors = [...(decl.directors ?? []), ...(decl.director ? [decl.director] : [])];
         for (const id of directors) {
           const p = env.state.pieces[id];

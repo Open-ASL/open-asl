@@ -163,7 +163,7 @@ describe('Convoys in random play (ASLRB E11)', () => {
         }
         return false;
       };
-      const acted = new Set<string>();
+      const acted = new Map<string, string | undefined>();
       const impulseKey = (st: GameState) => `${st.turn}:${pmOf(st)?.platoon}:${pmOf(st)?.impulse}`;
       const weigh = weightedPicker((a: Action, legal: Action[], state: GameState, engine: Engine) => {
         const side = a['side'] ?? engine.currentDecision(state)?.owner;
@@ -188,10 +188,28 @@ describe('Convoys in random play (ASLRB E11)', () => {
           return first === v ? 1000 : 0.001;
         }
         if (a.type === 'platoon.impulseEnd') return 0.01;
+        // Every member pays the most expensive step in an Impulse (D14.31). An offboard
+        // truck can need more than the road rate, so stop before the lead would leave a Gap.
+        if (a.type === 'platoon.end' && pm && !pm.moved.length) {
+          const line = lineOf(engine, state, pm.units[0]!);
+          const left = Math.min(...line.map((u) => (pm.allowance[u] ?? 0) - (pm.spent[u] ?? 0)));
+          const short = line.some((u, i) => {
+            const ms = pm.vms[u];
+            const to = i > 0 && pm.vms[line[i - 1]!]?.off;
+            return ms?.off && to && left < engine.env(state).query('move.stepCost', { ms, to }, 1);
+          });
+          if (short) return 1e8;
+        }
         if (a.type === 'platoon.end') return legal.some((x) => x.type === 'move.step' || x.type === 'platoon.impulseEnd') || !pm?.active ? 0.001 : 5;
         if (a.type === 'vmove.stop') return pm ? 0 : 0.2;
         if (a.type === 'vmove.delay') {
           const ms = moveState(engine.env(state));
+          if (pm && ms?.off) {
+            const line = lineOf(engine, state, ms.units[0]!);
+            const ahead = line[line.indexOf(ms.units[0]!) - 1];
+            const loc = ahead && state.pieces[ahead]?.loc;
+            if (loc && loc.kind === 'offboard' && loc.hex === acted.get(`${impulseKey(state)}:${ahead}`)) return 5e5;
+          }
           return pm ? (ms && heldBehind(engine, state, ms.units[0]!) ? 5e4 : 0) : 0.2;
         }
         if (a.type === 'vmove.start') return 30;
@@ -218,7 +236,15 @@ describe('Convoys in random play (ASLRB E11)', () => {
         if (a.type === 'move.step') {
           const to = String(a['to']).split(':')[0]!;
           if (map.offboard('W').some((o) => o.id === to)) return 1e7;
-          if (!map.hex(to)) return 0;
+          if (!map.hex(to)) {
+            // The vehicles waiting along the edge follow the one ahead into its vacated hex (A2.51, E11.1).
+            if (!ms?.off || !pm) return 0;
+            const line = lineOf(engine, state, ms.units[0]!);
+            const ahead = line[line.indexOf(ms.units[0]!) - 1];
+            const loc = ahead && state.pieces[ahead]?.loc;
+            if (loc && loc.kind === 'offboard' && loc.hex === to) return 0;
+            return ahead && acted.get(`${impulseKey(state)}:${ahead}`) === to ? 1e5 : 0;
+          }
           // Never into a hex another vehicle holds: E11.23 multiplies its cost for every member of the Impulse (D14.31).
           if (!ms || env.query('move.stepCost', { ms, to: a['to'] as string }, 1) > 3) return 0;
           if (!ms.hex) {
@@ -247,7 +273,11 @@ describe('Convoys in random play (ASLRB E11)', () => {
         },
         onStep: (st, events, action) => {
           bump(`a:${action.type}`);
-          if (action.type === 'platoon.act') acted.add(`${impulseKey(st)}:${action['vehicle']}`);
+          if (action.type === 'platoon.act') {
+            const key = `${impulseKey(st)}:${action['vehicle']}`;
+            const loc = st.pieces[action['vehicle'] as string]!.loc;
+            acted.set(key, loc.kind === 'offboard' ? loc.hex : undefined);
+          }
           for (const e of events as LoggedEvent[]) if (e.type === 'asl.convoy.split' || e.type === 'asl.convoy.exit') bump(e.type);
           check(st, events);
           const turn = `${st.turn}:${st.attacker}`;

@@ -508,7 +508,13 @@ export const aslRoadblocksModule: RuleModule = {
   summary: 'Roadblocks in play: a stone wall across the hexside (LOS, TEM with Wall Advantage, +1 MF), no vehicle crossing, the reveal by a blocked LOS, removal by DC.',
   requires: ['asl.fortifications', 'asl.wallAdvantage', 'asl.los', 'sk1.movement', 'sk1.fire'],
   install(r) {
-    r.contribute({ id: 'asl.roadblock.los', query: 'los.hexsides', ref: 'ASLRB B29.2', apply: (v, _c, env) => [...v, ...roadblockObstacles(env)] });
+    r.contribute({
+      id: 'asl.roadblock.los', query: 'los.hexsides', ref: 'ASLRB B29.2',
+      apply(v, _c, env) {
+        const blocks = roadblockObstacles(env);
+        return blocks.length ? [...v, ...blocks] : v;
+      },
+    });
     r.event<{ roadblock: string; a: HexId; b: HexId; indirect: boolean; th?: number | null; final?: number; hit: boolean; column?: number; dr?: number; iftFinal?: number; kia: boolean; noDr?: true }>({ type: 'asl.roadblock.he', apply() {} });
     r.event<{ units: PieceId[]; final: number; th: number }>({ type: 'asl.roadblock.thMissed', apply() {} });
 

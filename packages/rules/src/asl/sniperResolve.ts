@@ -57,9 +57,8 @@ import { opObserverTakesCeStun } from './opObserver';
  *
  * Hidden information: the result is told by the target's public token. The unit, and what happened to it, are named only
  * when the Sniper side can see it after the attack, or once it is eliminated (removed from play, it loses its "?" as after
- * any attack that eliminates it, A12.14): a concealed unit out of every Good Order LOS that is pinned, or untouched, gives
- * the Sniper side nothing to tell the two apart. Its owner is told the true result of his own unit (`own`), which no other
- * viewer receives.
+ * any attack that eliminates it, A12.14). A Pin counter above a concealed stack is visible (A.12, A7.8, A12.16).
+ * Only the owner receives the individual unit's result (`own`) while it remains concealed.
  */
 
 /** A14.3: what a Sniper attack did to its target, as it is told. `unseen`: a concealed (or unseen) target kept hidden. */

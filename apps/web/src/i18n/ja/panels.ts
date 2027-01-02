@@ -426,6 +426,8 @@ export const panels = {
   'panels.stackInspector.caveLocation': '洞窟Location(+2 TEM)',
   'panels.stackInspector.level': '{level}階',
   'panels.stackInspector.hill': '丘(レベル {level})',
+  'panels.stackInspector.onBridge': '橋の上',
+  'panels.stackInspector.beneathBridge': '橋の下',
   'panels.stackInspector.groundLevel': '地上階',
   'panels.casualtyLedger.hexes': 'ヘクス',
   'panels.casualtyLedger.area': '区域',
@@ -791,7 +793,8 @@ export const panels = {
   'panels.closeCombat.captureChoiceHint':
     'キル値での捕獲: 差し出すユニットをクリックしてください(SquadはHS 1つを差し出す。ASLRB A20.22)。',
   'panels.closeCombat.guardChoiceHint':
-    '捕虜を得ました: 監視する捕獲側ユニットをクリックしてください (ASLRB A20.5)。選ぶまでは最も余裕のあるユニットが監視します。',
+    '強調表示されたユニットをクリックして捕虜の監視役にするか、現在の監視役をそのままにしてください（A20.5）。',
+  'panels.closeCombat.keepGuard': '現在の監視役を維持',
   'panels.closeCombat.hthAlt': 'H-t-H',
   'panels.closeCombat.hth':
     '格闘戦 (ASLRB J2.31): この乱戦が続く間、ここでの全攻撃は赤のキル値を使います。武装しpinnedでないグルカが歩兵を攻撃する場合は-1 (A25.43)。',

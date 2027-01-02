@@ -31,6 +31,17 @@ const play = (engine: Engine, state: GameState, a: Omit<Action, 'decisionId' | '
 const brokenSquad = (id: string, at: { hex?: string; aboard?: string }): PieceSpec => ({ id, def: 'ge.467', side: 'ge', ...at, tags: { broken: true, dm: true } });
 
 describe('D6.651: a Passenger leader rallies only the Passengers of his own vehicle', () => {
+  it('keeps an exited Passenger in the vehicle ledger and out of the next Rally Phase', () => {
+    const { engine, state } = bed([truck('tr', 'uQ5'), brokenSquad('p', { aboard: 'tr' })]);
+    const exited: GameState = {
+      ...state,
+      pieces: { ...state.pieces, tr: { ...state.pieces['tr']!, loc: { kind: 'offboard', edge: 'exited' } } },
+    };
+    expect(engine.env(exited).query('rally.aboard', { unit: 'p' }, false)).toBe(false);
+    expect(rallies(engine, exited)).toEqual([]);
+    expect(exited.pieces['p']!.loc).toEqual({ kind: 'aboard', by: 'tr' });
+  });
+
   it('a broken squad aboard with a Passenger 8-1: offered his rally, not Self-Rally; a broken squad in the hex is not his', () => {
     const { engine, state } = bed([truck('tr', 'uQ5'), { id: 'l', def: 'ge.L81', side: 'ge', aboard: 'tr' }, brokenSquad('p', { aboard: 'tr' }), brokenSquad('h', { hex: 'uQ5' })]);
     const r = rallies(engine, state);

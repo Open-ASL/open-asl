@@ -398,7 +398,7 @@ export const vehicleFireModule: RuleModule = {
     // Doubled for a firer in woods, a building or rubble, unless it is in Bypass there (full ASL, ASLRB C5.5).
     const closeFirer = (sc: ShotCtx, env: QueryEnv) => woodsBuildingOrRubble(env, sc.hex) && !env.query('vehicle.inBypass', { vehicle: sc.firer, hex: sc.hex }, false);
     th('withinHex', 'case 10', (sc, env) => `+${closeFirer(sc, env) ? 4 : 2} fire within the hex`, (sc) => sc.range === 0, (sc, env) => (closeFirer(sc, env) ? 4 : 2));
-    th('bu', 'case 13', '+1 Buttoned Up', (sc, env) => !!firerVehicleOf(sc, env) && !isCe(firerVehicleOf(sc, env)!), () => 1);
+    th('bu', 'case 13', '+1 Buttoned Up', (sc, env) => !!firerVehicleOf(sc, env) && (!isCe(firerVehicleOf(sc, env)!) || !!sc.def.sa && firerVehicleOf(sc,env)!.defId==='ru.T35'), () => 1);
     th('stun', 'case 15', (sc, env) => `+1 ${stunWord(firerVehicleOf(sc, env)!, 'Stun')}`, (sc, env) => firerVehicleOf(sc, env)?.tags[T3.stun] === 'plus1', () => 1);
     th('bounding', 'case 14', (sc, env) => `+${boundingDrm(sc, env)} Bounding ${sc.mode === 'bounding' ? 'First ' : ''}Fire (${ntGun(sc, env) ? 'NT' : 'turret'}${sc.mode === 'bounding' ? (sc.losBlind ? `, ${mpInLosOf(env, firerVehicleOf(sc, env)!, sc.target, true)} MP spent; those in the target's LOS count when you fire` : `, ${mpInLosOf(env, firerVehicleOf(sc, env)!, sc.target)} MP in the target's LOS`) : ''})`, (sc, env) => boundingDrm(sc, env) > 0, boundingDrm);
     // Case 8 never applies to Bounding First Fire (SK4 3.3.2.2).

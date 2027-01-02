@@ -51,7 +51,7 @@ describe('A4.134 Minimum Move', () => {
   it('the Starter Kit has none: a unit lacking the MF may not enter (SK1 3.3)', () => {
     const { engine, state } = game([...squadWithMmg(), ...russian], { asl: false });
     const s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
-    expect(check(engine, s, { type: 'move.step', to: 'uQ4' })).toMatch(/lacks the MF \(3\) to enter \(4\)/);
+    expect(check(engine, s, { type: 'move.step', to: 'uQ4' })).toContain('4 MF required, 3 MF left');
   });
 
   it('a 4-6-7 with a MMG (3 MF) enters uphill woods (4 MF) by Minimum Move: it has spent the 4 MF, stays, and is pinned and CX after all First Fire (A4.134 EX)', () => {
@@ -89,7 +89,7 @@ describe('A4.134 Minimum Move', () => {
     const { engine, state } = game([...squadWithMmg('uQ6'), ...russian]);
     let s = act(engine, state, { type: 'move.start', units: ['g'] }).state;
     s = passAll(engine, act(engine, s, { type: 'move.step', to: 'uQ5' }).state);
-    expect(check(engine, s, { type: 'move.step', to: 'uQ4' })).toMatch(/lacks the MF \(2\) to enter \(4\)/);
+    expect(check(engine, s, { type: 'move.step', to: 'uQ4' })).toContain('4 MF required, 2 MF left');
   });
 
   it('never into terrain whose cost is NA, nor while pushing a Gun (A4.134, C10.3)', () => {

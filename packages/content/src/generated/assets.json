@@ -1992,6 +1992,150 @@
     "am.M16MGMC": {
       "front": "counters/M16MGMC.webp",
       "back": "counters/M16MGMCb.webp"
+    },
+    "ru.AT45LL": {
+      "front": "counters/ruAT45LL.webp",
+      "back": "counters/ruAT45LLb.webp"
+    },
+    "ja.AA20L": {
+      "front": "counters/jaAA20L.webp",
+      "back": "counters/jaAA20Lb.webp",
+      "limbered": "counters/jaAA20L-l.webp"
+    },
+    "ge.pzaii": {
+      "front": "counters/pzaii.webp",
+      "back": "counters/pzaiib.webp"
+    },
+    "ge.pzaiii": {
+      "front": "counters/pzaiii.webp",
+      "back": "counters/pzaiiib.webp"
+    },
+    "ge.pzjg": {
+      "front": "counters/pzjg.webp",
+      "back": "counters/pzjgb.webp"
+    },
+    "ge.stuh42l": {
+      "front": "counters/stuh42l.webp",
+      "back": "counters/stuh42b.webp"
+    },
+    "ge.jgpzvi": {
+      "front": "counters/jgpzvi.webp",
+      "back": "counters/jgpzvib.webp"
+    },
+    "ge.jgpz38fl": {
+      "front": "counters/jgpz38fl.webp",
+      "back": "counters/jgpz38flb.webp"
+    },
+    "am.M36GMC": {
+      "front": "counters/M36GMC.webp",
+      "back": "counters/M36GMCb.webp"
+    },
+    "am.M4A375W": {
+      "front": "counters/M4A375W.webp",
+      "back": "counters/M4A375Wb.webp"
+    },
+    "ge.spw2519": {
+      "front": "counters/spw2519.webp",
+      "back": "counters/spw2519b.webp"
+    },
+    "am.M4105": {
+      "front": "counters/M4105.webp",
+      "back": "counters/M4105b.webp"
+    },
+    "am.M4": {
+      "front": "counters/M4.webp",
+      "back": "counters/M4b.webp"
+    },
+    "ru.BT7A": {
+      "front": "counters/BT7A.webp",
+      "back": "counters/BT7Ab.webp"
+    },
+    "ru.BT5M34": {
+      "front": "counters/BT5M34.webp",
+      "back": "counters/BT5M34b.webp"
+    },
+    "ru.T60M40": {
+      "front": "counters/T60M40.webp",
+      "back": "counters/T60M40b.webp"
+    },
+    "ru.T35": {
+      "front": "counters/T35.webp",
+      "back": "counters/T35b.webp"
+    },
+    "ru.ba20": {
+      "front": "counters/ba20.webp",
+      "back": "counters/ba20b.webp"
+    },
+    "ge.pziiih": {
+      "front": "counters/pziiih.webp",
+      "back": "counters/pziiigb.webp"
+    },
+    "ge.pz38ta": {
+      "front": "counters/pz38ta.webp",
+      "back": "counters/pz38tab.webp"
+    },
+    "ge.pz38te": {
+      "front": "counters/pz38te.webp",
+      "back": "counters/pz38tab.webp"
+    },
+    "am.ton34": {
+      "front": "counters/ton34.webp",
+      "back": "counters/ton34b.webp"
+    },
+    "ge.biv": {
+      "front": "counters/gegol.webp",
+      "back": "counters/gegolb.webp"
+    },
+    "pa.337": {
+      "front": "counters/pa337S.webp",
+      "back": "counters/pas6b.webp"
+    },
+    "pa.127h": {
+      "front": "counters/pa127H.webp",
+      "back": "counters/pah5b.webp"
+    },
+    "ge.AT76L": {
+      "front": "counters/geAT76L.webp",
+      "back": "counters/geAT76Lb.webp"
+    },
+    "fr.h39": {
+      "front": "counters/h39.webp",
+      "back": "counters/h39b.webp"
+    },
+    "fr.m5mmg": {
+      "front": "counters/m5mmg.webp",
+      "back": "counters/m5mmgb.webp"
+    },
+    "fr.m5": {
+      "front": "counters/m5.webp",
+      "back": "counters/m5b.webp"
+    },
+    "am.M10GMC": {
+      "front": "counters/M10GMC.webp",
+      "back": "counters/M10GMCb.webp"
+    },
+    "am.M4A2": {
+      "front": "counters/M4A2.webp",
+      "back": "counters/M4A2b.webp"
+    },
+    "am.M3A1SC": {
+      "front": "counters/M3A1SC.webp",
+      "back": "counters/M3A1SCb.webp"
+    },
+    "ge.lkw2cm": {
+      "front": "counters/lkw2cm.webp",
+      "back": "counters/lkw2cmb.webp"
+    },
+    "fr.peugeot": {
+      "front": "counters/peugeot.webp"
+    },
+    "am.M8HMC": {
+      "front": "counters/M8HMC.webp",
+      "back": "counters/M8HMCb.webp"
+    },
+    "br.LMGf": {
+      "front": "counters/frLMGf.webp",
+      "back": "counters/frLMGfb.webp"
     }
   },
   "markers": {
@@ -2298,11 +2442,107 @@
       "height": 645,
       "hasHills": true
     },
+    "6": {
+      "image": "boards/6.webp",
+      "width": 1800,
+      "height": 645
+    },
+    "10": {
+      "image": "boards/10.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "12": {
+      "image": "boards/12.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "13": {
+      "image": "boards/13.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "15": {
+      "image": "boards/15.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "16": {
+      "image": "boards/16.webp",
+      "width": 1800,
+      "height": 645
+    },
+    "17": {
+      "image": "boards/17.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "18": {
+      "image": "boards/18.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "19": {
+      "image": "boards/19.webp",
+      "width": 1800,
+      "height": 645
+    },
+    "20": {
+      "image": "boards/20.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "21": {
+      "image": "boards/21.webp",
+      "width": 1800,
+      "height": 645
+    },
     "22": {
       "image": "boards/22.webp",
       "width": 1800,
       "height": 645,
       "hasHills": true
+    },
+    "33": {
+      "image": "boards/33.webp",
+      "width": 1800,
+      "height": 645
+    },
+    "35": {
+      "image": "boards/35.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "38": {
+      "image": "boards/38.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "41": {
+      "image": "boards/41.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "42": {
+      "image": "boards/42.webp",
+      "width": 1800,
+      "height": 645,
+      "hasHills": true
+    },
+    "43": {
+      "image": "boards/43.webp",
+      "width": 1800,
+      "height": 645
     },
     "t": {
       "image": "boards/t.webp",

@@ -138,6 +138,10 @@ export function mgBears(env: QueryEnv, v: Piece, kind: VehicleMgKind, at: HexId,
   // Its own hex: as the counter allows, and (full ASL, a vehicle in Bypass) only through the side facing it lies in.
   if (at === target) return arc.ownHex && (!me || arc.arcs.every((a) => a === 'notVca' || BEARING_ARCS.has(a) || covers(spineOf(a))));
   if (!me || !to) return false;
+  if(d.id==='ru.T35' && (kind==='bmg'||kind==='rmg')){
+    const offsets=kind==='bmg'?[4,5,0]:[1,2,3];
+    return offsets.some(n=>covers((vca+n)%SPINES));
+  }
   return arc.arcs.every((a) => (a === 'notVca' ? !covers(vca) : BEARING_ARCS.has(a) ? inBearingArc(a, bearingFromFront(hexPixel(me.cube), hexPixel(to.cube), vca)) : covers(spineOf(a))));
 }
 

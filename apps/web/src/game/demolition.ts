@@ -1,6 +1,7 @@
 import type { HexId, Piece, PieceId, QueryEnv, SideId } from '@asl/engine';
 import {
   DC_TK,
+  clearanceVehicles,
   dcSetChoices,
   dcThrowerChoices,
   dcThrownFromMoving,
@@ -355,6 +356,8 @@ export interface DetonateEntry {
 
 /** The detonation entries for the Set DC of `side` in `hex` (A23.7, A23.71). `env` is the owner's view. */
 export function detonateEntries(env: QueryEnv, side: SideId, hex: HexId, name: (id: PieceId) => string): DetonateEntry[] {
+  const devices=clearanceVehicles(env,side).filter(p=>p.loc.kind==='hex' && p.loc.hex===hex);
+  if(devices.length) return devices.map(p=>({dc:p.id,label:t('game.demolition.detonate')+' · B-IV',disabled:false,hint:'AP2 SSR 5'}));
   const here = setDcDetonations(env, side).filter((d) => hexOfLoc(d.loc) === hex);
   return here.map((d) => {
     const where = here.length > 1 || levelOfLoc(d.loc) || d.loc.endsWith(':pb') ? ` (${locWords(env, d.loc)})` : '';

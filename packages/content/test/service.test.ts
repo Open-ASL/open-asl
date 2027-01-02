@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_SCENARIOS, armyOf, isPlayable, scenarioYear, serviceCatalogue } from '../src';
 
-const ARMIES = ['american', 'german', 'russian', 'british', 'canadian', 'free-french', 'italian', 'greek', 'dutch', 'japanese', 'chinese'];
+const ARMIES = ['american', 'german', 'russian', 'british', 'canadian', 'free-french', 'italian', 'greek', 'dutch', 'polish', 'japanese', 'chinese'];
 // Scenarios players can play: the decorations count every one of them, so each needs its place in the war.
 const playable = ALL_SCENARIOS.filter((s) => isPlayable(s) && !s.devOnly && s.product !== 'demo'
   && s.product !== 'jay-examples');

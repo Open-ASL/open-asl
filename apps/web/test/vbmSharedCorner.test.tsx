@@ -1,21 +1,21 @@
 // @vitest-environment jsdom
-import { act as reactAct, useState } from 'react';
+import { act as reactAct } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Action, GameState } from '@asl/engine';
+import type { Action, Engine, GameState } from '@asl/engine';
 import { fixtureActions, newGame, scenarioById } from '@asl/content';
-import { cornerOffset } from '@asl/rules';
+import { cornerOffset, type ScenarioDef } from '@asl/rules';
 import type { Session } from '../src/game/session';
-import { cornerTagOffset, insetSharedCorners, SHARED_CORNER_INSET } from '../src/board/cornerHandles';
+import { insetSharedCorners, SHARED_CORNER_INSET } from '../src/board/cornerHandles';
 
 /*
  * ASLRB D2.3: a vehicle may bypass the obstacle of the hex it enters along a hexside of that hex. Where two hexes meet
  * at the corner that would be the CAFP, the VBM step into each (bypassing its own obstacle) has its handle on that one
- * map point. Both must be choosable: each handle is drawn a little way in toward its own hex, with its MP tag further in
- * (out past the corner it would cover the other handle). The hints name the hexes as the log does, with the board letter.
+ * map point. Both must be choosable. Each handle is drawn a little way in toward its own hex. The hover and confirmation
+ * show the cost for a single route, keeping the neighbouring handles readable.
  */
 
-type Control = { id: string; hex: string; corner?: number; inset?: number; hint?: string; onClick(): void };
+type Control = { id: string; hex: string; corner?: number; tag?: string; glyph: string; inset?: number; hint?: string; onClick(): void };
 const board: { overlay: { controls?: Control[] } | null } = { overlay: null };
 vi.mock('../src/board/BoardView', () => ({
   BoardView: (props: { overlay: { controls?: Control[] } }) => {
@@ -41,13 +41,37 @@ it('handles of two hexes on one corner are each drawn in toward their own hex; o
   expect(out.map((c) => c.inset)).toEqual([SHARED_CORNER_INSET, SHARED_CORNER_INSET, undefined]);
 });
 
-it('a shared-corner handle has its tag in toward its own hex; a lone one out past its corner', () => {
-  for (let k = 0; k < 6; k++) {
-    const off = cornerOffset(k);
-    const along = (o: { x: number; y: number }) => o.x * off.x + o.y * off.y;
-    expect(along(cornerTagOffset({ inset: SHARED_CORNER_INSET }, off, 11, 30, 1))).toBeLessThan(0);
-    expect(along(cornerTagOffset({}, off, 11, 30, 1))).toBeGreaterThan(0);
-  }
+async function showMove(scenario: ScenarioDef, engine: Engine, state: GameState) {
+  const session: Session = {
+    engine, state, log: [], undo: () => {}, canUndo: false, actionCount: 1, replayError: null,
+    check: (a) => { const d = engine.currentDecision(state)!; return engine.validate(state, { ...a, side: d.owner, decisionId: d.id } as Action); },
+    act: () => null,
+  };
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  cleanup = async () => { await reactAct(() => root.unmount()); host.remove(); };
+  await reactAct(() => root.render(<GameScreen scenario={scenario} session={session} viewKey="bypass" onQuit={() => {}} />));
+  return host;
+}
+
+it('shows numbered Infantry corners with the cost in the hint and the tap confirmation only', async () => {
+  const scenario = scenarioById('asl-testbed-movement')!;
+  const { engine, state } = newGame(scenario, 'corner-cost', { los: 'grid' });
+  let s = state;
+  for (const a of fixtureActions(engine, s, 'dash-bypass')) s = engine.submit(s, a).state;
+  const unit = Object.values(s.pieces).find((p) => p.defId === 'ge.838')!;
+  const d = engine.currentDecision(s)!;
+  s = engine.submit(s, { type: 'move.start', units: [unit.id], side: d.owner, decisionId: d.id } as Action).state;
+  const host = await showMove(scenario, engine, s);
+  const corners = board.overlay!.controls!.filter((c) => c.id.startsWith('byp-'));
+  expect(new Set(corners.map((c) => c.hex)).size).toBeGreaterThan(1);
+  expect(corners.every((c) => !c.tag && /^\d+$/.test(c.glyph) && c.hint?.includes(' MF ('))).toBe(true);
+  expect(host.querySelector('.bypass-confirm')).toBeNull();
+  await reactAct(() => corners[0]!.onClick());
+  const text = host.querySelector('.bypass-confirm span')!.textContent!;
+  expect(text).toContain(' MF (');
+  expect(corners[0]!.hint).toContain(text);
 });
 
 it('the KV-1 in uK1 may bypass vK10 or vJ10 round their shared corner: two handles, drawn apart', async () => {
@@ -62,26 +86,13 @@ it('the KV-1 in uK1 may bypass vK10 or vJ10 round their shared corner: two handl
   for (let x = engine.currentDecision(s); x?.kind === 'firstFire'; x = engine.currentDecision(s)) s = engine.submit(s, { type: 'defPass', side: x.owner, decisionId: x.id } as Action).state;
   const legal = engine.legalActions(s, 'ru').filter((a) => a.type === 'move.step' && a['bypass']);
   expect(legal.map((a) => `${a['to']}/${(a['bypass'] as string[])[0]}`)).toEqual(expect.arrayContaining(['vK10/vJ10', 'vJ10/vK10']));
-  const state = s;
-  function Game() {
-    const [st] = useState(state);
-    const session: Session = {
-      engine, state: st, log: [], undo: () => {}, canUndo: false, actionCount: 1, replayError: null,
-      check: (a) => { const dd = engine.currentDecision(st)!; return engine.validate(st, { ...a, side: dd.owner, decisionId: dd.id } as Action); },
-      act: () => null,
-    };
-    return <GameScreen scenario={scenario} session={session} viewKey="vbm-shared-corner" onQuit={() => {}} />;
-  }
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  const root = createRoot(host);
-  cleanup = async () => { await reactAct(() => root.unmount()); host.remove(); };
-  await reactAct(() => root.render(<Game />));
+  await showMove(scenario, engine, s);
   const vbm = (board.overlay!.controls ?? []).filter((c) => c.id.startsWith('vbm-'));
   const k10 = vbm.find((c) => c.id.startsWith('vbm-vK10-'))!;
   const j10 = vbm.find((c) => c.id.startsWith('vbm-vJ10-'))!;
   expect(k10).toBeTruthy();
   expect(j10).toBeTruthy();
+  expect(vbm.every((c) => !c.tag && c.hint?.includes(' MP ('))).toBe(true);
   // Named with the board letter (boards u and v): "Bypass vJ10 along vJ10-vK10, CAFP at the vJ10-…-vK10 corner".
   expect(j10.hint).toMatch(/^Bypass vJ10 along vJ10-vK10, CAFP at the vJ10-v[A-Z]+\d+-v[A-Z]+\d+ corner/);
   expect(k10.hint).toMatch(/^Bypass vK10 along vK10-vJ10, CAFP at the vK10-v[A-Z]+\d+-v[A-Z]+\d+ corner/);

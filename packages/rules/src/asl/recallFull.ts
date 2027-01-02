@@ -27,16 +27,21 @@ import { prcOf, unloadIllegal } from './passengers';
  *   (`vehicle.mustMoveOn`).
  */
 
-/** Why the Recalled vehicle `vid` must unload before it starts (D5.341), or null. */
-export function recallUnloadFirst(env: QueryEnv, vid: PieceId): string | null {
+/** D5.341. A broken or fired Passenger cannot unload with the others (D6.5).
+ * A moving vehicle must Stop for everyone who can otherwise disembark. */
+export function recallDisembarkees(env: QueryEnv, vid: PieceId): PieceId[] {
   const v = env.state.pieces[vid];
-  if (!v || !isRecalled(v) || env.state.phase !== 'MPh' || v.side !== env.state.attacker) return null;
-  const prc = prcOf(env, vid).map((p) => p.id);
-  if (!prc.length) return null;
-  // Taken up but not yet stopped, it may Stop to unload them (D5.341): only that reason is no excuse.
-  const why = unloadIllegal(env, vid, prc);
-  if (why && !/must be stopped/.test(why)) return null;
-  return 'A Recalled AFV must first Stop and unload its Passengers/Riders (ASLRB D5.341)';
+  if (!v || !isRecalled(v) || env.state.phase !== 'MPh' || v.side !== env.state.attacker) return [];
+  return prcOf(env, vid).map((p) => p.id).filter((id) => {
+    const why = unloadIllegal(env, vid, [id]);
+    return !why || /must be stopped/.test(why);
+  });
+}
+
+export function recallUnloadFirst(env: QueryEnv, vid: PieceId): string | null {
+  return recallDisembarkees(env, vid).length
+    ? 'A Recalled AFV must first Stop and unload its Passengers/Riders (ASLRB D5.341)'
+    : null;
 }
 
 /** Abandon every Recalled vehicle that must be (D5.341): bogged/immobilized, or (`stranded`) with no way to its edge. */

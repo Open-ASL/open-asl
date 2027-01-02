@@ -3,7 +3,7 @@ import type { Action, GameState } from '@asl/engine';
 import { ASL_TESTBED_SCENARIO, ASL_TESTBED_STACKING_SCENARIO, ASL_TESTBED_VEHICLES_SCENARIO, fixtureActions, newGame } from '@asl/content';
 import { moveState, type ScenarioDef } from '@asl/rules';
 import { dmChoices } from '../src/game/dmChoice';
-import { advanceNote, overstackBadges, overstackStepNote, strayHitText, vehicleTargets } from '../src/game/overstacking';
+import { advanceBadge, overstackBadges, overstackStepNote, strayHitText, vehicleTargets } from '../src/game/overstacking';
 
 /*
  * Full ASL overstacking as the app shows it (ASLRB A5.1, A5.5, A5.11, A5.12, A5.131, A5.2, A5.132, A4.72, A10.62, A12.14):
@@ -48,9 +48,21 @@ describe('overstacking on the board and in the step notes', () => {
   it('overstack-advance: the advance into V8 reads four MF and the CX it brings; a CX unit has none to read (A5.11 EX, A4.72)', () => {
     const { g, state, unit } = load(ASL_TESTBED_STACKING_SCENARIO, 'overstack-advance');
     const env = g.engine.env(state);
-    expect(advanceNote(env, [unit(state, 'ge', 'ge.447', 1)], 'uV8')).toBe('4 MF (+2 overstacked, A5.11): the 4-4-7 becomes CX (A4.72)');
+    expect(advanceBadge(env, [unit(state, 'ge', 'ge.447', 1)], 'uV8')).toEqual({
+      hex: 'uV8',
+      text: 'CX',
+      advanceHint: '4 MF (+2 overstacked, A5.11): the 4-4-7 becomes CX (A4.72)',
+    });
     // An advance into the open costs one MF and brings nothing to say.
-    expect(advanceNote(env, [unit(state, 'ge', 'ge.447', 1)], 'uT8')).toBeNull();
+    expect(advanceBadge(env, [unit(state, 'ge', 'ge.447', 1)], 'uT8')).toBeNull();
+  });
+
+  it('identifies a wounded hero by his current face in the advance hint (A17.1, A4.72)', () => {
+    const { g, state, unit } = load(ASL_TESTBED_STACKING_SCENARIO, 'overstack-advance');
+    const id = unit(state, 'ge', 'ge.447');
+    const hero = { ...state.pieces[id]!, defId: 'ge.hero', tags: { wounds: 1 } };
+    const env = g.engine.env({ ...state, pieces: { ...state.pieces, [id]: hero } });
+    expect(advanceBadge(env, [id], 'uV8')).toMatchObject({ text: 'CX', advanceHint: expect.stringContaining('1-3-8') });
   });
 
   it('overstack-hidden-unseen: the Germans see no overstacking in K4, the Russians do (A12.14: the hidden squad counts for its own side only)', () => {

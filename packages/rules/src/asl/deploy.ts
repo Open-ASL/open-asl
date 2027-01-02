@@ -1,4 +1,5 @@
 import type { Action, Decision, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
+import { neededAsPassenger } from './setupAboard';
 import { freshId } from './freshId';
 import { byId, personnelAt, statics, swHeldBy } from '../common/pieces';
 import { locOf } from '../common/location';
@@ -73,6 +74,7 @@ const NATION_DEPLOY: Record<string, { kind: 'all' } | { kind: 'none' | 'elite' |
   am: { kind: 'all' },
   br: { kind: 'all' },
   al: { kind: 'all' },
+  pa: {kind:'none', why:'Partisans may not Deploy (A25.24)'},
   ru: { kind: 'none', why: 'Russian squads may not Deploy (A25.2)' },
   it: { kind: 'elite', why: 'Only elite Italian squads (4-4-7) may Deploy (A25.61)' },
   ja: { kind: 'chapterG', why: 'Japanese Deployment is a Chapter G rule (G1.16), not in play' },
@@ -89,6 +91,8 @@ const sf = (env: QueryEnv, p: Piece) => {
 /** Why `unit`'s nationality may not Deploy it (A25), or null. Only squads are asked. */
 export function deployIncapable(env: QueryEnv, unit: PieceId): string | null {
   const p = env.state.pieces[unit];
+  if (p && statics(env).scenario.ssr.some((s) => s.module === 'no-deployment' && s.params?.['side'] === p.side))
+    return 'This force cannot deploy.';
   return p ? squadDefIncapable(env, p.defId) : 'Only a squad Deploys (A1.31)';
 }
 /** Why squads of this counter may not Deploy (A25), or null. */
@@ -369,6 +373,8 @@ export const aslDeployModule: RuleModule = {
         if (!p) return v;
         const why = mmc(env, p)?.kind === 'squad' ? deployIncapable(env, unit) : null;
         if (why) return v ?? { max: 0, used: 0, rule: 'A2.9', refused: why };
+        if (neededAsPassenger(env, p))
+          return { max: 0, used: 0, rule: 'D6.3', refused: 'A required starting Passenger must remain a squad.' };
         const g = setupGroup(env, side, p);
         const tenth = Math.ceil(g.squads / 10);
         const extra = v ? v.max : 0;

@@ -123,6 +123,11 @@ export const isGully = (env: QueryEnv, hex: HexId): boolean => !!mapHex(env, hex
 /** A printed bridge over a Depression (B6.1, B19.1): its ground Location is the bridge. */
 export const isBridgeOverDepression = (env: QueryEnv, hex: HexId): boolean => {
   const h = mapHex(env, hex);
+  if (
+    env.state.ext['asl.bridgeCharge'] === 'destroyed' &&
+    statics(env).scenario.ssr.some((s) => s.module === 'bridge-charge' && s.params?.['hex'] === hex)
+  )
+    return false;
   return isDepressionHex(h) && isPrintedBridgeHex(h);
 };
 /** Whether `loc` is IN its Depression (A.6): the hex's ground, or beneath its bridge (B6.4, B19.1). */

@@ -25,7 +25,8 @@ export function unarmedWrecksDue(env: QueryEnv): Piece[] {
     .filter((p) => p.tags[T3.immob] === true && p.loc.kind === 'hex' && !isWreck(p))
     .filter((p) => {
       const d = vehicle(env, p);
-      return !!d && !!d.unarmored && isUnarmedVehicle(d) && !occupied(env, p);
+      // E10.4: even an immobilized ammunition truck continues to supply its guns.
+      return !!d && !!d.unarmored && isUnarmedVehicle(d) && !occupied(env, p) && !p.tags['ammoFor'];
     })
     .sort(byId);
 }

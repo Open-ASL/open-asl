@@ -294,6 +294,9 @@ export function buildAar(scenario: ScenarioDef, seed: string, actions: Action[],
     const postEnv = engine.env(post);
     let lastFire: Ev | undefined;
     let lastCc: Ev | undefined;
+    // A Fire For Effect can hit several Locations, or catch a unit entering a new one.
+    // Its summary follows the casualties, so use each unit's own IFT result.
+    const obaTargets = new Map<string, string>();
     const lastRoll = new Map<string, number>();
     const ccKills = new Map<Ev, string[]>();
     let ptChanged = false;
@@ -426,6 +429,8 @@ export function buildAar(scenario: ScenarioDef, seed: string, actions: Action[],
           felt(p['unit']);
           break;
         case 'sk1.fire.result':
+          if (p['obaTarget']) obaTargets.set(p['unit'], p['obaTarget']);
+          else obaTargets.delete(p['unit']);
           if (p['critical'] === true) {
             const u = pre.pieces[p['unit']];
             if (u) hl(other(u.side), m, 'Critical Hit', `A Critical Hit on ${pieceLabel(preEnv, u)} in ${hexOfUnit(preEnv, u.id) ?? '?'}.`, 8);
@@ -527,7 +532,8 @@ export function buildAar(scenario: ScenarioDef, seed: string, actions: Action[],
           felt(c.unit);
           const u = pre.pieces[c.unit];
           const def = COUNTERS[c.defId];
-          const fire = lastFire && u && lastFire.payload['attack']?.target && hexOfUnit(preEnv, u.id) === hexName(preEnv, String(lastFire.payload['attack'].target)) ? lastFire : undefined;
+          const oba = c.reason.startsWith('IFT ') && obaTargets.get(c.unit);
+          const fire = !oba && lastFire && u && lastFire.payload['attack']?.target && hexOfUnit(preEnv, u.id) === hexName(preEnv, String(lastFire.payload['attack'].target)) ? lastFire : undefined;
           const cc = lastCc && (lastCc.payload['attack']?.targets?.includes(c.unit) || lastCc.payload['attack']?.attackers?.includes(c.unit)) ? lastCc : undefined;
           const row: AarCasualty = {
             side: c.side,
@@ -535,9 +541,9 @@ export function buildAar(scenario: ScenarioDef, seed: string, actions: Action[],
             phase: c.phase,
             def: c.defId,
             label: def ? defLabel(def) : c.defId,
-            hex: u ? hexOfUnit(preEnv, u.id) : null,
+            hex: oba ? hexName(preEnv, hexOfLoc(oba)) : u ? hexOfUnit(preEnv, u.id) : null,
             kind: c.kind,
-            cause: causeText(preEnv, c, { ...(fire ? { fire } : {}), ...(cc ? { cc } : {}) }),
+            cause: (oba ? 'OBA · ' : '') + causeText(preEnv, c, { ...(fire ? { fire } : {}), ...(cc ? { cc } : {}) }),
             cvp: c.vp,
           };
           const sw = u ? carried(preEnv, u.id) : undefined;

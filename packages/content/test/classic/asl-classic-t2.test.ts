@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateVictory } from '@asl/rules';
+import type { Action } from '@asl/engine';
+import { evaluateVictory, statics, vehicleEntryCost, type SetupAction } from '@asl/rules';
 import { applyBalance, newGame, scenarioById, staticsFor } from '../../src';
 import { T2_GE_EXITS, T2_RU_EXITS } from '../../src/scenarios/classic/asl-classic-t2';
 import { at } from './helpers';
@@ -31,6 +32,26 @@ describe('asl-classic-t2 The Puma Prowls', () => {
     const { state } = newGame(T2, 't2-mp');
     const t70 = Object.values(state.pieces).find((p) => p.defId === 'ru.T70')!;
     expect(t70.tags['entryMfSpent']).toBe(7);
+  });
+
+  it('continues the dirt road into the paved road across the board edge at I (B3.41, D2.16)', () => {
+    const { env, state } = at(T2, [{ id: 'car', def: 'ge.psw2342', side: 'ge', hex: '4I1', tags: { ce: true, vca: 0, ca: 0 } }]);
+    const map = statics(env).map;
+    for (const [from, to] of [['4I1', '22I10'], ['22I10', '4I1']] as const) {
+      const viaRoad = map.roadHexside!(from, to);
+      expect(vehicleEntryCost(env, state.pieces['car']!, from, to, { viaRoad })).toBe(0.5);
+    }
+    expect(map.roadHexside!('4I1', '22J10')).toBe(false);
+  });
+
+  it('sets up the five T-70s in separate offboard hexes even though only three adjoin 22GG1 (A2.9, A5.2)', () => {
+    const { engine, state } = newGame(T2, 'entry');
+    const setup = engine.legalActions(state, 'ru').find((a) => a.type === 'setup.offboard') as SetupAction;
+    const places = Object.values(setup.placements);
+    expect(new Set(places).size).toBe(5);
+    expect(engine.validate(state, setup)).toBeNull();
+    const stacked = Object.fromEntries(Object.keys(setup.placements).map((id) => [id, places[0]]));
+    expect(engine.validate(state, { ...setup, placements: stacked } as Action)).toMatch(/one vehicle/i);
   });
 
   it('the Recon Elements of the 30th Guards Tank Corps are Elite (ASLRB C8.2)', () => {

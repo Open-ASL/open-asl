@@ -64,6 +64,22 @@ const THEATER_NAMES: Record<TheaterId, string> = {
  * geography is catalogue presentation data and must not change a recording's ruleset hash.
  */
 const ETO_PLACES: PlaceGeo[] = [
+  { match: 'Niesky', region: 'Central Europe', area: 'Saxony', latitude: 51.29, longitude: 14.82 },
+  { match: 'Maloarkhangelsk', region: 'Eastern Europe', area: 'Kursk', latitude: 52.4, longitude: 36.5 },
+  { match: 'Gros Rederching', region: 'Western Europe', area: 'Lorraine', latitude: 49.07, longitude: 7.22 },
+  // Provence Pack. Shared town pins and approximate positions for the
+  // approaches named on the cards. Use La Farlède for the northeastern route.
+  { match: 'Dardennes–Les Moulins', region: 'Western Europe', area: 'Provence', latitude: 43.153, longitude: 5.929 },
+  { match: 'Northeast of Toulon', region: 'Western Europe', area: 'Provence', latitude: 43.16, longitude: 6.043 },
+  { match: 'Toulon, France', region: 'Western Europe', area: 'Provence', latitude: 43.125, longitude: 5.93 },
+  { match: 'Northeast of Hyères', region: 'Western Europe', area: 'Provence', latitude: 43.13, longitude: 6.15 },
+  { match: 'North of Hyères', region: 'Western Europe', area: 'Provence', latitude: 43.15, longitude: 6.13 },
+  { match: 'Hyères, France', region: 'Western Europe', area: 'Provence', latitude: 43.12, longitude: 6.13 },
+  { match: 'Abbaye Blanche', region: 'Western Europe', area: 'Normandy', latitude: 48.66, longitude: -0.94 },
+  { match: 'Davao', region: 'Southeast Asia', area: 'Mindanao', latitude: 7.07, longitude: 125.61, theater:'pto' },
+  { match: 'Gela, Sicily', region:'Southern Europe', area:'Sicily', latitude:37.07,longitude:14.24 },
+  { match: 'Dubno', region:'Eastern Europe', area:'Volhynia', latitude:50.42,longitude:25.74 },
+  { match: 'Pabianice', region:'Central Europe',area:'Poland',latitude:51.66,longitude:19.35 },
   { match: 'Vierville', region: 'Western Europe', area: 'Normandy', latitude: 49.358, longitude: -1.247 },
   { match: 'Chef-du-Pont', region: 'Western Europe', area: 'Normandy', latitude: 49.384, longitude: -1.343 },
   /** Classic card T5: Pouppeville, behind Utah Beach. */

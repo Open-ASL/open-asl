@@ -5214,5 +5214,876 @@
     "cite": "H-us C (29249-29256)"
    }
   ]
+ },
+ "ge.pz38ta": {
+  "note": {
+   "section": "ge",
+   "n": "7",
+   "line": 25464
+  },
+  "vehicleClass": {
+   "value": "LT",
+   "cite": "H-ge listing 25385"
+  },
+  "weight": {
+   "value": 9.5,
+   "cite": "H-ge listing 25385"
+  },
+  "letters": {
+   "value": [
+    "E"
+   ],
+   "cite": "H-ge listing 25385"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.pz38te": {
+  "note": {
+   "section": "ge",
+   "n": "8",
+   "line": 25483
+  },
+  "vehicleClass": {
+   "value": "LT",
+   "cite": "H-ge listing 25386"
+  },
+  "weight": {
+   "value": 10,
+   "cite": "H-ge listing 25386"
+  },
+  "letters": {
+   "value": [
+    "E"
+   ],
+   "cite": "H-ge listing 25386"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.pziiih": {
+  "note": {
+   "section": "ge",
+   "n": "13",
+   "line": 25674
+  },
+  "vehicleClass": {
+   "value": "MT",
+   "cite": "H-ge listing 25395"
+  },
+  "weight": {
+   "value": 22,
+   "cite": "H-ge listing 25395"
+  },
+  "letters": {
+   "value": [
+    "N"
+   ],
+   "cite": "H-ge listing 25395"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.pzjg": {
+  "note": {
+   "section": "ge",
+   "n": "38",
+   "line": 25811
+  },
+  "vehicleClass": {
+   "value": "AG",
+   "cite": "H-ge listing 25421"
+  },
+  "weight": {
+   "value": 65,
+   "cite": "H-ge listing 25421"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-ge listing 25421"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.jgpz38fl": {
+  "note": {
+   "section": "ge",
+   "n": "51",
+   "line": 25913
+  },
+  "vehicleClass": {
+   "value": "TD",
+   "cite": "H-ge listing 25436",
+   "variant": true
+  },
+  "weight": {
+   "value": 16,
+   "cite": "H-ge listing 25436"
+  },
+  "letters": {
+   "value": [
+    "E",
+    "O"
+   ],
+   "cite": "H-ge listing 25436"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.jgpzvi": {
+  "note": {
+   "section": "ge",
+   "n": "56",
+   "line": 25962
+  },
+  "vehicleClass": {
+   "value": "TD",
+   "cite": "H-ge listing 25543"
+  },
+  "weight": {
+   "value": 70,
+   "cite": "H-ge listing 25543"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-ge listing 25543"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.spw2519": {
+  "note": {
+   "section": "ge",
+   "n": "64",
+   "line": 25991
+  },
+  "vehicleClass": {
+   "value": "ht",
+   "cite": "H-ge listing 25554"
+  },
+  "weight": {
+   "value": 9,
+   "cite": "H-ge listing 25554"
+  },
+  "letters": {
+   "value": [
+    "C",
+    "N",
+    "Q"
+   ],
+   "cite": "H-ge listing 25554"
+  },
+  "riders": {
+   "value": "smcOnly",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.pzaii": {
+  "note": {
+   "section": "ge",
+   "n": "81",
+   "line": 26234
+  },
+  "vehicleClass": {
+   "value": "SPA",
+   "cite": "H-ge listing 25577"
+  },
+  "weight": {
+   "value": 11,
+   "cite": "H-ge listing 25577"
+  },
+  "letters": {
+   "value": [
+    "M"
+   ],
+   "cite": "H-ge listing 25577"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.pzaiii": {
+  "note": {
+   "section": "ge",
+   "n": "83",
+   "line": 26182
+  },
+  "vehicleClass": {
+   "value": "SPA",
+   "cite": "H-ge listing 25580"
+  },
+  "weight": {
+   "value": 24,
+   "cite": "H-ge listing 25580"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-ge listing 25580"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.stuh42l": {
+  "note": {
+   "section": "ge",
+   "n": "35",
+   "line": 25769
+  },
+  "vehicleClass": {
+   "value": "AG",
+   "cite": "H-ge listing 25419"
+  },
+  "weight": {
+   "value": 24,
+   "cite": "H-ge listing 25419"
+  },
+  "letters": {
+   "value": [
+    "O",
+    "Q",
+    "S"
+   ],
+   "cite": "H-ge listing 25419"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ge.biv": {
+  "note": {
+   "section": "ge",
+   "n": "93",
+   "line": 26295
+  },
+  "vehicleClass": {
+   "value": "SPDC",
+   "cite": "H-ge Note 93 and AP2 SSR 5"
+  },
+  "letters": {
+   "value": [
+    "L"
+   ],
+   "cite": "H-ge Note 93 and AP2 SSR 5"
+  },
+  "esbDrm": {
+   "value": 2,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ru.T60M40": {
+  "note": {
+   "section": "ru",
+   "n": "4",
+   "line": 26821
+  },
+  "vehicleClass": {
+   "value": "Tt",
+   "cite": "H-ru listing 26770"
+  },
+  "weight": {
+   "value": 6,
+   "cite": "H-ru listing 26770"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-ru listing 26770"
+  },
+  "riders": {
+   "value": "smcOnly",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 1,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ru.BT5M34": {
+  "note": {
+   "section": "ru",
+   "n": "8",
+   "line": 26899
+  },
+  "vehicleClass": {
+   "value": "LT",
+   "cite": "H-ru listing 26777"
+  },
+  "weight": {
+   "value": 11.5,
+   "cite": "H-ru listing 26777"
+  },
+  "letters": {
+   "value": [
+    "M",
+    "P"
+   ],
+   "cite": "H-ru listing 26777"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 1,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ru.BT7A": {
+  "note": {
+   "section": "ru",
+   "n": "10",
+   "line": 26958
+  },
+  "vehicleClass": {
+   "value": "LT",
+   "cite": "H-ru listing 26779"
+  },
+  "weight": {
+   "value": 14.5,
+   "cite": "H-ru listing 26779"
+  },
+  "letters": {
+   "value": [
+    "M",
+    "P"
+   ],
+   "cite": "H-ru listing 26779"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 1,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ru.T35": {
+  "sa": {
+   "value": "2 x 45L in separate sub-turrets",
+   "cite": "H-ru 21 (27076-27091)"
+  },
+  "note": {
+   "section": "ru",
+   "n": "21",
+   "line": 27063
+  },
+  "vehicleClass": {
+   "value": "HT",
+   "cite": "H-ru listing 26790"
+  },
+  "weight": {
+   "value": 46,
+   "cite": "H-ru listing 26790"
+  },
+  "letters": {
+   "value": [
+    "M"
+   ],
+   "cite": "H-ru listing 26790"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 1,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "ru.ba20": {
+  "note": {
+   "section": "ru",
+   "n": "38",
+   "line": 27183
+  },
+  "vehicleClass": {
+   "value": "AC",
+   "cite": "H-ru listing 26813"
+  },
+  "weight": {
+   "value": 3,
+   "cite": "H-ru listing 26813"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-ru listing 26813"
+  },
+  "riders": {
+   "value": "smcOnly",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 1,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "am.M4": {
+  "note": {
+   "section": "am",
+   "n": "8",
+   "line": 28538
+  },
+  "vehicleClass": {
+   "value": "MT",
+   "cite": "H-us listing p.378"
+  },
+  "weight": {
+   "value": 30.5,
+   "cite": "H-us listing p.378"
+  },
+  "letters": {
+   "value": [
+    "F",
+    "G",
+    "R",
+    "Y",
+    "BB"
+   ],
+   "cite": "H-us listing p.378"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "am.M4A375W": {
+  "note": {
+   "section": "am",
+   "n": "13",
+   "line": 28557
+  },
+  "vehicleClass": {
+   "value": "MT",
+   "cite": "H-us listing p.378"
+  },
+  "weight": {
+   "value": 31.5,
+   "cite": "H-us listing p.378"
+  },
+  "letters": {
+   "value": [
+    "F",
+    "G",
+    "R",
+    "Y"
+   ],
+   "cite": "H-us listing p.378"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "am.M4105": {
+  "note": {
+   "section": "am",
+   "n": "17",
+   "line": 28649
+  },
+  "vehicleClass": {
+   "value": "MT",
+   "cite": "H-us listing p.378"
+  },
+  "weight": {
+   "value": 31.5,
+   "cite": "H-us listing p.378"
+  },
+  "letters": {
+   "value": [
+    "C",
+    "Y"
+   ],
+   "cite": "H-us listing p.378"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "am.M36GMC": {
+  "note": {
+   "section": "am",
+   "n": "25",
+   "line": 28783
+  },
+  "vehicleClass": {
+   "value": "TD",
+   "cite": "H-us listing p.378"
+  },
+  "weight": {
+   "value": 28.5,
+   "cite": "H-us listing p.378"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-us listing p.378"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "am.ton34": {
+  "note": {
+   "section": "am",
+   "n": "55",
+   "line": 29251
+  },
+  "vehicleClass": {
+   "value": "tr",
+   "cite": "H-us listing p.379"
+  },
+  "weight": {
+   "value": 3.5,
+   "cite": "H-us listing p.379"
+  },
+  "letters": {
+   "value": [
+    "N"
+   ],
+   "cite": "H-us listing p.379"
+  }
+ },
+ "fr.h39": {
+  "note": {
+   "section": "fr",
+   "n": "7",
+   "line": 36301
+  },
+  "vehicleClass": {
+   "value": "LT",
+   "cite": "H-fr listing 36222"
+  },
+  "weight": {
+   "value": 12,
+   "cite": "H-fr listing 36222"
+  },
+  "letters": {
+   "value": [
+    "A"
+   ],
+   "cite": "H-fr listing 36222"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 1,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "fr.m5": {
+  "note": {
+   "section": "fr",
+   "n": "47",
+   "line": 36998
+  },
+  "vehicleClass": {
+   "value": "ht",
+   "cite": "H-fr listing 36904"
+  },
+  "weight": {
+   "value": 9,
+   "cite": "H-fr listing 36904"
+  },
+  "letters": {
+   "value": [
+    "U"
+   ],
+   "cite": "H-fr listing 36904"
+  },
+  "riders": {
+   "value": "smcOnly",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  },
+  "removable": {
+   "value": [
+    {
+     "weapon": "AAMG",
+     "sw": "am.MMG"
+    }
+   ],
+   "cite": "H-br I (31889-31893): Removed \"as a British-colored ... 4-10 MMG\"; A25.35 (6937-6955): the MG(a) counter, which has the U.S. MMG's values; no Captured penalties for British use of U.S.-color MG"
+  }
+ },
+ "fr.m5mmg": {
+  "note": {
+   "section": "fr",
+   "n": "47",
+   "line": 36998
+  },
+  "vehicleClass": {
+   "value": "ht",
+   "cite": "H-fr listing 36912"
+  },
+  "weight": {
+   "value": 9,
+   "cite": "H-fr listing 36912"
+  },
+  "letters": {
+   "value": [
+    "U"
+   ],
+   "cite": "H-fr listing 36912"
+  },
+  "riders": {
+   "value": "smcOnly",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  },
+  "aamgSplit": {
+   "value": {
+    "ma": 4,
+    "secondary": [
+     4,
+     4
+    ]
+   },
+   "cite": "H-fr listing 36912"
+  }
+ },
+ "am.M10GMC": {
+  "note": {
+   "section": "am",
+   "n": "23",
+   "line": 28713
+  },
+  "vehicleClass": {
+   "value": "TD",
+   "cite": "H-us listing p.378"
+  },
+  "weight": {
+   "value": 30,
+   "cite": "H-us listing p.378"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-us listing p.378"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "am.M4A2": {
+  "note": {
+   "section": "am",
+   "n": "10",
+   "line": 28516
+  },
+  "vehicleClass": {
+   "value": "MT",
+   "cite": "H-us listing p.378"
+  },
+  "weight": {
+   "value": 31.5,
+   "cite": "H-us listing p.378"
+  },
+  "letters": {
+   "value": [
+    "F",
+    "G",
+    "R",
+    "Y"
+   ],
+   "cite": "H-us listing p.378"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  }
+ },
+ "am.M3A1SC": {
+  "note": {
+   "section": "am",
+   "n": "39",
+   "line": 28934
+  },
+  "vehicleClass": {
+   "value": "SC",
+   "cite": "H-us listing p.379"
+  },
+  "weight": {
+   "value": 5.5,
+   "cite": "H-us listing p.379"
+  },
+  "letters": {
+   "value": [
+    "I"
+   ],
+   "cite": "H-us listing p.379"
+  },
+  "riders": {
+   "value": "smcOnly",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  },
+  "aamgSplit": {
+   "value": {
+    "ma": 4,
+    "secondary": [
+     2
+    ]
+   },
+   "cite": "H-us listing p.379"
+  }
+ },
+ "ge.lkw2cm": {
+  "note": {
+   "section": "ge",
+   "n": "92",
+   "line": 26283
+  },
+  "vehicleClass": {
+   "value": "tr",
+   "cite": "H-ge listing 25590"
+  },
+  "weight": {
+   "value": 4,
+   "cite": "H-ge listing 25590"
+  },
+  "letters": {
+   "value": [
+    "A"
+   ],
+   "cite": "H-ge listing 25590"
+  }
+ },
+ "fr.peugeot": {
+  "note": {
+   "section": "fr",
+   "n": "36",
+   "line": 36824
+  },
+  "vehicleClass": {
+   "value": "tr",
+   "cite": "H-fr listing 36264"
+  },
+  "weight": {
+   "value": 1.5,
+   "cite": "H-fr listing 36264"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-fr listing 36264"
+  }
+ },
+ "am.M8HMC": {
+  "note": {
+   "section": "am",
+   "n": "43",
+   "line": 29005
+  },
+  "vehicleClass": {
+   "value": "SPA",
+   "cite": "H-us listing p.379"
+  },
+  "weight": {
+   "value": 16,
+   "cite": "H-us listing p.379"
+  },
+  "letters": {
+   "value": [],
+   "cite": "H-us listing p.379"
+  },
+  "riders": {
+   "value": "class",
+   "cite": "D6.2 (15335-15342)"
+  },
+  "esbDrm": {
+   "value": 0,
+   "cite": "D2.5 (14830-14832)"
+  }
  }
 }

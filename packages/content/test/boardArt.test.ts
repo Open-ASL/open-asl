@@ -103,6 +103,12 @@ describe('board art layers', () => {
     expect(bare).toEqual([]);
   });
 
+  it('draws the three Ocean overlays at Gela as one continuous sheet', () => {
+    const gela = scenarioById('asl-ap6')!;
+    const ocean = gela.boards.find((b) => b.board === 'OC')!;
+    expect(boardArtLayers(gela, ocean)).toEqual(['boards/OC.webp']);
+  });
+
   it('every art layer a scenario names is one its board has', () => {
     for (const s of ALL_SCENARIOS)
       for (const b of s.boards) for (const l of [b.art?.base, ...(b.art?.overlays ?? [])]) if (l) expect(BOARD_ART_LAYERS[b.board], `${s.id} ${b.board} ${l}`).toContain(l);

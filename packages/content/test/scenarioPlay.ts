@@ -18,12 +18,14 @@ export const scenariosOfPart = (k: number) => PLAYABLE_SCENARIOS.filter((_, i) =
  * scenario's, so they get files of their own (scenarios.part5..7.test.ts) instead of a share of parts 1-4.
  */
 export const CLASSIC_PARTS = 3;
-const isClassic = (s: ScenarioDef) => s.product === 'asl-classic';
+const isClassic = (s: ScenarioDef) => s.product === 'asl-classic' || ['asl-ap1','asl-provence'].includes(s.product??'');
 /**
  * Seconds one seeded play-through of a classic card took (seed 7, 6000 steps, on one core); a card not listed counts 60.
  * They split the cards so the files take about as long as each other.
  */
 const CLASSIC_PLAY_SECONDS: Record<string, number> = {
+  'asl-ap1': 360, 'asl-ap2': 300, 'asl-ap3': 100, 'asl-ap4': 100,
+  'asl-ap5': 140, 'asl-ap6': 260, 'asl-ap7': 130, 'asl-ap8': 100,
   'asl-classic-c': 100,
   'asl-classic-j': 95,
   'asl-classic-e': 85,
@@ -73,7 +75,7 @@ export function scenarioPlayThroughs(k: number): void {
         else expect(() => newSk1Game(applyBalance(s, [b.side]), 'x', { los: 'grid' }), `${s.id} balance ${b.side}`).not.toThrow();
       }
       const check = turnBoundaryCheck(s.id);
-      const { state, steps } = playRandom(s, 'seed-7', { rand: mulberry(7), maxSteps: 6000, onStep: check });
+      const { state, steps } = playRandom(s, 'seed-7', { rand: mulberry(7), maxSteps: ['asl-ap1','asl-provence'].includes(s.product??'') ? 20000 : 6000, onStep: check });
       expect(state.result, `${s.id} reached no result in ${steps} steps`).not.toBeNull();
       const upper = extensionOf(s)?.upperLocationHexes?.(s) ?? [];
       if (s.ruleset !== 'full-asl') expect(skLocationViolation(state, upper)).toBeNull();

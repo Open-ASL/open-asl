@@ -30,27 +30,27 @@ const submit = (engine: Engine, s: GameState, a: Record<string, unknown>) => {
 };
 
 describe('the surrender on the map (A20.21, A20.3)', () => {
-  it('the stack ringed, both German squads lit as receivers with their room; a click takes it; the wheel refuses', () => {
+  it('a lone guard accepts with one click and the wheel offers only legal alternatives', () => {
     const { engine, state } = load('pw-rout-surrender');
     const env = engine.env(state);
     const v = surrenderView(env, engine.currentDecision(state))!;
     expect(v.hex).toBe('uP10');
     expect(v.receivers.length).toBeGreaterThan(0);
     const r = v.receivers[0]!;
-    expect(r.text).toMatch(/Takes 4-4-7 prisoner; Guard capacity 0 of 15 US# \(A20\.51\)$/);
-    expect(surrenderHover(v, r.hex)!.text).toMatch(/Click to accept the surrender \(A20\.21\)/);
+    expect(r.hint).toMatch(/will guard 4-4-7/);
+    expect(surrenderHover(v, r.hex)!.text).toMatch(/Click to accept with 4\S*-6-7/);
     const a = surrenderClick(v, r.hex)!;
     expect(check(engine, state, a)).toBeNull();
     const entries = prisonerEntries(env, engine.currentDecision(state), 'ge', 'uP10');
-    expect(entries[0]).toMatchObject({ label: 'Refuse: No Quarter (A20.3)', danger: true, action: { type: 'surrender.refuse' } });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ label: 'Refuse surrender', danger: true, action: { type: 'surrender.refuse' } });
     expect(check(engine, state, entries[0]!.action)).toBeNull();
-    // A unit with room: "Free as Unarmed" refused with the engine's reason.
-    expect(check(engine, state, entries[1]!.action)).toMatch(/A Guard still has room/);
+    expect(check(engine, state, { type: 'surrender.free', unit: v.units[0] })).toMatch(/A Guard still has room/);
     const t = submit(engine, state, a);
     const p = t.state.pieces[v.units[0]!]!;
     expect(prisonerLines(engine.env(t.state), p)[0]).toMatch(/^Russian prisoner, guarded by German 4\S*-6-7 \(A20\.5\)$/);
     expect(prisonerLines(engine.env(t.state), p)).toContain('Unarmed: (1) in CC only; Inexperienced; never broken, a failed MC is Casualty Reduction (A20.5, A20.54, A19.3)');
-    expect(guardLine(engine.env(t.state), t.state.pieces[r.unit]!)).toBe('Guard of Unarmed squad: 3 of 15 US# (A20.51)');
+    expect(guardLine(engine.env(t.state), t.state.pieces[r.action.to]!)).toBe('Guard of Unarmed squad: 3 of 15 US# (A20.51)');
     const log = describeEvents(engine.env(t.state), t.events.map((e, i) => ({ ...e, seq: i + 1 })) as never, null).map((x) => x.text);
     // The Guard's hex, where the prisoner is placed, not the surrender's P10.
     expect(log.some((l) => new RegExp(`surrenders to German 4\\S*-6-7 in ${r.hex.replace(/^u/, '')}: a prisoner above its Guard \\(A20\\.5, A20\\.21\\)`).test(l))).toBe(true);
@@ -60,6 +60,32 @@ describe('the surrender on the map (A20.21, A20.3)', () => {
     expect(markerImage('NoQuarter-ge')).toMatch(/NoQuarter-ge/);
     expect(describeEvents(engine.env(n.state), n.events.map((e, i) => ({ ...e, seq: i + 1 })) as never, null).map((x) => x.text)).toContain('No Quarter: the German side has invoked No Quarter; its enemy will never surrender to them by the RtPh method (A20.3)');
   }, 60_000);
+
+  it('offers release only for the excess and removes refusal once a guard accepts part of the stack', () => {
+    const { engine, state } = load('pw-rout-surrender');
+    const decision = engine.currentDecision(state)!;
+    const view = surrenderView(engine.env(state), decision)!;
+    const guard = view.receivers[0]!.action.to;
+    const other = Object.values(state.pieces).find((p) => p.defId === 'ru.447' && p.loc.kind === 'hex' && p.loc.hex === 'uP9')!;
+    // A lone leader in the surrendering hex can guard one of the two squads.
+    const stack: GameState = {
+      ...state,
+      pieces: {
+        ...state.pieces,
+        [guard]: { ...state.pieces[guard]!, defId: 'ge.L80', loc: { kind: 'hex', hex: view.hex } },
+        [other.id]: { ...other, loc: { kind: 'hex', hex: view.hex } },
+      },
+      decisions: [...state.decisions.slice(0, -1), { ...decision, data: { ...decision.data, units: [...view.units, other.id] } }],
+    };
+    const entries = (s: GameState) => prisonerEntries(engine.env(s), engine.currentDecision(s), 'ge', view.hex);
+    const choices = entries(stack);
+    expect(choices.map((e) => e.action.type)).toEqual(['surrender.accept', 'surrender.refuse']);
+    expect(choices[0]!.action).toEqual({ type: 'surrender.accept', to: guard, units: view.units });
+    const remaining = submit(engine, stack, choices[0]!.action).state;
+    const actions = entries(remaining).map((e) => e.action);
+    expect(actions).toEqual([{ type: 'surrender.free', unit: other.id }]);
+    expect(check(engine, remaining, actions[0]!)).toBeNull();
+  });
 });
 
 describe('Guard actions and Massacre on the wheel (A20.4, A20.5, A20.51)', () => {

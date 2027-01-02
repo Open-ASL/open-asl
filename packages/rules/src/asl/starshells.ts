@@ -141,7 +141,9 @@ function resolveStarshell(ctx: Ctx, a: StarshellAction) {
   const usage = nightExt(ctx).starUsage?.[a.unit];
   if (!usage || usage.turn !== turnKey(ctx)) {
     const dr = ctx.roll('Starshell Usage dr (E1.921)', 1).total;
-    const ok = dr <= (leader ? 4 : 2);
+    const mods = statics(ctx).scenario.ssr.find((s) => s.module === 'night')?.params?.['starshellDrm'] as
+      Record<string, number> | undefined;
+    const ok = dr + (mods?.[p.defId.split('.')[0]!] ?? 0) <= (leader ? 4 : 2);
     const e2 = nightExt(ctx);
     setExt(ctx, { ...e2, starUsage: { ...(e2.starUsage ?? {}), [a.unit]: { turn: turnKey(ctx), ok } } });
     ctx.emit(STARSHELL_EVENT, { side: a.side, unit: a.unit, usage: dr, ok });

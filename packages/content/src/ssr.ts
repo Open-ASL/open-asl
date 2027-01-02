@@ -140,6 +140,10 @@ import {
   rainModule,
   scatterSetupModule,
   secretEntryTurnsModule,
+  forwardDefenseModule,
+  shallowOceanModule,
+  preGameEntryModule,
+  ammoVehiclesModule,
   seasonOverrideModule,
   startMalfunctionedModule,
   statics,
@@ -170,6 +174,7 @@ import {
   aslNoConcealmentModule,
   aslAmmoShortageModule,
   aslFanaticModule,
+  aslProvenceModule,
   aslStealthModule,
   EARLY_WAR_DOCTRINE_MODULE,
   ARMORED_CUPOLA_MODULE,
@@ -890,6 +895,10 @@ const noCrossNationalityLeadershipModule: RuleModule = {
 };
 
 export interface RedrawTerrainParams {
+  provence?: string;
+  overlays?: 'gela' | 'abbaye';
+  bocage?: boolean;
+  board?: string;
   /** Printed terrain id → the terrain the hex is, e.g. { brush: 'orchard' }; `{ 'building-wood': 'building-stone' }` for "all buildings are stone". */
   terrain?: Record<string, string>;
   /** Only hexes depicting that terrain alone (no road or other feature) change. */
@@ -1022,6 +1031,32 @@ export const SSR_MODULES: Record<string, RuleModule> = {
   [ELITE_FORMATION_MODULE]: aslNationalityModule,
   /** Full ASL: a side's units (by counter type) are Gurkhas (ASLRB A25.43): Hand-to-Hand at their option, Commandos, Stealthy, no RtPh surrender or Disruption; params `TroopSsrParams`. */
   [GURKHA_MODULE]: aslNationalityModule,
+  'hand-to-hand': aslNationalityModule,
+  'garrison': aslProvenceModule,
+  'no-quarter-na': aslProvenceModule,
+  'transport-restrictions': aslProvenceModule,
+  'allied-contingents': aslProvenceModule,
+  'sentry-alert': aslProvenceModule,
+  'atmm-allies': aslProvenceModule,
+  'bridge-charge': aslProvenceModule,
+  'withdraw-contingent': aslProvenceModule,
+  'fatigued-entry': aslProvenceModule,
+  'tunnel': aslProvenceModule,
+  'no-deployment': aslProvenceModule,
+  'interrogation': aslProvenceModule,
+  'starting-passengers': aslProvenceModule,
+  'mortar-wp': aslProvenceModule,
+  'aa-fire-lane': aslProvenceModule,
+  'preserve-weapons': aslProvenceModule,
+  'activation-deck': aslProvenceModule,
+  'last-entry': aslProvenceModule,
+  'initial-rubble': aslProvenceModule,
+  'vehicle-shuttle': aslProvenceModule,
+  'open-dummies': setupRuleModule,
+  'armor-command': setupRuleModule,
+  'armor-assignment': setupRuleModule,
+  'occupied-control': setupRuleModule,
+  'refitted-tanks': setupRuleModule,
   /** Full ASL: a side's units (by counter type) are ANZAC (ASLRB A25.44): Stealthy unless Green; params `TroopSsrParams`. */
   [ANZAC_MODULE]: aslNationalityModule,
   /** SK2: a mixed side's leaders pay a DRM to rally or direct another nationality; params `CrossNationalityLeadershipParams`. */
@@ -1060,6 +1095,10 @@ export const SSR_MODULES: Record<string, RuleModule> = {
   'no-cross-nationality-leadership': noCrossNationalityLeadershipModule,
   /** Hexes of one printed terrain are another in every respect; the map is built with `redraw`; params `RedrawTerrainParams`. */
   'redraw-terrain': redrawTerrainModule,
+  'forward-defense': forwardDefenseModule,
+  'shallow-ocean': shallowOceanModule,
+  'screened-entry': preGameEntryModule,
+  'ammo-vehicles':ammoVehiclesModule,
   /** Blazes, Flames and rubble in place at the start (full ASL); params `FiresParams`. */
   [FIRES_MODULE]: firesModule,
   /** Full ASL: "Falling rubble (B24.12) is NA": no Falling Rubble DR, whatever rubbles a building; read by the core rubble rules. */

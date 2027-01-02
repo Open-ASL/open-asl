@@ -1,4 +1,4 @@
-import type { Decision, HexId, PieceId, QueryEnv, SideId } from '@asl/engine';
+import type { Decision, HexId, Piece, PieceId, QueryEnv, SideId } from '@asl/engine';
 import type { FireMode } from '@asl/rules';
 import {
   AL_DECISION,
@@ -9,7 +9,6 @@ import {
   alWeapon,
   armorLeaderOf,
   defOf,
-  hexOf,
   humanize,
   isInexperienced,
   pieceLabel,
@@ -121,6 +120,9 @@ export interface AlAssignUi {
   doneWhy: string | null;
 }
 
+/** D3.41: a reinforcement can already occupy a staging hex before it enters the map. */
+export const alVehicleHex = (p: Piece) => p.loc.kind === 'hex' || p.loc.kind === 'offboard' ? p.loc.hex : undefined;
+
 /**
  * The Armor Leader assignment (ASLRB D3.41: "secretly recorded ... after all setup", or as a reinforcement group is placed
  * or due to enter): for the deciding side only. `picked`: the Armor Leader chosen on the panel, if any.
@@ -138,11 +140,11 @@ export function alAssignUi(
   const candidates = sel ? alCandidates(env, decision, sel.id) : [];
   const hexes = (ids: PieceId[]) => [
     ...new Set(
-      ids.map((id) => hexOf(env.state, env.state.pieces[id]!)).filter((h): h is HexId => !!h),
+      ids.map((id) => alVehicleHex(env.state.pieces[id]!)).filter((h): h is HexId => !!h),
     ),
   ];
   const assigned = pending.flatMap((r) => {
-    const h = r.vehicle ? hexOf(env.state, env.state.pieces[r.vehicle]!) : null;
+    const h = r.vehicle ? alVehicleHex(env.state.pieces[r.vehicle]!) : null;
     return r.vehicle && h ? [{ al: r, vehicle: r.vehicle, hex: h }] : [];
   });
   const doneWhy =

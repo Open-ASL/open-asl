@@ -26,10 +26,13 @@ import {
   statics,
   surrenderRemaining,
   fitting,
+  freeIllegal,
+  swHeldBy,
   usNumber,
   type SurrenderDecisionData,
 } from '@asl/rules';
 import { t } from '../i18n';
+import { twinLabel } from './twins';
 
 /**
  * Prisoners on the board (ASLRB A20): the captor's surrender decision as map marks, the wheel entries of Guards and
@@ -44,51 +47,75 @@ export function countedNames(env: QueryEnv, ps: Piece[]): string {
   return [...n].map(([label, k]) => (k === 1 ? label : `${k} ${/ HS$/.test(label) ? label : `${label}s`}`)).join(', ');
 }
 
-export interface SurrenderReceiver {
-  unit: PieceId;
+export interface SurrenderReceiver extends PrisonerEntry {
   hex: HexId;
-  room: number;
-  /** The units of the stack it takes on a click (all that fit). */
-  fit: PieceId[];
-  text: string;
+  guard: string;
+  action: { type: 'surrender.accept'; to: PieceId; units: PieceId[] };
 }
 export interface SurrenderView {
   loc: string;
   hex: HexId;
   units: PieceId[];
   receivers: SurrenderReceiver[];
-  /** The stack is accepted in part: no refusal now (A20.21). */
-  accepted: boolean;
+  alternatives: PrisonerEntry[];
 }
 
-/** The surrender the captor is asked about, as the map shows it: the stack, and each unit that may receive it, lit. */
+/** Orders and the action wheel offer the same guards, including those in the surrendering stack's own hex. */
 export function surrenderView(env: QueryEnv, d: Decision | null | undefined): SurrenderView | null {
   if (!d || d.kind !== SURRENDER_DECISION) return null;
   const data = d.data as unknown as SurrenderDecisionData;
   const units = surrenderRemaining(env, data);
-  const receivers = stackReceivers(env, data).map((g) => {
+  const guards = stackReceivers(env, data);
+  const receivers: SurrenderReceiver[] = [];
+  for (const g of guards) {
     const fit = fitting(env, g, units);
-    const room = Math.max(0, guardRoom(env, g));
-    const us = 5 * usNumber(env, g);
-    const params = { guard: short(env, g), used: us - room, capacity: us };
-    const text = fit.length ? t('game.prisoners.takes', { ...params, units: fit.map((u) => short(env, env.state.pieces[u])).join(', ') }) : t('game.prisoners.noRoom', params);
-    return { unit: g.id, hex: hexOfLoc(locOf(env.state, g)!) as HexId, room, fit, text };
-  });
-  return { loc: data.at, hex: hexOfLoc(data.at) as HexId, units, receivers, accepted: !!data.accepted };
+    if (!fit.length) continue;
+    const hex = hexOfLoc(locOf(env.state, g)!);
+    const peers = guards.filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex);
+    const guard = twinLabel(g, peers, (p) => short(env, p), (p) => swHeldBy(env.state, p.id).map((w) => short(env, w)));
+    receivers.push({
+      hex, guard,
+      label: t('screen.prisoner.take', { unit: guard }),
+      icon: '⛓',
+      action: { type: 'surrender.accept', to: g.id, units: fit },
+      hint: t('game.prisoners.takes', { guard, units: fit.map((u) => short(env, env.state.pieces[u])).join(', ') }),
+    });
+  }
+  const alternatives: PrisonerEntry[] = [];
+  for (const u of units) {
+    if (freeIllegal(env, data, u)) continue;
+    alternatives.push({
+      label: t('game.prisoners.free', { unit: short(env, env.state.pieces[u]) }),
+      icon: '⇢',
+      action: { type: 'surrender.free', unit: u },
+      hint: t('game.prisoners.freeHint'),
+    });
+  }
+  // A20.21: refusal applies to the entire stack, so it disappears once a guard takes any part of it.
+  if (!data.accepted) {
+    const label = t('game.prisoners.refuse');
+    const hint = t('game.prisoners.refuseHint', { enemy: enemyName(env, d.owner) });
+    alternatives.push({
+      label, icon: '✖', danger: true,
+      action: { type: 'surrender.refuse' },
+      hint,
+      confirm: { title: t('game.prisoners.refuseTitle'), label, lines: [hint] },
+    });
+  }
+  return { loc: data.at, hex: hexOfLoc(data.at), units, receivers, alternatives };
 }
 
-/** What a click on `hex` does in the surrender: take the stack to the receiving unit there with most room. */
-export function surrenderClick(view: SurrenderView, hex: HexId): { type: 'surrender.accept'; to: PieceId; units: PieceId[] } | null {
-  const r = view.receivers.filter((x) => x.hex === hex && x.fit.length).sort((a, b) => b.room - a.room)[0];
-  return r ? { type: 'surrender.accept', to: r.unit, units: r.fit } : null;
+/** Only a single, unambiguous guard can take the stack directly. Otherwise the player chooses on the wheel. */
+export function surrenderClick(view: SurrenderView, hex: HexId): SurrenderReceiver['action'] | null {
+  const here = view.receivers.filter((r) => r.hex === hex);
+  return hex !== view.hex && here.length === 1 ? here[0]!.action : null;
 }
 
-/** The pointer over a hex during the surrender: who there would take whom, or nothing. */
 export function surrenderHover(view: SurrenderView, hex: HexId): { text: string; barred: boolean } | null {
-  const here = view.receivers.filter((x) => x.hex === hex);
-  if (!here.length) return null;
-  const best = here.filter((x) => x.fit.length).sort((a, b) => b.room - a.room)[0];
-  return best ? { text: t('game.prisoners.clickAccept', { text: best.text }), barred: false } : { text: here[0]!.text, barred: true };
+  const here = view.receivers.filter((r) => r.hex === hex);
+  if (!here.length || hex === view.hex) return null;
+  const text = here.length === 1 ? t('game.prisoners.clickAccept', { guard: here[0]!.guard }) : t('game.prisoners.chooseGuard');
+  return { text, barred: false };
 }
 
 /** An entry of a stack's action wheel, with the action it runs; `confirm` asks first in the in-app Modal. */
@@ -98,7 +125,7 @@ export interface PrisonerEntry {
   action: Record<string, unknown> & { type: string };
   hint: string;
   danger?: boolean;
-  confirm?: { title: string; lines: string[] };
+  confirm?: { title: string; label: string; lines: string[] };
 }
 
 const enemyName = (env: QueryEnv, side: SideId) => statics(env).scenario.sides.find((s) => s.side !== side)?.name ?? t('game.prisoners.enemy');
@@ -110,22 +137,12 @@ const sideName = (env: QueryEnv, side: SideId) => statics(env).scenario.sides.fi
  */
 export function prisonerEntries(env: QueryEnv, d: Decision | null | undefined, owner: SideId | null, hex: HexId): PrisonerEntry[] {
   if (!d || !owner || d.owner !== owner) return [];
+  if (d.kind === SURRENDER_DECISION) {
+    const v = surrenderView(env, d)!;
+    return [...v.receivers.filter((r) => r.hex === hex), ...(v.hex === hex ? v.alternatives : [])];
+  }
   const out: PrisonerEntry[] = [];
   const here = Object.values(env.state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex).sort((a, b) => (a.id < b.id ? -1 : 1));
-  if (d.kind === SURRENDER_DECISION) {
-    const v = surrenderView(env, d);
-    if (v && v.hex === hex) {
-      out.push({
-        label: t('game.prisoners.refuse'),
-        icon: '✖',
-        danger: true,
-        action: { type: 'surrender.refuse' },
-        hint: t('game.prisoners.refuseHint', { enemy: enemyName(env, owner) }),
-      });
-      for (const u of v.units) out.push({ label: t('game.prisoners.free', { unit: short(env, env.state.pieces[u]) }), icon: '⇢', action: { type: 'surrender.free', unit: u }, hint: t('game.prisoners.freeHint') });
-    }
-    return out;
-  }
   // The captor's choice of Guard (A20.5) and the owner's choice of counter (A20.551), on the stack concerned.
   if (d.kind === GUARD_CHOICE_DECISION) {
     const g = d.data as unknown as GuardChoice;
@@ -145,7 +162,9 @@ export function prisonerEntries(env: QueryEnv, d: Decision | null | undefined, o
     if (p?.loc.kind === 'hex' && p.loc.hex === hex)
       for (const def of r.options) {
         const c = statics(env).counters[def];
-        const as = c ? pieceLabel(env, { ...p, defId: def }).replace(/^\S+ /, '') : def;
+        // Counters can have identical front factors but different broken-side Morale (A20.551).
+        const name = c ? pieceLabel(env, { ...p, defId: def }).replace(/^\S+ /, '') : def;
+        const as = c && (c.kind === 'hs' || c.kind === 'squad') ? `${name} (${t('game.counterNotes.brokenMorale', { morale: c.brokenMorale })})` : name;
         out.push({ label: p.defId === def ? t('game.prisoners.rearmAsNow', { as }) : t('game.prisoners.rearm', { as }), icon: '⚒', action: { type: 'prisoners.rearmAs', unit: r.unit, def }, hint: t('game.prisoners.rearmHint') });
       }
     return out;
@@ -196,6 +215,7 @@ export function prisonerEntries(env: QueryEnv, d: Decision | null | undefined, o
         hint: t('game.prisoners.massacreHint', { unit, enemy }),
         confirm: {
           title: t('game.prisoners.massacreTitle'),
+          label: t('screen.prisoner.massacre'),
           lines: [t('game.prisoners.massacreEliminates', { unit, prisoners }), t('game.prisoners.massacreElr', { enemy }), t('game.prisoners.massacreNoQuarter', { enemy })],
         },
       });

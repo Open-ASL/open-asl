@@ -41,7 +41,7 @@ describe('A4.5 Double Time declared during the move', () => {
     expect(ms.allowance['g']).toBe(5);
     expect(ms.spent['g']).toBe(2);
     s = step(engine, step(engine, step(engine, s, 'uQ6'), 'uQ7'), 'uQ8');
-    expect(check(engine, s, { type: 'move.step', to: 'uQ9' })).toMatch(/lacks the MF \(0\)/);
+    expect(check(engine, s, { type: 'move.step', to: 'uQ9' })).toContain('0 MF left');
   });
 
   it('declared before any MF is spent and the move then cancelled: the CX comes off and the cancel names the Double Time taken back', () => {

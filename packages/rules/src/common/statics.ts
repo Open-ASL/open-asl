@@ -88,6 +88,8 @@ export interface SmcDef extends CounterBase {
    * Range. Wounded, his counter is flipped to its 1-3-8 side (A17.1). Never in a Starter Kit counter set.
    */
   hero?: { fp: number; range: number };
+  /** A non-heroic leader's inherent fire by SSR (AP4 SSR 4). */
+  leaderFire?: {fp:number;range:number};
   /**
    * Full ASL: a Commissar (ASLRB A25.22, A25.224), the VASL Commissar layer's 10-0, 9-0 and 8+1. His rules are
    * `asl/commissar.ts`; never in a Starter Kit counter set (a card's Commissar is a SSR on a plain leader).
@@ -671,7 +673,7 @@ export interface TerrainDef {
    * A Water Obstacle (ASLRB B21.1): a pond, river, canal or lake. Entry only by bridge, boat or amphibian (B21.4), fording a
    * river (B21.41), or over ice (B21.6). Read only by the full ASL water rules (`asl/water.ts`).
    */
-  waterObstacle?: 'pond' | 'river' | 'canal' | 'lake';
+  waterObstacle?: 'pond' | 'river' | 'canal' | 'lake' | 'ocean';
   /** Ambush drm the ATTACKER (the side that advanced in) adds in the hex (jungle, kunai, bamboo +1, 8.2). */
   ambushAttackerDrm?: number;
   /** An obstacle to a LOS between two hexes at different levels (palm trees), a Hindrance to one on a level. */
@@ -702,7 +704,7 @@ export interface MapHex {
    * whether the hex has a printed one or the inherent stairwell of a Two Story House. Absent for a
    * ground-level-only building. Full ASL only: the Starter Kit keeps one Location per hex (`'hex.locations'`).
    */
-  building?: { upper: 0 | 1 | 2; stairwell?: 'printed' | 'inherent' };
+  building?: { upper: 0 | 1 | 2 | 3; stairwell?: 'printed' | 'inherent' };
   /**
    * The hex's obstacle height in levels where it differs from its terrain's (`TerrainDef.height`): a Two Story
    * House is a 1½-level obstacle, a Multi-Story Building 2½ (ASLRB B23.22–23). Filled by the importer.
@@ -746,10 +748,18 @@ export interface LosEnd {
   side?: number;
 }
 
+export interface HexsideFeature {
+  a: HexId;
+  b: HexId;
+  kind: 'wall' | 'hedge' | 'bocage';
+  /** Lower ground between the depiction and the crest (B9.35). */
+  lower?: boolean;
+}
+
 /**
  * A Half-Level obstacle along a hexside (full ASL: a roadblock, B29.2; walls and hedges, B9, when a board has them): the
  * hexside `k` of hex `a` (vertex `k` to vertex `k + 1`, numbered as `sideToward` does), `b` the hex across it, `level` its
- * base level (the higher of the two hexes' Base Levels: a Hillside wall, B9.6, B29.4), and the extension segments from a
+ * base level (B9.35, B9.6, B29.4), and the extension segments from a
  * vertex of the hexside (a corner index of `a`) to the centre dot of a woods/building hex at that vertex (B29.2).
  */
 export interface HexsideObstacle {
@@ -759,7 +769,7 @@ export interface HexsideObstacle {
   b: HexId;
   k: number;
   level: number;
-  /** The two hexes are at different Base Levels (B9.6): only the higher hex's units are behind it. */
+  /** A Hillside wall or hedge (B9.6): only the higher hex's units are behind it. */
   hillside: boolean;
   tem: number;
   extension: { hex: HexId; vertex: number }[];
@@ -795,6 +805,8 @@ export interface LosAtOptions {
   rubbled?: Record<HexId, { hex: number; art?: number }>;
   /** Full ASL: hexside obstacles to test the thread against (B9.2, B29.2). None in the Starter Kit. */
   hexsides?: HexsideObstacle[];
+  /** B23.711. The two particular Locations have an opening in a Rowhouse wall. */
+  rowhouseOpening?: boolean;
   /** Only whether the LOS is clear is wanted: a blocked thread is not traced again to see if it is blocked only just (`near`). */
   clearOnly?: boolean;
 }
@@ -874,7 +886,7 @@ export interface GameMap {
   /** The cliff hexsides of the map (ASLRB B11.1), each with its higher hex `a` and that hex's hexside `k` toward `b`. */
   cliffSides?(): readonly { a: HexId; b: HexId; k: number }[];
   /** Every printed wall, hedge and bocage hexside of the map (ASLRB B9.1, B9.51); none on boards t–z. */
-  hexsideFeatures?(): readonly { a: HexId; b: HexId; kind: 'wall' | 'hedge' | 'bocage' }[];
+  hexsideFeatures?(): readonly HexsideFeature[];
   /** The hexsides of a woods/building hex open to Bypass (ASLRB A4.3): bit k for hexside k (`hexCorners.ts`); 0 otherwise. */
   bypassSides?(hex: HexId): number;
   /** The hexsides of a woods/building hex open to Vehicular Bypass (ASLRB D2.3): bit k for hexside k; 0 otherwise. */
@@ -1016,7 +1028,7 @@ export type Battle = 'stalingrad' | 'market-garden';
 
 /** The army a side fields. Several share a counter nationality: the Free French and Canadians use the British counters. */
 export type Army =
-  | 'american' | 'german' | 'russian' | 'british' | 'canadian' | 'free-french' | 'italian' | 'greek' | 'dutch' | 'japanese' | 'chinese';
+  | 'american' | 'german' | 'russian' | 'british' | 'canadian' | 'free-french' | 'italian' | 'greek' | 'dutch' | 'polish' | 'japanese' | 'chinese';
 
 /**
  * Where a scenario stands in the war, for the service decorations: its theatre, the US campaign its date and place
@@ -1116,6 +1128,8 @@ export interface ScenarioDef {
    * through listed hexes, from a turn on. Exiting is only possible where a rule here allows it.
    */
   exits?: ExitRule[];
+  /** SSR-designated friendly edges for Recall. */
+  recallEdges?: Record<SideId, string[]>;
   /** Hexes a side Controls at the start ("All hill hexes are controlled by the Germans at the beginning of the game"). */
   initialControl?: { side: SideId; hexes: HexId[] }[];
   /** Balance options (one per side); applied before the game starts with `applyBalance`. */
@@ -1317,6 +1331,7 @@ export interface ScenarioForce {
         description?: string;
         provisional?: 'drBelowTurn' | { drAtMost: Record<number, number> } | 'ssr' | { drBelowTurnTimes: number };
         mfSpent?: number;
+        leaderMfSpent?: number;
         /**
          * "Prior to German setup, the Russians must set up for entry from offmap along hexrows 5I/5Q/5Y in the order they
          * will enter. All Russian units enter on Turn 1 on hexes 5I10/5Q10/5Y10 respectively": the force is set up offboard
@@ -1380,7 +1395,7 @@ export type SetupConstraint =
    * SSR 1): for every anchor hex, at least that many of the force's MMC, leaders (SMC) and SW (where their possessor
    * stands) within `range` hexes of it. Judged once everything is placed; `setupAnchorProgress` reports the counts.
    */
-  | { kind: 'minWithin'; anchors: HexId[]; range: number; mmc?: number; smc?: number; sw?: number }
+  | { kind: 'minWithin'; anchors: HexId[]; range: number; area?: { hexes: HexId[]; label: string }; mmc?: number; smc?: number; sw?: number }
   /**
    * "The infantry must set up adjacent to the tanks" (LMA4 SSR 3): every unit of the force (SW where their possessor
    * is) within `atMost` hexes of a vehicle of its side, and at least `atLeast` from it (1 = adjacent, not in its hex).
@@ -1418,7 +1433,7 @@ export type VictoryCondition =
    * `immediate`: the card says "win immediately", so the game ends the moment the condition holds.
    */
   /** `moreThanEnemy`: "Controlling more buildings on board o than the Japanese" (S68): more of them than the enemy Controls. */
-  | { kind: 'controlBuildings'; side: SideId; buildings: string[]; atLeast: number; perEnemyExit?: number; immediate?: boolean; moreThanEnemy?: boolean; buildingsLabel?: string }
+  | { kind: 'controlBuildings'; side: SideId; buildings: string[]; atLeast: number; enemyAtMost?: number; rowhouseHexes?: boolean; tunnelExit?: boolean; bridgeGoal?: {hex:HexId; cleared:number; destroyed:number}; perEnemyExit?: number; immediate?: boolean; moreThanEnemy?: boolean; buildingsLabel?: string }
   /**
    * Control of hexes (a hex of a Controlled building counts). `hexesLabel` names the set the way
    * the card does ("building hexes on board z") for the briefing and the map. `atEndOfTurn`: the
@@ -1444,7 +1459,11 @@ export type VictoryCondition =
    */
   /** `afvVpAtLeast`: so many of the VP must come from exited AFV (S30: "at least 6 VP of which must be from exited armor"). */
   /** `excludePrisoners`: "Exiting ≥ 20 VP (excluding prisoners)": the rows of prisoners exited with their Guard (A26.23) count nothing. */
-  | { kind: 'exitVp'; side: SideId; edge: string; hexes?: HexId[]; vp: number; immediate?: boolean; leaderVp?: number; afvVp?: { ma: number; noMa: number }; vehicleVp?: Record<string, number | { ma: number; noMa: number }>; afvVpAtLeast?: number; excludePrisoners?: boolean }
+  | { kind: 'exitVp'; side: SideId; edge: string; hexes?: HexId[]; vp: number; immediate?: boolean; leaderVp?: number; afvVp?: { ma: number; noMa: number }; vehicleVp?: Record<string, number | { ma: number; noMa: number }>; afvVpAtLeast?: number; excludePrisoners?: boolean;
+      /** Combine with CVP for enemy losses (AP2/AP7) or deduct own losses (AP4). */
+      casualties?: 'enemy' | 'own'; singlePrisoners?: boolean;
+      /** Counter types omitted from both exit and casualty VP, e.g. AFV and their crew. */
+      excludeDefs?: string[]; nationality?: string; afvAndCrews?: boolean; gunAndAfvAdjustment?: boolean }
   /**
    * `side` wins by exiting infantry: `hsEquivalents` half-squad equivalents (a squad counts 2) and
    * `smc` leaders, through the scenario's exit rules. `perEnemyHsExit` raises the half-squad
@@ -1460,7 +1479,7 @@ export type VictoryCondition =
   /** `atMost`: "≤ 1 Good Order American MMC in any Level 1 hex" (S64 SSR 4) allows that many; none by default. */
   /** `allUnits`: any enemy unit counts, Good Order or not ("no Japanese units on/adjacent to ...", S67). */
   /** `ownPresent`: and `side` has such a unit there itself ("If only one player has an unbroken unit in the building at game end, that player is the winner", B). */
-  | { kind: 'noGoodOrderEnemyIn'; side: SideId; hexes: HexId[]; buildings?: boolean; mmcOnly?: boolean; unbroken?: boolean; hexesLabel?: string; atMost?: number; allUnits?: boolean; ownPresent?: boolean }
+  | { kind: 'noGoodOrderEnemyIn'; side: SideId; excludeCrews?: boolean; hexes: HexId[]; buildings?: boolean; mmcOnly?: boolean; unbroken?: boolean; hexesLabel?: string; atMost?: number; allUnits?: boolean; ownPresent?: boolean }
   /**
    * `side` wins at game end if at least `atLeast` of the `areas` hold no Good Order enemy unit (LMA7: "no Good Order German
    * unit on 3 of the 4 hills of each board": one condition per board). `areasLabel` names the areas the card's way
@@ -1473,7 +1492,8 @@ export type VictoryCondition =
    * `side` wins on amassing `cvp` casualty VP of enemy losses (a special rule may set the number in play: `vc.cvp`),
    * at game end, or the moment it is reached when the card says "win immediately" (`immediate`).
    */
-  | { kind: 'eliminateCvp'; side: SideId; cvp: number; immediate?: boolean }
+  | { kind: 'eliminateCvp'; side: SideId; afvCount?: boolean; cvp: number; immediate?: boolean;
+      buildingsBonus?: { ids: string[]; vp: number }; doubleDefs?: string[]; deductExits?: boolean }
   /** Holds while `side` has lost fewer than `cvp` casualty victory points. */
   | { kind: 'cvpBelow'; side: SideId; cvp: number }
   /**
@@ -1527,6 +1547,8 @@ export type VictoryCondition =
         | { kind: 'controlledHexes'; hexes: HexId[]; vp: number; label: string; atGameEnd?: boolean }
         | { kind: 'eliminated'; defs: string[]; vp: number; label: string }
         | { kind: 'casualtyVp'; side: SideId; label: string }
+        | { kind: 'buildingLocations'; side: SideId; vp: number; label: string }
+        | { kind: 'beachObservers'; hexes: HexId[]; beach: HexId[]; label: string }
       )[];
     }
   /**

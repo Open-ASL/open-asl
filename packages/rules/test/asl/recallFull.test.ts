@@ -33,6 +33,14 @@ function advanceTo(engine: Engine, s0: GameState, phase: string, attacker: strin
 const crewOf = (s: GameState) => Object.values(s.pieces).find((p) => p.defId === 'ru.128c' && p.loc.kind === 'hex');
 
 describe('ASLRB D5.341: the shortest route in full ASL', () => {
+  it('keeps compulsory routes identical for the concealed AFV and the opponent’s view (A12.1, D5.341)', () => {
+    const { engine, state } = game([t34('yM5'), { id: 'g', def: 'ge.spw2511', side: 'ge', hex: 'yM7', tags: { concealed: true } }]);
+    const { g, ...pieces } = state.pieces;
+    expect(g?.tags['concealed']).toBe(true);
+    const route = (s: GameState) => recallDistances(engine.env(s), s.pieces['t34']!);
+    expect(route(state)).toEqual(route({ ...state, pieces }));
+  });
+
   it('runs through hexes holding enemy units (Q&A D5.341); the Starter Kit\'s goes round those it knows of', () => {
     const pieces = [t34('yM5'), { id: 'g', def: 'ge.467', side: 'ge', hex: 'yM7' }];
     const sk = game(pieces, false);

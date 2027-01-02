@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState, LoggedEvent, RuleModule } from '@asl/engine';
-import { CZ5_DEF, CZ5_DEF_ID, CZ_DEF, CZ_DEF_ID, CZ_WINDOW, aslConcealmentModules, aslCoreModules, czAt, moveState, piecesModule, redactState, turnModule } from '../../src';
+import { CZ5_DEF, CZ5_DEF_ID, CZ_DEF, CZ_DEF_ID, CZ_WINDOW, aslConcealmentModules, aslCoreModules, czAt, czStandingChoice, moveState, piecesModule, redactState, turnModule } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -117,7 +117,9 @@ describe('A12.14 with A12.2: a concealed watcher may force Case H on a concealed
     ]);
     const t = toRph(engine, state);
     expect(state.pieces['pz']!.tags['concealed']).toBe(true);
-    const y = answer(engine, t.state, true);
+    const choice = czStandingChoice(engine.currentDecision(t.state)!, undefined, () => []);
+    expect(choice).toEqual({ yes: true });
+    const y = answer(engine, t.state, choice.yes!);
     expect(y.state.pieces['pz']!.tags['concealed']).toBeUndefined();
     expect((y.events as LoggedEvent[]).filter((e) => e.type === 'sk4.concealment.lost').map((e) => (e.payload as { reason: string }).reason)).toEqual(['caseH']);
   });
@@ -144,6 +146,10 @@ describe('A12.34 "as soon as": the window opens when a "?" stack moves into a ne
     expect([d.kind, d.owner, (d.data as { window: string }).window]).toEqual([CZ_WINDOW, 'br', 'forceOut']);
     // The standing order of a "?" stack is on by default: its answer is yes.
     expect((d.data as { fallback: { yes: boolean } }).fallback).toEqual({ yes: true });
+    // The step is suspended. The stack is still in Q5 in the view the standing order reads.
+    expect(czStandingChoice(d, {}, (loc) => czAt(engine.env(t.state), loc, 'br').map((p) => p.id))).toEqual({ yes: true });
+    expect(czStandingChoice(d, { orders: { bq: { forceOut: false } } }, () => [])).toEqual({ yes: false });
+    expect(redactState(engine, t.state, 'ge').decisions.at(-1)!.data).not.toHaveProperty('stackKeys');
     s = answer(engine, t.state, true).state;
     expect([hid(s, 'g'), s.pieces['g']!.tags['concealed']]).toEqual([false, true]);
     expect(moveState(engine.env(s))?.hex).toBe('zP5');

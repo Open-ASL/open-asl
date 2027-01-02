@@ -24,7 +24,7 @@ import { ammoShortage } from './ammoShortage';
 
 /** The circled B# of the weapon a shot fires (a Gun or a vehicle's MA), or null when it has none (D3.71, A19.131). */
 export function circledB(env: QueryEnv, w: Piece): number | null {
-  const shortage = ammoShortage(env, w.side) ? 1 : 0;
+  const shortage = ammoShortage(env, w.side,w.id) ? 1 : 0;
   const g = gun(env, w);
   if (g) {
     if (g.light) return null;

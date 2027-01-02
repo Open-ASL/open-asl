@@ -16,6 +16,7 @@ import {
   statics,
   turnModule,
   underbellyCrossing,
+  vehicleEntryTerrain,
   type FireAttackCtx,
   type HexTerrainSpec,
   type LosTrace,
@@ -319,6 +320,7 @@ describe('B6.1, B6.4, B20.46: a vehicle beneath the bridge', () => {
     expect(tos).toContain(beneathLoc('uK3'));
     const env = engine.env(s);
     const ms = moveState(env)!;
+    expect(vehicleEntryTerrain(env, ms, beneathLoc('uK3'))).toBeNull();
     expect(env.query('move.stepCost', { ms, to: beneathLoc('uK3') }, 0)).toBe(2);
     expect(env.query('move.stepCost', { ms, to: 'uK3' }, 0)).toBeLessThan(2);
     const t = pass(engine, act(engine, s, { type: 'move.step', to: beneathLoc('uK3') }).state);

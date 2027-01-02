@@ -469,6 +469,8 @@ export const panels = {
   'panels.stackInspector.caveLocation': 'Location di grotta (+2 TEM)',
   'panels.stackInspector.level': 'Livello {level}',
   'panels.stackInspector.hill': 'Collina (livello {level})',
+  'panels.stackInspector.onBridge': 'Sul ponte',
+  'panels.stackInspector.beneathBridge': 'Sotto il ponte',
   'panels.stackInspector.groundLevel': 'Livello del suolo',
   'panels.casualtyLedger.hexes': 'esagoni',
   'panels.casualtyLedger.area': 'zona',
@@ -850,7 +852,8 @@ export const panels = {
   'panels.closeCombat.captureChoiceHint':
     "Cattura al numero di eliminazione: clicca l'unità che cedi (uno squad cede un HS; ASLRB A20.22).",
   'panels.closeCombat.guardChoiceHint':
-    "Prigionieri catturati: clicca l'unità catturante che li sorveglia (ASLRB A20.5). Quella con più spazio li sorveglia finché non scegli.",
+    'Clicca su un’unità evidenziata per affidarle i prigionieri o mantieni la guardia attuale (A20.5).',
+  'panels.closeCombat.keepGuard': 'Mantieni la guardia attuale',
   'panels.closeCombat.hthAlt': 'H-t-H',
   'panels.closeCombat.hth':
     'Corpo a corpo (ASLRB J2.31): ogni attacco qui usa i numeri di eliminazione rossi finché dura questa mischia; un Gurkha armato e non pinned che attacca fanteria ha -1 (A25.43).',

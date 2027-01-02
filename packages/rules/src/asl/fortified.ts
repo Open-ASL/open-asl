@@ -1,5 +1,6 @@
 import type { Action, Ctx, Decision, HexId, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { adjacentLocs, hexOfLoc, isGroundLoc, locKey, type LocId } from '../common/location';
+import { rowhouseBar, rowhouseSide, rowhouseTargets } from '../common/rowhouse';
 import { acrossSide, cornerHexes, mod6 } from '../common/hexCorners';
 import { hexPixel } from '../common/map';
 import { byId, otherSide, personnelAt, statics } from '../common/pieces';
@@ -73,7 +74,7 @@ declare module '@asl/engine' {
 export interface Breach {
   loc: LocId;
   toward: HexId;
-  by: 'dc' | 'he';
+  by: 'dc' | 'he' | 'afv';
 }
 
 const EXT = 'asl.breach';
@@ -86,7 +87,7 @@ export const BREACH_SIDE_DECISION = 'breachSide';
 export const breaches = (env: QueryEnv): Breach[] => (env.state.ext[EXT] as Breach[] | undefined) ?? [];
 
 /** The Breaches `viewer` may know of: those of Locations it knows are fortified (B23.911). */
-export const breachesKnownTo = (env: QueryEnv, viewer: SideId | null): Breach[] => breaches(env).filter((b) => fortifiedKnownTo(env, b.loc, viewer));
+export const breachesKnownTo = (env: QueryEnv, viewer: SideId | null): Breach[] => breaches(env).filter((b) => rowhouseSide(env, hexOfLoc(b.loc), b.toward) || fortifiedKnownTo(env, b.loc, viewer));
 
 /**
  * Whether `side` may believe `loc` is fortified, judged only on what it may know: a Location it has been shown, or one
@@ -212,7 +213,7 @@ export const aslFortifiedModule: RuleModule = {
     r.redact({
       id: 'asl.breach.redact',
       ext: EXT,
-      redactExt: (slice, viewer, env) => (slice as Breach[]).filter((b) => fortifiedKnownTo(env, b.loc, viewer)),
+      redactExt: (slice, viewer, env) => (slice as Breach[]).filter((b) => rowhouseSide(env, hexOfLoc(b.loc), b.toward) || fortifiedKnownTo(env, b.loc, viewer)),
       events: ['asl.breach.he'],
       redactEvent(ev, viewer, env) {
         const p = ev.payload as { loc: LocId; breached: boolean };
@@ -344,11 +345,11 @@ export const aslFortifiedModule: RuleModule = {
       decisionKinds: [PHASE_DECISION],
       legal(env) {
         const ms = moveState(env);
-        if (!ms || !ms.hex || ms.bypass || ms.dcPending || !fortifiedState(env)) return [];
+        if (!ms || !ms.hex || ms.bypass || ms.dcPending || ms.vehicle) return [];
         const out: { type: 'move.breach'; dc: PieceId; target: LocId }[] = [];
         for (const u of ms.units) {
           for (const dc of Object.values(env.state.pieces).filter((p) => p.loc.kind === 'held' && p.loc.by === u && sw(env, p)?.type === 'DC').sort(byId)) {
-            for (const target of adjacentLocs(env, moveLoc(ms)!)) {
+            for (const target of new Set([...adjacentLocs(env, moveLoc(ms)!), ...rowhouseTargets(env, moveLoc(ms)!)])) {
               if (!breachIllegal(env, ms, dc.id, target)) out.push({ type: 'move.breach', dc: dc.id, target });
             }
           }
@@ -471,6 +472,8 @@ export function breachIllegal(env: QueryEnv, ms: MoveState, dcId: PieceId, targe
   if (!isGoodOrder(env, placer) || isPinned(placer)) return 'Only unpinned Good Order Infantry may attempt a Breach (ASLRB B23.711)';
   if (ms.dcPending) return 'A DC placement is already in progress';
   if (hexOfLoc(target) === ms.hex) return 'A stairwell is not a hexside: a Breach is made from the next hex at the same level (ASLRB B23.9221)';
+  if (rowhouseTargets(env, moveLoc(ms)!).includes(target))
+    return moveInternals.remaining(ms, dc.loc.by) < 1 ? 'Not enough MF to place the DC (one MF)' : null;
   if (!adjacentLocs(env, moveLoc(ms)!).includes(target)) return 'The hexside must be one of the placer’s own Location (ADJACENT, at the same level)';
   if (!fortifiedState(env)) return 'No building here can be fortified: a Breach is made only in a Fortified Building Location (ASLRB B23.9221)';
   if (!fortifiedPossibleTo(env, target, env.state.attacker)) return 'That Location is not fortified, as far as your side can tell: a Breach is made only in a Fortified Building Location (ASLRB B23.9221)';
@@ -502,7 +505,8 @@ function resolveBreachDc(ctx: Ctx, dc: { id: PieceId; loc: { kind: string }; tag
   // `dc`: the units concealed when the DC was operably Placed are attacked halved again (A23.1, A23.3 EX), apart from the
   // rest with the same DR (the concealment rules' `FP.applyResult`).
   const attack: FireAttackCtx = { mode: 'advancing', side, target: loc, parts: [], targets, hindrance: 0, residual: true, dc: dc.id };
-  const known = fortifiedKnownTo(ctx, loc, side);
+  const bar = rowhouseSide(ctx, hexOfLoc(loc), toward);
+  const known = bar || fortifiedKnownTo(ctx, loc, side);
   const fortified = isFortified(ctx, loc);
   const extraRes = ctx.explain('dc.drm', { target: loc }, 0);
   const tem = ctx.query('hex.tem', { hex: loc }, 0);
@@ -519,7 +523,7 @@ function resolveBreachDc(ctx: Ctx, dc: { id: PieceId; loc: { kind: string }; tag
   const detonated = roll.total < x && column !== null;
   const wall = detonated ? statics(ctx).tables.ift(column!, roll.total + wallDrm) : null;
   const wouldBreach = !!wall && wall.kind !== 'none' && wall.kind !== 'PTC';
-  const breached = wouldBreach && fortified;
+  const breached = wouldBreach && (bar || fortified);
   ctx.emit('sk1.fire.attack', {
     attack: { mode: 'advancing', target: loc, parts: [dc.id] },
     fp: d.fp,
@@ -536,7 +540,7 @@ function resolveBreachDc(ctx: Ctx, dc: { id: PieceId; loc: { kind: string }; tag
   });
   // A Breach of a Location not shown till now shows it (B23.911: the result is the fortification's).
   if (breached && !known) revealFortified(ctx, loc, 'fire');
-  ctx.emit('asl.breach.attempt', { dc: dc.id, loc, toward, dr: roll.dice as [number, number], drm: wallDrm, result: wall?.kind ?? null, breached, malfunctioned: !detonated, ...(wouldBreach && !fortified ? { unfortified: true as const } : {}) });
+  ctx.emit('asl.breach.attempt', { dc: dc.id, loc, toward, dr: roll.dice as [number, number], drm: wallDrm, result: wall?.kind ?? null, breached, malfunctioned: !detonated, ...(wouldBreach && !bar && !fortified ? { unfortified: true as const } : {}) });
   if (breached) ctx.emit('asl.breach', { breach: { loc, toward, by: 'dc' } });
   // The DC explodes in the Location: an Original KIA on the column of its Area Fire attack there may rubble it first
   // (A23.41, B24.11; the concealment halving does not count for rubble, A23.1), its occupants then eliminated instead.

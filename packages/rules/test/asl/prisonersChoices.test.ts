@@ -58,6 +58,20 @@ const passVb = (engine: Engine, s0: GameState) => {
 };
 
 describe('A20.21, A20.3: a rout that fails during the routs beside a receiving unit', () => {
+  it('a released half-squad that fails a later rout is included in a refusal', () => {
+    const { engine, state } = game([
+      { id: 'r', def: 'ru.447', side: 'ru', hex: 'uL8' },
+      { id: 'x', def: 'ru.447', side: 'ru', hex: 'uA1', tags: { broken: true } },
+      { id: 'g', def: 'ge.467', side: 'ge', hex: 'uM8' },
+    ], { phase: 'RtPh' });
+    const s = passVb(engine, state);
+    const released = { ...s, pieces: { ...s.pieces, r: { ...s.pieces['r']!, defId: 'x.unarmedh', tags: { wasDef: 'ru.447' } } } };
+    const asked = act(engine, released, { type: 'test.routFails', unit: 'r' }).state;
+    const refused = act(engine, asked, { type: 'surrender.refuse' }).state;
+    expect(refused.pieces['r']!.loc.kind).toBe('eliminated');
+    expect(kind(engine, refused)).not.toBe('asl.surrender');
+  });
+
   it('the captor is asked, as at the start of the step; refused, the unit is eliminated and No Quarter invoked', () => {
     // The Russian 4-4-7 in L8 beside the German 4-6-7 in M8 is unbroken at the start of its step; broken during it, its
     // rout fails in the open there.

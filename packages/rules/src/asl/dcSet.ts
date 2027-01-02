@@ -271,6 +271,7 @@ export function setDcNeed(env: QueryEnv, setter: PieceId, leader?: PieceId): { u
 
 /** Why `setter` may not Set `dc` now (A23.7, A22.3, A15.431, B26.45), with `leader` assisting; null when it may. */
 export function setDcIllegal(env: QueryEnv, side: SideId, a: { dc: PieceId; setter: PieceId; leader?: PieceId }): string | null {
+  if (statics(env).scenario.ssr.some((s) => s.module === 'bridge-charge')) return 'No further DC may be set.';
   if (env.state.phase !== 'MPh' || env.state.attacker !== side) return 'A DC is Set by the ATTACKER in his MPh (ASLRB A23.7)';
   const p = env.state.pieces[a.setter];
   if (!p || p.side !== side) return `${a.setter} is not yours`;
@@ -615,6 +616,7 @@ export const aslDcSetModule: RuleModule = {
         if (v) return v;
         const p = env.state.pieces[w];
         if (!isSetDc(p)) return null;
+        if (p?.tags['bridgeCharge'] && p.side === env.state.pieces[unit]?.side && !setDcRecordOf(env, w)?.detonator) return null;
         const side = env.state.pieces[unit]?.side ?? null;
         return isVisibleTo(env, p!, side) ? 'A Set DC cannot be Recovered (ASLRB A23.72)' : 'No such unpossessed SW here';
       },

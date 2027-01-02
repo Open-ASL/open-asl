@@ -1,7 +1,6 @@
 import type { Ctx, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { byId, defOf, statics } from '../common/pieces';
 import { locOf } from '../common/location';
-import { P as MP, type UnitFn } from '../sk1/morale';
 import { T, isBroken, isGoodOrder, setTags } from '../sk1/status';
 
 /*
@@ -76,8 +75,8 @@ function takeTcs(ctx: Ctx, q: PregameTcParams) {
     const broken = roll.total + drm > morale;
     rows.push({ unit: p.id, dr: roll.dice as [number, number], drm, morale, broken });
     if (!broken) continue;
-    ctx.proc<UnitFn>(MP.breakUnit)(ctx, p.id, `${rule}: pre-game TC`);
-    setTags(ctx, p.id, { [T.dm]: null, [PREGAME_TC_TAG]: true });
+    // SSR 2 sets the initial state. A leader starting broken must not queue an in-play LLTC (A10.2).
+    setTags(ctx, p.id, { [T.broken]: true, [T.dm]: null, [PREGAME_TC_TAG]: true });
   }
   ctx.emit(PREGAME_TC_EVENT, { side: q.side, rule, rows } satisfies PregameTcEvent);
 }

@@ -49,7 +49,7 @@ export const CZ_WINDOW = 'asl.cz.window';
  *   condition), whatever the owner holds; `loc` is the target Location, `units` the owner's eligible units. Its standing
  *   order makes no Check.
  */
-export type CzWindowKind = 'strip' | 'deny' | 'checks' | 'paatc' | 'wa' | 'interdict' | 'searchCasualty' | 'forceOut' | 'sniperForfeit' | 'sniperReveal' | 'sniperCheck';
+export type CzWindowKind = 'detect' | 'strip' | 'deny' | 'checks' | 'paatc' | 'wa' | 'interdict' | 'searchCasualty' | 'forceOut' | 'sniperForfeit' | 'sniperReveal' | 'sniperCheck';
 
 /**
  * An answer: `yes` for the two-way windows, `n` for checks, `units` (hidden units) for deny, `locs` ("?" stacks) and `units`
@@ -70,6 +70,8 @@ export interface CzWindowData {
   loc?: LocId;
   /** The owner's: the stacks ("?" Locations) or hidden units the choice can apply to, and the choice's range. */
   stacks?: LocId[];
+  /** A moving watcher's "?" ids at the instant of the check, before the move is suspended (A12.14). */
+  stackKeys?: PieceId[];
   units?: PieceId[];
   /** The owner's hidden Fortifications the choice can reveal (`sniperReveal`): counter ids, `fortified:<loc>`. */
   forts?: string[];
@@ -188,7 +190,7 @@ function orderOf<K extends keyof CzOrders>(prefs: CzPrefs | undefined, keys: str
  */
 export function czStandingChoice(d: Decision, prefs: CzPrefs | undefined, keysOf: (loc: LocId) => string[]): CzChoice {
   const w = czWindowData(d);
-  const stackKeys = (w.stacks ?? []).flatMap(keysOf);
+  const stackKeys = w.stackKeys ?? (w.stacks ?? []).flatMap(keysOf);
   switch (w.window) {
     case 'checks': {
       const n = orderOf(prefs, stackKeys, 'rollsAs');
@@ -209,8 +211,11 @@ export function czStandingChoice(d: Decision, prefs: CzPrefs | undefined, keysOf
     case 'forceOut': {
       const stack = orderOf(prefs, stackKeys, 'forceOut');
       const hidden = (w.units ?? []).some((u) => orderOf(prefs, [u], 'forceOut') ?? CZ_ORDER_DEFAULTS.forceOutHidden);
-      return { yes: (stackKeys.length > 0 && (stack ?? CZ_ORDER_DEFAULTS.forceOut)) || hidden };
+      // The window tells us which stacks qualify. Missing order keys mean use the default.
+      return { yes: (!!w.stacks?.length && (stack ?? CZ_ORDER_DEFAULTS.forceOut)) || hidden };
     }
+    case 'detect':
+      return w.fallback;
     case 'paatc':
       // The stack's order, else that of a hidden unit there (A12.41 with A12.3): any of them set to reveal reveals.
       return { yes: orderOf(prefs, stackKeys, 'revealPaatc') ?? ((w.units ?? []).some((u) => orderOf(prefs, [u], 'revealPaatc') === true) || CZ_ORDER_DEFAULTS.revealPaatc) };

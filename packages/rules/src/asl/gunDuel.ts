@@ -20,7 +20,7 @@ import { isConcealed } from '../sk4/status';
 import { HD_CHOICE_EXT, type HdChoiceState } from './hullDown';
 import { askHdChoice, hdQuestion } from './hullDownChoice';
 import { installMaintainCa } from './maintainCa';
-import { saPieceOf } from './secondaryArmament';
+import { saPiecesOf } from './secondaryArmament';
 import { prcBffDeclarations, prcVehicleOf } from './prcFire';
 import { pendingOvr } from './vehicleOvr';
 
@@ -362,8 +362,8 @@ function vehicleAnswers(env: QueryEnv, v: Piece, at: LocId): DuelAttack[] {
   if (locOf(env.state, v) === undefined) return [];
   const legal = (s: OrdnanceShot) => !env.query('ordnance.illegal', { shot: s, mode: 'bounding', side: v.side }, null);
   // Its ordnance SA too (D1.34: "a Gun of its own" the vehicle fires; C2.2401's "MA (/other-FP ...)").
-  const sa = saPieceOf(env, v.id)?.id;
-  const shots: DuelAttack[] = duelShots(env, simpleShots(env, v.side, [hexOfLoc(at)], 'bounding').filter((s) => (s.weapon === v.id || s.weapon === sa) && s.targetType !== 'ATT' && s.ca === undefined && legal(s)), legal).map((shot) => ({ shot }));
+  const sa = saPiecesOf(env,v.id).map(p=>p.id);
+  const shots: DuelAttack[] = duelShots(env, simpleShots(env, v.side, [hexOfLoc(at)], 'bounding').filter((s) => (s.weapon === v.id || sa.includes(s.weapon)) && s.targetType !== 'ATT' && s.ca === undefined && legal(s)), legal).map((shot) => ({ shot }));
   const mgs = swHeldBy(env.state, v.id).filter((w) => vehicleMgOf(env, w.id) && !fireMarker(w)).map((w) => w.id);
   const ok = (ids: PieceId[]) => !env.query('fire.illegal', { decl: { units: [], sw: ids, target: at }, mode: 'bounding', side: v.side }, null);
   // Every MG that may fire together, and each alone (a lone CMG keeps Case C's T value: C2.2401 EX).

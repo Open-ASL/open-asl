@@ -1,6 +1,7 @@
 import type { Ctx, HexId, Piece, PieceId, QueryEnv, RuleModule } from '@asl/engine';
 import { defOf, isVehicleDef, statics } from '../common/pieces';
 import { sideToward } from '../common/hexCorners';
+import { wallElevation } from '../common/map';
 import { hexOfLoc, isGroundLoc } from '../common/location';
 import type { HexsideObstacle } from '../common/statics';
 import { MOVE_BEFORE_RESUME, MOVE_ENTER, moveInternals, moveState, type MoveEnterFn, type MoveHoldFn, type MoveState } from '../sk1/movement';
@@ -94,9 +95,15 @@ export function hexsideKindBetween(env: QueryEnv, a: HexId, b: HexId): HexsideKi
   return null;
 }
 
-/** The printed walls and hedges as hexside obstacles (B9.2, B9.3): `kind`, TEM +2 / +1, at the higher Base Level (B9.6). */
+// Printed sides and their levels depend only on the board. Keep the same immutable
+// set across queries so a concealment sweep can reuse a previously traced thread.
+const wallsByMap = new WeakMap<object, HexsideObstacle[]>();
+
+/** The printed walls and hedges as hexside obstacles (B9.2, B9.3, B9.35, B9.6). */
 export function printedWallObstacles(env: QueryEnv): HexsideObstacle[] {
   const map = statics(env).map;
+  const cached = wallsByMap.get(map);
+  if (cached) return cached;
   const out: HexsideObstacle[] = [];
   for (const f of map.hexsideFeatures?.() ?? []) {
     if (f.kind === 'bocage' || !map.hex(f.a) || !map.hex(f.b)) continue;
@@ -104,9 +111,16 @@ export function printedWallObstacles(env: QueryEnv): HexsideObstacle[] {
     if (k === null) continue;
     const la = levelOf(env, f.a);
     const lb = levelOf(env, f.b);
-    out.push({ id: `${f.kind}:${f.a}|${f.b}`, kind: f.kind, a: f.a, b: f.b, k, level: Math.max(la, lb), hillside: la !== lb, tem: f.kind === 'wall' ? 2 : 1, extension: [] });
+    out.push({ id: `${f.kind}:${f.a}|${f.b}`, kind: f.kind, a: f.a, b: f.b, k, ...wallElevation(la, lb, f.lower), tem: f.kind === 'wall' ? 2 : 1, extension: [] });
   }
-  return out.sort((x, y) => (x.id < y.id ? -1 : 1));
+  out.sort((x, y) => (x.id < y.id ? -1 : 1));
+  for (const wall of out) {
+    Object.freeze(wall.extension);
+    Object.freeze(wall);
+  }
+  Object.freeze(out);
+  wallsByMap.set(map, out);
+  return out;
 }
 
 /** The Infantry MF to cross the hexside from `from` to `to` (B9.4: one; B9.54 bocage: two), 0 when none is crossed. */
@@ -199,7 +213,7 @@ function crossingBog(ctx: Ctx, p: Piece, from: HexId, to: HexId, kind: HexsideKi
  * cost, or, its move ended in the crossing, is left in the hex it was entering (D4.31). True when it entered (the entry
  * gives the mover the decision back itself).
  */
-function settleCrossing(ctx: Ctx): boolean {
+export function settleCrossing(ctx: Ctx): boolean {
   const rec = crossingOf(ctx);
   if (!rec) return false;
   const m = movingVehicle(ctx);
@@ -234,7 +248,13 @@ export const aslHexsideTerrainModule: RuleModule = {
     r.event<CrossBogEvent>({ type: CROSS_BOG_EVENT, apply() {} });
     r.event<CrossEvent>({ type: CROSS_LEFT_EVENT, apply() {} });
 
-    r.contribute({ id: 'asl.walls.los', query: 'los.hexsides', ref: 'ASLRB B9.2, B9.3', apply: (v, _c, env) => (statics(env).map.hexsideFeatures?.().length ? [...v, ...printedWallObstacles(env)] : v) });
+    r.contribute({
+      id: 'asl.walls.los', query: 'los.hexsides', ref: 'ASLRB B9.2, B9.3',
+      apply(v, _c, env) {
+        const walls = printedWallObstacles(env);
+        return !walls.length ? v : v.length ? [...v, ...walls] : walls;
+      },
+    });
 
     // ---------------------------------------------------------------- Infantry (B9.4, B9.54)
     r.contribute({

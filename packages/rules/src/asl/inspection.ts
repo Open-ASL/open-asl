@@ -287,8 +287,15 @@ function judgeStack(env: QueryEnv, owner: SideId, loc: LocId, viewer: SideId | n
     if (shown.size === members.length) return entHidden ? { ...all, entHidden: true } : all;
     // A vehicle's inherent weapons (its MGs, SA and FT, `fixed`) are part of its counter, not counters of their own: hidden
     // with it, never counted in the height (the owner's card counts the stack so too).
-    const counters = members.filter((p) => !shown.has(p.id) && !inherentWeapon(env, p)).length + (entHidden ? 1 : 0);
-    const standIn: Piece = { id: `?u:${owner}:${loc}`, defId: UNKNOWN_DEF_ID, side: owner, loc: top.loc, tags: { [UNINSPECTED]: true, known: true, counters } };
+    const beneath = members.filter((p) => !shown.has(p.id) && !inherentWeapon(env, p));
+    const counters = beneath.length + (entHidden ? 1 : 0);
+    // The physical size of a counter is visible even when its face cannot be inspected (A2.9, A12.16).
+    // Report only a count, without the units' identities, order or facing.
+    const bigCounters = beneath.filter((p) => {
+      const d = defOf(env, p);
+      return isVehicleDef(d) || d.kind === 'gun';
+    }).length;
+    const standIn: Piece = { id: `?u:${owner}:${loc}`, defId: UNKNOWN_DEF_ID, side: owner, loc: top.loc, tags: { [UNINSPECTED]: true, known: true, counters, ...(bigCounters ? { bigCounters } : {}) } };
     return { shown, standIn, ...(entHidden ? { entHidden: true as const } : {}) };
   }
 }

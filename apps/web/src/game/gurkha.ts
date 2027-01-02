@@ -30,6 +30,10 @@ export function gurkhaHthEntry(env: QueryEnv, decision: Decision | undefined, he
   if (!st || st.hex !== hex) return null;
   const side: SideId = decision.owner;
   const here = Object.values(env.state.pieces).some((p) => p.side === side && isGurkha(p) && p.loc.kind === 'hex' && p.loc.hex === hex);
+  if (statics(env).scenario.ssr.some((s) => s.module === 'hand-to-hand')) {
+    const action = legal.find((a) => a.type === 'cc.handToHand' && a['hex'] === hex);
+    return action ? { label: 'Hand-to-hand combat', hint: 'Use the hand-to-hand kill numbers (J2.31).', action, disabled: null } : null;
+  }
   if (!here) return null;
   const action = legal.find((a) => a.type === 'cc.handToHand' && a['hex'] === hex) ?? null;
   const why = action ? null : gurkhaHthIllegal(env, side, hex);

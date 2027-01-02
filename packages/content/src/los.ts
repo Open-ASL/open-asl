@@ -8,7 +8,7 @@ import { blindHexesBehind, GEO, isDepressionHex, isPrintedBridgeHex, sheetBounds
  * whatever their height (40/50, "1 Level" 41/51, "2 Level" 42/52, "3 Level" 43/53, the multi-building hexes 203/206). The
  * height of a building comes from its hex (`buildingLevels.ts`), not from the code.
  */
-const OBSTACLE = new Set([40, 41, 42, 43, 50, 51, 52, 53, 60, 61, 203, 206]);
+const OBSTACLE = new Set([40, 41, 42, 43, 77, 50, 51, 52, 53, 60, 61, 203, 206]);
 /**
  * Hindrances that count where the thread crosses their depiction (SK1 1.1.1 grain, SK4 brush: "in
  * which the LOS crosses the ... depiction"). Orchard (63) is not among them: it is Inherent Terrain
@@ -19,16 +19,24 @@ const OBSTACLE = new Set([40, 41, 42, 43, 50, 51, 52, 53, 60, 61, 203, 206]);
 const HINDRANCE = new Set([24, 25]);
 const HINDRANCE_ID: Record<number, string> = { 24: 'grain', 25: 'brush' };
 /** The VASL codes a printed terrain is drawn with, for an SSR that turns its art into a hindrance. */
-const ART_CODES: Record<string, number[]> = { woods: [60, 61], brush: [25], grain: [24], orchard: [63] };
+const ART_CODES: Record<string, number[]> = { pond:[8], woods: [60, 61], brush: [25], grain: [24], orchard: [63] };
 const WOODS = new Set(ART_CODES['woods']);
 /** Building art (stone 40–43, wooden 50–53, the multi-building hexes 203/206): what still stands over a rubbled ground level. */
-const BUILDING_ART = new Set([40, 41, 42, 43, 50, 51, 52, 53, 203, 206]);
+const BUILDING_ART = new Set([40, 41, 42, 43, 77, 50, 51, 52, 53, 203, 206]);
 /** Road art (dirt, paved): an Orchard-Road hex is a tree-lined road, and a thread on these pixels is on its road. */
 const ROAD = new Set([65, 66]);
 /** Depression art: gully (30), dry/shallow/deep stream (31-33) (ASLRB B19.1, B20.1). */
 const DEPRESSION_ART = new Set([30, 31, 32, 33]);
 /** Printed bridge art (stone and wooden, single-hex and longer: 82-85), as VASL draws a bridge over its road (ASLRB B6.1). */
 const BRIDGE_ART = new Set([82, 83, 84, 85]);
+const CLIFF_ART = 75;
+
+/** B11.2 and Q&A [ASLML 16-18 Jun 2003]: the serrations take the level of the hex they lie in.
+ * Along the hexside itself use the lower level. A Depression cliff remains Depression art. */
+function groundAt(elevation: number, code: number, owners: readonly MapHex[]): number {
+  if (code !== CLIFF_ART || !owners.length || owners.some(isDepressionHex)) return belowGround(elevation, owners);
+  return Math.min(...owners.map((h) => h.elevation ?? 0));
+}
 /** How far (px) a thread may run off the Depression depiction before it has left it (a sliver of other art at its edge). */
 const DEPRESSION_LEAVE_PX = 2;
 const isOrchardRoad = (h: MapHex) => h.features.includes('orchard-road');
@@ -199,6 +207,7 @@ export function pixelTracers(
      * pixels are ground of that elevation, and the art no longer hinders or blocks as the printed terrain.
      */
     raisedArt?: Record<string, number>;
+    boardHills?: Record<string, Record<string, number>>;
     /** Printed hindrance art that is an obstacle instead (PTO: brush is bamboo). */
     obstacleArt?: string[];
     /** Printed hindrance art that hinders as another terrain (PTO: grain is kunai). */
@@ -220,6 +229,22 @@ export function pixelTracers(
     artGone?: (h: MapHex) => boolean;
   } = {},
 ) {
+  // AP3 SSR 1. Convert only this sheet's printed fields, keeping the shared raster intact for other games.
+  if (opts.boardHills) placements = placements.map(p => {
+    const hills = opts.boardHills?.[p.raster.board];
+    if (!hills) return p;
+    const terrain = p.raster.terrain.slice();
+    const elevation = p.raster.elevation?.slice() ?? new Int8Array(terrain.length);
+    for (const [printed, level] of Object.entries(hills)) {
+      for (const code of ART_CODES[printed] ?? []) {
+        for (let i = terrain.indexOf(code); i >= 0; i = terrain.indexOf(code, i + 1)) {
+          terrain[i] = 0;
+          elevation[i] = Math.max(level, elevation[i]!);
+        }
+      }
+    }
+    return {...p, raster: {...p.raster, terrain, elevation}};
+  });
   // The hills flattened by SSR: their elevation pixels are cleared on a copy of the board's raster (`flatAt`, below).
   if (opts.flatAt?.length) placements = placements.map((p) => (p.raster.elevation ? { ...p, raster: { ...p.raster, elevation: new Int8Array(p.raster.elevation) } } : p));
   const { width, height } = GEO.px;
@@ -391,6 +416,7 @@ export function pixelTracers(
       // crosses there (SK4 1.1.1, 8.2.1): Dense jungle on a hill blocks a LOS along its hexside at the hill's level, though
       // the slope beside it is lower; Dense jungle below both ends is overlooked like the ground under it.
       if (opts.inherentObstacle && owners.some((o) => opts.inherentObstacle!(o) && (o.elevation ?? 0) >= lo)) return { clear: false, crossed, blockedAt: { x, y } };
+      const code = terrainAt(x, y);
       if (hasElevation) {
         // SK4 1.1.1 / 3.2.1: hexes, units and terrain are at the level under them. Ground higher than
         // both hexes is a hill in the way; between levels, higher ground outside the higher hex is a
@@ -398,7 +424,7 @@ export function pixelTracers(
         // Ground below both is overlooked entirely: neither obstacle nor Hindrance. Terrain, though, is at the level of its
         // hex's centre dot (SK4 1.1.1): woods art of a hill hex drawn over the lower ground beside it is on the hill, and
         // blocks a LOS between two hill hexes.
-        const e = belowGround(elevationAt(x, y), owners);
+        const e = groundAt(elevationAt(x, y), code, owners);
         if (e > lo) {
           const slope = fromLevel > lo && e <= fromLevel && sinceHigher <= CREST_TOLERANCE_STEPS;
           if (!slope && ++hillRun >= HILL_RUN_STEPS) return { clear: false, crossed, crest: true, blockedAt: { x, y } };
@@ -413,7 +439,6 @@ export function pixelTracers(
       }
       // Palm trees (PTO): an obstacle to a LOS between two levels, a Hindrance like any orchard on one level.
       if (fromLevel !== lo && opts.obstacleBetweenLevels && owners.some(opts.obstacleBetweenLevels)) return { clear: false, crossed, blockedAt: { x, y } };
-      const code = terrainAt(x, y);
       const add = (h: MapHex, inherentHexside: boolean, terrain = h.terrain) => {
         if (seen.has(h.id) || h.id === from.id || h.id === to.id) return;
         seen.add(h.id);
@@ -620,7 +645,8 @@ function losAtTracer(t: {
         const [o1, o2] = nearestTwo(centers, x, y);
         if (!o1) continue;
         const owner = o1.h;
-        const e = t.hasElevation ? belowGround(t.elevationAt(x, y), owners) : 0;
+        const code = t.terrainAt(x, y);
+        const e = t.hasElevation ? groundAt(t.elevationAt(x, y), code, owners) : 0;
         // Hill ground (B10.2, B10.21, B10.23).
         if (e > lo) {
           const slope = e <= fromLevel && sinceHigher <= CREST_TOLERANCE_STEPS;
@@ -633,7 +659,6 @@ function losAtTracer(t: {
         // Terrain obstacles: at the level of their hex's centre dot throughout the depiction (B10.1); in a Depression, at
         // its rim (B13.2, B19.21).
         const base = Math.max(e, terrainBase(owner));
-        const code = t.terrainAt(x, y);
         // A hex rubbled in play (B24.2): an Inherent half-level obstacle throughout, and its building art as high as the
         // levels still standing under the rubble (an intact ground level plus the half level of rubble on it).
         const rubbledHex = o.rubbled ? owners.find((w) => o.rubbled![w.id] !== undefined) : undefined;

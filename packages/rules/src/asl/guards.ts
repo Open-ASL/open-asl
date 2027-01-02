@@ -203,6 +203,8 @@ const reAsk = (ctx: Ctx, d: Decision) => {
 
 /** Why `unit` may not Massacre the Unarmed units `targets` now (A20.4), or null. */
 export function massacreIllegal(env: QueryEnv, side: SideId, unit: PieceId, targets: PieceId[]): string | null {
+  if (statics(env).scenario.ssr.some((s) => s.module === 'no-quarter-na' && s.params?.['side'] === side))
+    return 'This side cannot declare No Quarter.';
   const p = env.state.pieces[unit];
   if (!p || p.side !== side || p.loc.kind !== 'hex') return 'Not your unit';
   if (!['PFPh', 'DFPh', 'AFPh'].includes(env.state.phase)) return 'Only in its fire phase (ASLRB A20.4)';

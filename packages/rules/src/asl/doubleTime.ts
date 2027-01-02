@@ -1,4 +1,5 @@
 import type { Action, Ctx, PieceId, QueryEnv, RuleModule } from '@asl/engine';
+import { statics } from '../common/pieces';
 import { PHASE_DECISION } from '../common/turn';
 import { doubleTiming, mfCtx, moveInternals, moveState, type ArmoredAssaultState, type MoveState } from '../sk1/movement';
 import { T, isCx, pieceOf, setTags, wounds } from '../sk1/status';
@@ -77,7 +78,14 @@ function raiseCap(aa: ArmoredAssaultState, mf: Record<PieceId, number>): Armored
 }
 
 /** Why `unit` of the moving stack may not declare Double Time now, or null (A4.5, A4.51, A4.61, B26.46). */
+export function fatigueBar(env: QueryEnv, unit: PieceId) {
+  const p = env.state.pieces[unit];
+  const limit = statics(env).scenario.ssr.find((s) => s.module === 'fatigued-entry')?.params;
+  if (!p || !limit || statics(env).scenario.forces[p.tags['force'] as number]?.id !== limit['force']) return null;
+  return p.tags['doubleTimePassed'] === env.state.turn ? null : 'The relief force must pass its task check before using Double Time.';
+}
 export function lateDoubleTimeIllegal(env: QueryEnv, unit: PieceId): string | null {
+  if (fatigueBar(env, unit)) return fatigueBar(env, unit);
   const ms = moveState(env);
   if (env.state.phase !== 'MPh' || !ms) return 'No stack is moving';
   const aa = withAfv(ms);

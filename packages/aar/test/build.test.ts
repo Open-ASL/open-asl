@@ -83,6 +83,21 @@ function firestoreProblems(doc: unknown): string[] {
 }
 
 describe('buildAar', () => {
+  it('identifies artillery casualties at the hex attacked, including a loss on entry', () => {
+    const { engine, state } = newGame(LMA6, 'artillery', { los: 'grid' });
+    const [a, b] = Object.values(state.pieces).filter((p) => p.defId === 'ge.467');
+    const loss = { side: 'ge', kind: 'reduced', defId: 'ge.467', reason: 'IFT 1MC', vp: 1, turn: 1, phase: 'MPh' };
+    const events = [
+      { seq: 1, type: 'sk1.fire.result', payload: { unit: a!.id, obaTarget: 'uR3' } },
+      { seq: 2, type: 'sk1.casualty', payload: { unit: a!.id, ...loss } },
+      { seq: 3, type: 'sk1.casualty', payload: { unit: b!.id, ...loss } },
+    ];
+    const playback = { initial: { engine, state, events }, forEachStep: () => {} };
+    const report = buildAar(LMA6, 'artillery', [], meta(), { playback });
+    expect(report.casualties[0]).toMatchObject({ cause: expect.stringContaining('OBA'), hex: 'uR3', cvp: 1 });
+    expect(report.casualties[1]!.cause).not.toContain('OBA');
+  });
+
   it('folds a whole LMA6 game into a consistent report', { timeout: slow(180_000) }, () => {
     // The seeded games must break down some weapon between them, or the highlight check above tests nothing.
     let malfunctions = 0;

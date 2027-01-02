@@ -330,8 +330,6 @@ export const screen = {
     'Contourner {hex} le long de {along} jusqu’au coin {corner} · {mf} MF (reste {left})',
   'screen.bypass.onRound':
     'Poursuivre autour de {hex} le long de {along} jusqu’au coin {corner} · {mf} MF (reste {left})',
-  'screen.bypass.tag': '{mf} MF',
-  'screen.bypass.tagMore': '+{mf} MF',
   'screen.bypass.hint':
     '{text}. Pas de TEM d’obstacle à cet endroit ; FFMO là où l’ennemi voit un coin en Open Ground. La pile ne peut pas finir son mouvement en contournement (ASLRB A4.32)',
   'screen.bypass.tracesTo': '{hex} trace vers',
@@ -505,10 +503,10 @@ export const screen = {
   'screen.ccWithdraw.tagCx': 'N{level} · CX',
   'screen.ccWithdraw.hint': 'Se replier au niveau {level} de {hex} (ASLRB A11.21)',
   'screen.ccWithdraw.hintCx': 'Se replier au niveau {level} de {hex} (passe en CX) (ASLRB A11.21)',
-  'screen.surrender.badge': 'reddition · roue : refuser',
-  'screen.surrender.badgeMany': 'redditions · roue : refuser',
-  'screen.surrender.takePrisoner': 'faire prisonnier · place pour {room} US#',
-  'screen.surrender.noRoom': 'plus de place',
+  'screen.surrender.stack': '{units} en {hex}',
+  'screen.surrender.guard': 'Choisir un gardien',
+  'screen.surrender.accept': 'Accepter',
+  'screen.surrender.takeSome': 'Prendre {count} sur {total}',
   'screen.routMap.levelTag': 'N{level} · {mf} MF',
   'screen.routMap.levelHint':
     'Désigner le niveau {level} de {hex} comme destination : {mf} MF (ASLRB A10.51)',
@@ -557,7 +555,6 @@ export const screen = {
     'Cliquez sur un hex orange au-delà de la route pour y faire un bond (ASLRB A4.63)',
   'screen.dash.bypassText':
     'Bond en contournement de {road} par {along}, en traversant la route, vers {to} · {mf} MF',
-  'screen.dash.bypassTag': '{n} · Cont. {mf} MF',
   'screen.dash.bypassHint':
     '{text}. Dans la Location de route à ce coin : le First Fire contre la pile y est un Area Fire (cas J pour l’artillerie), sans TEM d’obstacle (ASLRB A4.63, A4.34)',
   'screen.ovr.placeSmc':
@@ -1274,9 +1271,9 @@ export const screen = {
     'Le FT tire seul, sans Fire Group ni leader ({rule}) : choisissez la cible, 24 FP à 1 hex ou 12 à 2',
   'screen.fireWheel.addToGroup': 'Ajouter au Fire Group',
   'screen.fireWheel.noLeaderUndirected': 'Sans leader (non dirigé)',
-  'screen.fireWheel.addToGroupHint': 'Tirer avec les unités déclarées (hex adjacents seulement)',
+  'screen.fireWheel.addToGroupHint': 'Tirer ensemble depuis des Locations adjacentes, y compris des étages reliés',
   'screen.fireWheel.addNoLeaderHint':
-    'Pas de leader ici : un Fire Group dirigé en demande un dans chaque hex',
+    'Un Fire Group dirigé nécessite un leader dans chaque Location de tir. Aucun n’est disponible ici.',
   'screen.fireWheel.cancel': 'Annuler le tir',
   'screen.fireWheel.cancelHint': 'Retirer le marqueur de tir',
   'screen.fireWheel.cancelGun': 'Annuler le tir du canon',
@@ -1455,9 +1452,8 @@ export const screen = {
   'screen.volBreak.done': 'Démoralisations terminées',
   'screen.volBreak.doneHint':
     'Finir l’étape de démoralisation volontaire : les déroutes commencent (ASLRB A10.41)',
-  'screen.prisoner.noRoom': 'Plus de place pour aucun d’entre eux (ASLRB A20.51)',
-  'screen.prisoner.take': 'Faire prisonnier : {unit}',
-  'screen.prisoner.takeHint': 'Accepter la reddition au profit de cette unité (ASLRB A20.21)',
+  'screen.prisoner.noRoom': 'Aucun gardien ne peut prendre les unités restantes.',
+  'screen.prisoner.take': 'Accepter avec {unit}',
   'screen.prisoner.massacre': 'Massacre',
   'screen.wa.forfeit': 'Renoncer au Wall Advantage ({unit})',
   'screen.wa.claim': 'Revendiquer le Wall Advantage ({unit})',
@@ -2429,8 +2425,7 @@ export const screen = {
   'screen.decisionTitle.ccWithdraw': 'Se replier du combat rapproché',
   'screen.decisionTitle.ccArrange': 'Placer les leaders pour le combat rapproché',
   'screen.decisionTitle.ccDeclare': 'Déclarer le combat rapproché',
-  'screen.decisionTitle.surrender':
-    'Reddition : prendre les prisonniers, ou refuser (A20.21, A20.3)',
+  'screen.decisionTitle.surrender': 'Reddition',
   'screen.decisionTitle.multipleHit': 'Multiple Hits : quel DR d’effets ? (C3.8)',
   'screen.decisionTitle.gunDuel': 'Gun Duel ? (C2.2401)',
   'screen.decisionTitle.hobHarden': 'Heat of Battle : aguerrissement, ou refus ? (A15.3)',

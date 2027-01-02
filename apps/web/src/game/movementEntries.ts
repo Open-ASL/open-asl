@@ -330,6 +330,15 @@ export function tpbfPanel(env: QueryEnv, loc: string): { required: string; optio
   return { required, optional: m.optional, text: t('game.movementEntries.tpbf', { required, hex: hexName(loc) }) };
 }
 
+/** A4.2, A12.11: only a proper subgroup splits off. A covering "?" accompanies its units automatically. */
+export function selectedMovers(env: QueryEnv, ms: MoveState | undefined, selected: ReadonlySet<PieceId>): PieceId[] | null {
+  if (!ms || ms.vehicle || ms.units.length < 2) return null;
+  const ticked = ms.units.filter((u) => selected.has(u));
+  if (!ticked.length || ticked.length === ms.units.length) return null;
+  const movers = env.query('move.stepUnits', { ms }, ticked);
+  return movers.length < ms.units.length ? movers : null;
+}
+
 /** Preview the next step's selected movers using the same split procedure as an actual move. */
 export function previewMovingSelection(engine: Engine, state: GameState, owner: string | undefined, goingOn: PieceId[] | null): GameState {
   const ms = moveState(engine.env(state));

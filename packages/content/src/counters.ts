@@ -1,6 +1,7 @@
-import { CZ_DEF, CZ_DEF_ID, CZ5_DEF, CZ5_DEF_ID, UNKNOWN_DEF, UNKNOWN_DEF_ID, vehicleMgDefs, type CounterDef, type GunDef, type MmcDef, type SmcDef, type SpecialAmmoDef, type VehicleDef } from '@asl/rules';
+import { CZ_DEF, CZ_DEF_ID, CZ5_DEF, CZ5_DEF_ID, UNKNOWN_DEF, UNKNOWN_DEF_ID, vehicleMgDefs, type CounterDef, type GunDef, type MmcDef, type SmcDef, type SpecialAmmoDef, type SwDef, type VehicleDef } from '@asl/rules';
 import generated from './generated/counters.json';
 import assets from './generated/assets.json';
+import { oceanShape } from './scenarios/ap1/gela';
 import { MODULE_COUNTER_ART, MODULE_GUNS } from './commercial/counters';
 import { chapterHFields, withListedSa } from './chapterH';
 
@@ -59,6 +60,9 @@ const SK4_PRINTED = (id: string, d: CounterDef): CounterDef => {
  * the German 1-2-8 crew (`ge.128c`); it takes the German 2-2-8 crew's 8 for now.
  */
 export const BPV: Record<string, number> = {
+  // The SFCP is allotted with the naval battery and has no independent purchase cost (G14.61).
+  'am.sfcp': 0,
+  'pa.337': 7, 'pa.127h': 3,
   // German: E 8-3-8 / 3-3-8, E 4-6-8 / 2-4-8, E 5-4-8 / 2-3-8, 1 4-6-7 / 2-4-7, 2 4-4-7 / 2-3-7, C 4-3-6 / 2-3-6; crews 2-2-8 (8), 1-2-7 (7).
   'ge.838': 16, 'ge.338h': 6, 'ge.468': 13, 'ge.248h': 5, 'ge.548': 13, 'ge.238h': 5, 'ge.467': 10, 'ge.247h': 4,
   'ge.447': 7, 'ge.237h': 3, 'ge.436': 5, 'ge.236h': 2, 'ge.228c': 8, 'ge.128c': 8, 'ge.127c': 7,
@@ -163,11 +167,28 @@ export const COUNTERS: Record<string, CounterDef> = Object.fromEntries(
   }),
 );
 
+// G14.61. The American shore party uses an Italian 2-2-7 face and a non-transferable radio.
+COUNTERS['am.sfcp'] = { ...(COUNTERS['it.227c'] as MmcDef), id: 'am.sfcp', nationality: 'am', bpv: BPV['am.sfcp']! };
+COUNTERS['am.sfcpRadio'] = { ...(COUNTERS['am.Radio'] as SwDef), id: 'am.sfcpRadio', pp: 3 };
+
 /**
  * American counters a card hands to the British: the same vehicle with a British inherent crew (morale 8, SK4 7.9). Each
  * keeps the American counter's Chapter H values, so it has no Chapter H entry of its own.
  */
-export const BRITISH_CREWED: Record<string, string> = { 'br.M4A2L': 'am.M4A2L' };
+export const BRITISH_CREWED: Record<string, string> = {
+  'br.M4A2L': 'am.M4A2L',
+  // A25.53–.56. Lend-Lease vehicles retain their printed equipment.
+  'br.M5A1': 'am.M5A1',
+  'br.M4A2': 'am.M4A2',
+  'br.M8HMC': 'am.M8HMC',
+  'br.M10GMC': 'am.M10GMC',
+  'br.M3A1SC': 'am.M3A1SC',
+  'br.m5': 'fr.m5',
+  'br.m5mmg': 'fr.m5mmg',
+  'br.peugeot': 'fr.peugeot',
+  'br.ton34': 'am.ton34',
+  'br.Jeep': 'am.Jeep',
+};
 for (const [id, from] of Object.entries(BRITISH_CREWED)) COUNTERS[id] = { ...(COUNTERS[from] as VehicleDef), id, nationality: 'br', crewMorale: 8 };
 
 /**
@@ -404,9 +425,21 @@ export interface AssetManifest {
   markers: Record<string, string>;
   boards: Record<string, { image: string; width: number; height: number; hasHills?: boolean }>;
 }
-const PLACEHOLDER_ART: Record<string, string> = { ...MODULE_COUNTER_ART, ...BRITISH_CREWED };
+// A25.24. Use the common Russian leader faces for the partisan leaders.
+const partisanArt: Record<string,string>={};
+for (const id of ['L102','L92','L91','L81','L80','L70','L61']) {
+  const leader=COUNTERS['ru.'+id] as SmcDef;
+  COUNTERS['pa.'+id]={...leader,id:'pa.'+id,nationality:'pa',...(leader.elrReplacement?{elrReplacement:leader.elrReplacement.replace('ru.','pa.')}: {})};
+  partisanArt['pa.'+id]='ru.'+id;
+}
+const PLACEHOLDER_ART: Record<string, string> = { 'am.sfcp':'it.227c', 'am.sfcpRadio':'am.Radio', ...partisanArt, ...MODULE_COUNTER_ART, ...BRITISH_CREWED };
 export const ASSETS: AssetManifest = {
   ...(assets as AssetManifest),
+  // The Ocean sheet is drawn locally and has no VASL board import.
+  boards: {
+    ...(assets as AssetManifest).boards,
+    OC: { image: 'boards/OC.webp', width: 1800, height: Math.round(oceanShape.rows * 64.5) },
+  },
   counters: {
     ...(assets as AssetManifest).counters,
     ...Object.fromEntries(Object.entries(PLACEHOLDER_ART).flatMap(([id, from]) => ((assets as AssetManifest).counters[from] ? [[id, (assets as AssetManifest).counters[from]!]] : []))),

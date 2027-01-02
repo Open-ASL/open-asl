@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Engine, GameState, RuleModule } from '@asl/engine';
-import { BORE_SIGHT_SET_EVENT, CASE_M_IFT, CZ5_DEF, CZ5_DEF_ID, CZ_DEF, CZ_DEF_ID, aslConcealmentModules, inCoveredArc, isKnownTo, statics, aslCoreModules, deliberateImmobilizationIllegal, piecesModule, shotContext, shotOutlook, turnModule, type BoreSightRecord, type FireAttackCtx, type HexTerrainSpec, type OrdnanceShot } from '../../src';
+import { BORE_SIGHT_SET_EVENT, CASE_M_IFT, CZ5_DEF, CZ5_DEF_ID, redactState, CZ_DEF, CZ_DEF_ID, aslConcealmentModules, inCoveredArc, isKnownTo, statics, aslCoreModules, deliberateImmobilizationIllegal, piecesModule, shotContext, shotOutlook, turnModule, type BoreSightRecord, type FireAttackCtx, type HexTerrainSpec, type OrdnanceShot } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
@@ -339,6 +339,27 @@ describe('Case M: Bore Sighting (ASLRB C6.4-C6.44)', () => {
 });
 
 describe('Case N limits (ASLRB C6.51, C6.52, C6.57)', () => {
+  it('shows the firer the choices when an acquired stack scatters under concealment', () => {
+    const { engine, state } = bed({ pieces: [
+      { id: 'pz', def: 'ge.pzivf2', side: 'ge', hex: 'uN9', tags: { vca: 0, ca: 0, acq: 'ITT', acqHex: 'uN8', acqUnits: 'red1,red2', acqLevel: 1 } },
+      { id: 'red1', def: 'ru.447', side: 'ru', hex: 'uN8', tags: { concealed: true } },
+      { id: 'red2', def: 'ru.447', side: 'ru', hex: 'uN7', tags: { concealed: true } },
+      { id: 'q1', def: CZ_DEF_ID, side: 'ru', hex: 'uN8' },
+      { id: 'q2', def: CZ_DEF_ID, side: 'ru', hex: 'uN7' },
+    ] });
+    const view = redactState(engine, state, 'ge');
+    expect(engine.currentDecision(view)?.kind).toBe('acqChoice');
+    expect(view.pieces['pz']!.tags['acqUnits']).toBeUndefined();
+    expect(JSON.stringify(engine.currentDecision(view))).not.toContain('red');
+    expect(engine.currentDecision(redactState(engine, state, 'ru'))?.data?.['hexes']).toBeUndefined();
+    const legal = engine.legalActions(view, 'ge');
+    expect(legal.map(a => a['hex'])).toEqual(['uN7', 'uN8']);
+    for (const a of legal) {
+      expect(engine.validate(view, a)).toBeNull();
+      expect(engine.validate(state, a)).toBeNull();
+    }
+  });
+
   it('an Acquired counter gives nothing on the Vehicle/Infantry Target Type against a Location with no Known enemy unit', () => {
     const acquired = (concealed: boolean) => {
       const t34: PieceSpec = { id: 't34', def: 'ru.T34M43', side: 'ru', hex: 'uL4', tags: { vca: 3, ca: 3, ...(concealed ? { concealed: true } : {}) } };

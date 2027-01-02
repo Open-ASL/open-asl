@@ -45,6 +45,25 @@ function until(engine: Engine, s0: GameState, phase: string, attacker: string) {
 }
 
 describe('A25.23 across turns', () => {
+  it('Prep Fire keeps a squad out of this MPh’s Human Wave only (A3.3, A25.23)', () => {
+    const { engine, state } = makeEngine({
+      board: 'u',
+      scenario: { ...RU_VS_GE, turns: 3 },
+      modules: ASL,
+      startPhase: 'PFPh',
+      pieces: [...CHAIN, { id: 'g', def: 'ge.467', side: 'ge', hex: 'uI4' }],
+      dice: [5, 6],
+    });
+    let s = act(engine, state, { type: 'fire', decl: { units: ['a1'], sw: [], target: 'uI4' } }).state;
+    s = until(engine, s, 'MPh', 'ru');
+    expect(s.pieces['a1']!.tags['fire']).toBe('prep');
+    expect(engine.legalActions(s, 'ru', ['hw.declare'])).toEqual([]);
+    s = until(engine, s, 'RPh', 'ge');
+    s = until(engine, s, 'MPh', 'ru');
+    expect(s.pieces['a1']!.tags['fire']).toBeUndefined();
+    expect(engine.legalActions(s, 'ru', ['hw.declare'])).toContainEqual(expect.objectContaining({ units: UNITS }));
+  });
+
   it('the Human Wave played out, then the rest of the Player Turn, the German turn and the next Russian MPh: no tag or record left, the units act', () => {
     const { engine, state } = makeEngine({
       board: 'u',

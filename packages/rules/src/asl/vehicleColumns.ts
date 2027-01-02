@@ -46,7 +46,10 @@ const OPEN_LIKE = new Set(['open', 'orchard', 'palm', 'plowed', 'runway']);
 export function columnTerrainMp(env: QueryEnv, d: Pick<VehicleDef, 'tracked' | 'movementType'> & { vehicleClass?: VehicleDef['vehicleClass'] }, hex: string): number | null {
   const c = COLUMNS[vehicleColumn(d)];
   const t = terrainOf(env, hex).id;
+  if (t === 'ocean-shallow') return 2; // G13.422, non-Waterproofed vehicles
+  if (t === 'olive' || t === 'beach') return 2 * c.og;
   if (OPEN_LIKE.has(t)) return c.og;
+  if (t === 'vineyard') return c.brush;
   if (t === 'grain') return c.grain;
   if (t === 'brush' || t === 'kunai') return c.brush;
   if (t === 'shellholes') return c.shellholes;
@@ -67,11 +70,26 @@ export const aslVehicleColumnsModule: RuleModule = {
   requires: ['sk1.status'],
   install(r) {
     r.contribute({
+      id: 'asl.vehicle.vineyard',
+      query: 'vehicle.bogIn',
+      ref: 'ASLRB B12.7',
+      apply: (v, { hex, turn }, env) => v || (!turn && terrainOf(env, hex).id === 'vineyard'),
+    });
+    r.contribute({
+      id: 'asl.vehicle.crag',
+      query: 'vehicle.stepIllegal',
+      ref: 'ASLRB B17.4, B18.4',
+      apply: (v, { to }, env) => v ?? (terrainOf(env, to).id === 'crag' ? 'Vehicles cannot enter crags (B17.4)' : null),
+    });
+    r.contribute({
       id: 'asl.vehicle.column.terrain',
       query: 'vehicle.terrainMp',
       layer: 0,
       ref: 'ASLRB D2.1, Terrain Chart',
-      when: ({ vehicle, hex }, env) => (ownColumn(env, vehicle) || (!!defOf(env, vehicle) && terrainOf(env, hex).id === 'shellholes')) && columnTerrainMp(env, defOf(env, vehicle)!, hex) !== null,
+      when: ({ vehicle, hex }, env) =>
+        (ownColumn(env, vehicle) ||
+          (!!defOf(env, vehicle) && ['shellholes', 'vineyard', 'olive', 'beach', 'ocean-shallow'].includes(terrainOf(env, hex).id))) &&
+        columnTerrainMp(env, defOf(env, vehicle)!, hex) !== null,
       apply: (_v, { vehicle, hex }, env) => columnTerrainMp(env, defOf(env, vehicle)!, hex)!,
     });
     r.contribute({

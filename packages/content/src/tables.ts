@@ -1,5 +1,5 @@
 import type { GunDef, IftResult, Tables, ToHitEntry } from '@asl/rules';
-import counterData from './generated/counters.json';
+import { COUNTERS as counterData } from './counters';
 
 /*
  * SK1 chart values, read from the chart images shipped in the VASL 6.7.3 module
@@ -138,7 +138,15 @@ export const TO_HIT: Record<string, ToHitRow> = {
   'br:88': row([16, 8, 30], '10(5) 9(4) 8(3) 7|6(3|2) 6|5(2|2) 5|4(2|1)', [7, 8], undefined, '10 9|8 8|7 7|6'),
   'br:95*': row([16, 8, 30], '10(5) 9(4) 8(3) 7(3) 5(2) 4(2)', [7, 7], undefined, '10 9 7 6'),
   // German chart
+  // C3, C7. The full rules calculate the To Hit modifiers. These entries also supply the HE columns.
+  'ru:20LL': row([1, null, 2], '10(5) 9(4) 8(3) 6(2) 4(1) 3(1)', [7, 7], undefined, '10 8 6 5'),
+  'am:90L': row([16, 8, 30], '10(5) 9(4) 8(3) 7(3) 7(3) 6(2)', [7, 9], undefined, '10 9 9 8'),
+  'ge:128L': row([24, 12, 36], '10(5) 9(4) 8(3) 7(3) 7(3) 6(2)', [7, 9], undefined, '10 9 9 8'),
+  'ge:150': row([30, 12, 36], '10(5) 9(4) 8(3) 7(3) 6(2) 5(2)', [7, 8], undefined, '10 9 8 7'),
   'ge:20L': row([1, null, 2], '10(5) 9(4) 8(3) 7(3) 5(2) 4(1)', [7, 7], undefined, '10 9 7 6'),
+  // PP2 H39 in German service. Derive both columns from C3 and C4 so
+  // the short 37 mm gun does not inherit the red-only Italian row.
+  'ge:37*': row([4, 2, 8], '10(5) 9(4) 8(3) 7|6(3|2) 3|2(1|1) 2|1(1|1)', [7, 5], undefined, '10 9|8 5|4 4|3'),
   'ge:37': row([4, 2, 8], '10(5) 9(4) 8(3) 7(3) 4(2) 3(1)', [7, 6], undefined, '10 9 6 5'),
   'ge:37L': row([4, 2, 8], '10(5) 9(4) 8(3) 7|6(3|2) 5|4(2|1) 4|3(1|1)', [7, 7], undefined, '10 9|8 7|6 6|5'),
   'ge:50*': row([null, 2, 12], undefined, [7, 6], [[1, 2], [21, 24]]),
@@ -249,11 +257,14 @@ export const TO_KILL_AP: Record<string, { ap: number | null; special: number | n
   '152*': tk('18 17 17 17 17 16'),
   // Full ASL only (ASLRB C7.31: Basic TK# 12 for the 76, 21 for the 152, with the ≥ 65mm Case D row), for the T-34 M40's
   // 76 and the SU-152's 152, which the Starter Kit chart does not list.
+  '20LL': tk('9 8 8 7 7 6'),
+  '90L': tk('22(30) 21(29) 21(28) 21(27) 21(26) 20(24)'),
+  '128L': tk('34 33 33 33 33 32'),
   '76': tk('13 12 12 12 12 11'),
   '152': tk('22 21 21 21 21 20'),
 };
 /** The `TO_KILL_AP` rows full ASL alone uses (ASLRB C7.31); the Starter Kit's own To Kill chart does not print them. */
-export const FULL_ASL_ONLY_TK: ReadonlySet<string> = new Set(['76', '152']);
+export const FULL_ASL_ONLY_TK: ReadonlySet<string> = new Set(['20LL','76','90L','128L','152']);
 /** HE & Flame To Kill (no Mortars): the TK# of the first band the caliber reaches. */
 export const TO_KILL_HE: [number, number][] = [[150, 16], [120, 12], [100, 10], [80, 8], [70, 7], [50, 6], [40, 5], [30, 4], [20, 3]];
 export const TO_KILL_DC = 16;
@@ -263,7 +274,7 @@ export const TO_KILL_FT = 8;
  * U.S. 57mm recoilless rifle, no Starter Kit counter: C7.33 lists the 57 with the 65, 75 and 94 at 11 (the red 57 at 9 is
  * the Korean War Chinese recoilless rifle, Chapter W).
  */
-export const TO_KILL_HEAT: Record<number, number> = { 37: 26, 57: 11, 75: 13, 76: 13, 95: 16, 105: 15, 122: 17 };
+export const TO_KILL_HEAT: Record<number, number> = { 37: 26, 57: 11, 75: 13, 76: 13, 95: 16, 105: 15, 122: 17, 150: 21 };
 
 /**
  * ASLRB C7.31: "the red ATR listing with a Basic TK# of 6 is used with the Russian ATR and the Finnish, Japanese, Italian,

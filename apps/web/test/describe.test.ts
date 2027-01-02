@@ -607,6 +607,21 @@ describe('game log', () => {
     for (let k = 1; k <= lastResult + 1; k++) expect(describeEvents(engine.env(t.state), t.events.slice(0, k)).map((l) => l.text).join('\n'), `first ${k}`).not.toMatch(/no effect/);
   });
 
+  it('explains a hero’s PTC immunity and still shows a Booby Trap roll (A15.2, B28.9)', () => {
+    const { engine, state } = makeEngine({
+      modules: [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...aslCoreModules],
+      pieces: [{ id: 'h', def: 'ge.L91', side: 'ge', hex: 'yP5', tags: { heroic: true } }],
+    });
+    const result = { seq: 1, type: 'sk1.fire.result', payload: { unit: 'h', result: { kind: 'PTC' }, finalDr: 7 } };
+    const env = engine.env(state);
+    const [line] = describeEvents(env, [result, { seq: 2, type: 'test.settled', payload: {} }] as never);
+    expect(line!.text).toContain('A15.2');
+    expect(line!.rows![0]!.out).toContain('A15.2');
+    const log = describeEvents(env, [result, { seq: 2, type: 'asl.boobyTrap.ptc', payload: { unit: 'h', dr: 9 } }] as never);
+    expect(log[0]!.text).not.toMatch(/already pinned or broken|no effect/);
+    expect(log[1]!.text).toContain('Booby Traps only');
+  });
+
   it('does not call a Crew Exposed crew’s PTC "no effect" when the crew then takes it (SK4 7.7)', () => {
     const { engine, state } = makeEngine({ terrain, pieces: [{ id: 'v', def: 'ge.pzivf2', side: 'ge', hex: 'yP5', tags: { ce: true } }] });
     const events = [

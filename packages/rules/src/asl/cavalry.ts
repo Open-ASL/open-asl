@@ -244,11 +244,11 @@ export function gallopIllegal(env: QueryEnv, horse: PieceId): string | null {
 /** Why the moving stack's Cavalry may not step into `to` (A13.3, A13.36, B26.42), or null. */
 function cavalryStepIllegal(env: QueryEnv, ms: MoveState, to: string): string | null {
   const riders = ms.units.filter((u) => isCavalry(env, u));
-  if (!riders.length || !ms.hex) return null;
+  if (!riders.length || (!ms.hex && !ms.off)) return null;
   const hex = hexOfLoc(to);
   if (!isGroundLoc(to)) return 'Cavalry stays at ground level (ASLRB A13.3)';
   if (wireKnownTo(env, hex, env.state.attacker)) return 'Cavalry may not enter a Wire Location (ASLRB B26.42)';
-  if (riders.some((u) => isGalloping(pieceOf(env, horseOf(env, u)!)))) {
+  if (ms.hex && riders.some((u) => isGalloping(pieceOf(env, horseOf(env, u)!)))) {
     const road = statics(env).map.roadHexside?.(ms.hex, hex) ?? false;
     if (terrainOf(env, hex).id.startsWith('woods') && !(road && isWoodsRoad(env, hex))) return 'Galloping Cavalry enters woods only along a road (ASLRB A13.36)';
     if (isWaterObstacle(env, hex) || GALLOP_NA.some((n) => terrainOf(env, hex).id.startsWith(n))) return 'Galloping Cavalry may not enter a marsh, crag, graveyard, deep stream or fordable Water Obstacle (ASLRB A13.36)';
@@ -466,7 +466,9 @@ export const aslCavalryModule: RuleModule = {
           const horse = horseOf(ctx, p.id);
           if (!horse) continue;
           const h = ctx.state.pieces[horse];
-          const ok = !!h && h.loc.kind === 'hex' && p.loc.kind === 'hex' && h.loc.hex === p.loc.hex;
+          const ok = !!h && ((h.loc.kind === 'hex' && p.loc.kind === 'hex' && h.loc.hex === p.loc.hex) ||
+            (h.loc.kind === 'offboard' && p.loc.kind === 'offboard' && !!p.loc.hex &&
+              h.loc.hex === p.loc.hex && h.loc.edge === p.loc.edge));
           if (!ok) setTags(ctx, p.id, { [CAV_HORSE]: null });
         }
       },

@@ -11,7 +11,7 @@ import { hasSpecialStatus, isCommandoBySsr } from './specialStatus';
  * - A11.17: "A SSR may bestow special powers of Stealth on Good Order troops"; such troops "receive a -1 drm to their
  *   Ambush status dr (11.4)", Concealment Growth, Searching and Search Casualties drs. "ANZAC, Gurkhas ... are always
  *   considered Stealthy unless Lax": Gurkhas by the `gurkha` SSR; ANZAC by the `anzac` SSR, "unless Green" (A25.44, which
- *   is narrower); Commandos by the `special-status` SSR (H1.24). Finns, Partisans and the Japanese are not in full ASL play.
+ *   is narrower); Commandos by the `special-status` SSR (H1.24). Partisans and Japanese Elite and 1st Line Infantry qualify under A11.17 and G1.6.
  * - A11.18: "A SSR may penalize certain units as Lax"; "All Inexperienced Personnel are considered Lax" (A19.36); "Non-elite
  *   Italian units are always Lax" (A25.64); a Lax unit "must add +1 to its Ambush status dr". A Lax unit is never Stealthy
  *   (A11.17 "unless Lax").
@@ -49,10 +49,16 @@ export const isLax = (env: QueryEnv, p: Piece): boolean =>
  * "always considered Stealthy" (ASLRB A15.24, A11.17), a Gurkha or a Commando (A11.17), an ANZAC unless Green (A25.44); Good
  * Order (here: not broken; the dr is made before any Melee) and not Lax (A11.17).
  */
+const nationalStealth = (env: QueryEnv, p: Piece): boolean => {
+  const d = defOf(env, p);
+  if (d.kind !== 'leader' && d.kind !== 'squad' && d.kind !== 'hs' && d.kind !== 'crew') return false;
+  return d.nationality === 'pa' || (d.nationality === 'ja' && (d.kind === 'leader' || d.quality === 'E' || d.quality === '1'));
+};
 export const isStealthy = (env: QueryEnv, p: Piece): boolean =>
   (p.tags[STEALTHY] === true ||
     p.tags['heroic'] === true ||
     !!(defOf(env, p) as { hero?: unknown }).hero ||
+    nationalStealth(env, p) ||
     isGurkha(p) ||
     (isAnzac(p) && !isGreen(env, p)) ||
     hasSpecialStatus(env, p, 'stealthy') ||

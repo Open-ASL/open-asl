@@ -1,4 +1,5 @@
-import { HexGridMap, SK4_TERRAIN, hexPixel, type BoardPlacement, type BoardShape, type HexGridMapOptions, type HexTerrainSpec, type MapHex } from '@asl/rules';
+import { HexGridMap, SK4_TERRAIN, columnLabel, lastPrintedRow, hexPixel, type BoardPlacement, type BoardShape, type HexGridMapOptions, type HexTerrainSpec, type MapHex } from '@asl/rules';
+import { provenceBoards, rowhouses, pavedRoute } from './scenarios/provence/terrain';
 import boards from './generated/boards.json';
 import { BUILDING_LEVELS } from './buildingLevels';
 import { LOS_1 } from './generated/los-1';
@@ -6,6 +7,42 @@ import { LOS_2 } from './generated/los-2';
 import { LOS_3 } from './generated/los-3';
 import { LOS_4 } from './generated/los-4';
 import { LOS_5 } from './generated/los-5';
+import { GELA_BUILDINGS, GELA_ROWHOUSES, gelaShore, oceanShape } from './scenarios/ap1/gela';
+import { LOS_10_AP6 } from './generated/los-10-ap6';
+import { LOS_33_AP6 } from './generated/los-33-ap6';
+import { LOS_43_AP6 } from './generated/los-43-ap6';
+import { LOS_10 } from './generated/los-10';
+import { LOS_16 } from './generated/los-16';
+import { LOS_17 } from './generated/los-17';
+import { LOS_18 } from './generated/los-18';
+import { LOS_33 } from './generated/los-33';
+import { LOS_38 } from './generated/los-38';
+import { LOS_42 } from './generated/los-42';
+import { LOS_43 } from './generated/los-43';
+import { LOS_17_PP1 } from './generated/los-17-pp1';
+import { LOS_19_PP1 } from './generated/los-19-pp1';
+import { LOS_3_PP2 } from './generated/los-3-pp2';
+import { LOS_12_PP2 } from './generated/los-12-pp2';
+import { LOS_13_PP2 } from './generated/los-13-pp2';
+import { LOS_15_PP2 } from './generated/los-15-pp2';
+import { LOS_15_PP3 } from './generated/los-15-pp3';
+import { LOS_35_PP3 } from './generated/los-35-pp3';
+import { LOS_18_PP5 } from './generated/los-18-pp5';
+import { LOS_2_PP6 } from './generated/los-2-pp6';
+import { LOS_41_PP6 } from './generated/los-41-pp6';
+import { LOS_2_PP7 } from './generated/los-2-pp7';
+import { LOS_43_PP7 } from './generated/los-43-pp7';
+import { LOS_21_PP9 } from './generated/los-21-pp9';
+import { LOS_41_PP10 } from './generated/los-41-pp10';
+import { LOS_6 } from './generated/los-6';
+import { LOS_12 } from './generated/los-12';
+import { LOS_13 } from './generated/los-13';
+import { LOS_15 } from './generated/los-15';
+import { LOS_19 } from './generated/los-19';
+import { LOS_20 } from './generated/los-20';
+import { LOS_21 } from './generated/los-21';
+import { LOS_35 } from './generated/los-35';
+import { LOS_41 } from './generated/los-41';
 import { LOS_22 } from './generated/los-22';
 import { LOS_M } from './generated/los-m';
 import { LOS_N } from './generated/los-n';
@@ -29,17 +66,82 @@ interface BoardJson {
   hexsides?: [string, string, 'wall' | 'hedge' | 'bocage' | 'cliff'][];
 }
 
+/** B9.35: lower ground shows between the crest and part of the wall or hedge on these printed sides.
+ * 3U4-V4 is the rulebook example. Other walls touching the crest throughout are Hillside walls (B9.6). */
+const BELOW_CREST = new Set(['2U1|2U2', '2U1|2V1', '3L5|3M6', '3L6|3M6', '3U4|3V4', '3U5|3V4']);
+
 /** Private sheets can arrive with a session without entering the public board catalog. */
 export interface BoardSource extends BoardJson {
   raster: RasterSource;
   hexsideTerrain?: HexGridMapOptions['hexsideTerrain'];
 }
 
-const BOARDS = boards as unknown as Record<string, BoardJson>;
+// The Ocean overlays form one unobstructed sheet. At slight slope every
+// relative elevation check treats the water and the hard sand as Level 0.
+const ocean: BoardJson = { hexes: {}, roadHexsides: [] };
+for (let c = 0; c < oceanShape.columns; ++c) {
+  for (let r = c % 2 ? 0 : 1; r <= lastPrintedRow(oceanShape, c); ++r) {
+    const shallow = r === (c % 2 ? 0 : 1);
+    ocean.hexes['OC' + columnLabel(c) + r] = { terrain: shallow ? 'ocean-shallow' : 'ocean-deep' };
+  }
+}
+const BOARDS = { ...boards, OC: ocean } as unknown as Record<string, BoardJson>;
 /** The feature of a hex a path an SSR draws runs through (SK4 8.2.1). */
 const SSR_PATH = 'path:ssr';
-// Every raster is at its board art's size: boards 1–5 redrawn on their high-resolution art, 22 the terrain its drawn art is painted from.
-const RASTERS: Record<string, RasterSource> = { 1: LOS_1, 2: LOS_2, 3: LOS_3, 4: LOS_4, 5: LOS_5, 22: LOS_22, m: LOS_M, n: LOS_N, o: LOS_O, t: LOS_T, u: LOS_U, v: LOS_V, w: LOS_W, x: LOS_X, y: LOS_Y, z: LOS_Z };
+// Every raster is at its board art's size: boards 1–5 and 10 redrawn on their high-resolution art, the other numbered boards use the terrain its drawn art is painted from.
+const RASTERS: Record<string, RasterSource> = {
+  '17-pp1': LOS_17_PP1,
+  '19-pp1': LOS_19_PP1,
+  '3-pp2': LOS_3_PP2,
+  '12-pp2': LOS_12_PP2,
+  '13-pp2': LOS_13_PP2,
+  '15-pp2': LOS_15_PP2,
+  '15-pp3': LOS_15_PP3,
+  '35-pp3': LOS_35_PP3,
+  '18-pp5': LOS_18_PP5,
+  '2-pp6': LOS_2_PP6,
+  '41-pp6': LOS_41_PP6,
+  '2-pp7': LOS_2_PP7,
+  '43-pp7': LOS_43_PP7,
+  '21-pp9': LOS_21_PP9,
+  '41-pp10': LOS_41_PP10,
+  '10-ap6': LOS_10_AP6,
+  '33-ap6': LOS_33_AP6,
+  '43-ap6': LOS_43_AP6,
+  1: LOS_1,
+  2: LOS_2,
+  3: LOS_3,
+  4: LOS_4,
+  5: LOS_5,
+  6: LOS_6,
+  12: LOS_12,
+  13: LOS_13,
+  15: LOS_15,
+  19: LOS_19,
+  20: LOS_20,
+  21: LOS_21,
+  35: LOS_35,
+  41: LOS_41,
+  22: LOS_22,
+  10: LOS_10,
+  16: LOS_16,
+  17: LOS_17,
+  18: LOS_18,
+  33: LOS_33,
+  38: LOS_38,
+  42: LOS_42,
+  43: LOS_43,
+  m: LOS_M,
+  n: LOS_N,
+  o: LOS_O,
+  t: LOS_T,
+  u: LOS_U,
+  v: LOS_V,
+  w: LOS_W,
+  x: LOS_X,
+  y: LOS_Y,
+  z: LOS_Z,
+};
 const decoded = new Map<string, BoardRaster>();
 
 export const availableBoards = () => Object.keys(BOARDS).sort();
@@ -66,13 +168,13 @@ export const boardHexes = (board: string): Record<string, HexTerrainSpec> => {
   return b.hexes;
 };
 
-function raster(board: string): BoardRaster {
-  let r = decoded.get(board);
+function raster(board: string, key=board): BoardRaster {
+  let r = decoded.get(key);
   if (!r) {
-    const src = RASTERS[board];
+    const src = RASTERS[key];
     if (!src) throw new Error(`No LOS raster for board ${board}`);
     r = decodeRaster(board, src);
-    decoded.set(board, r);
+    decoded.set(key, r);
   }
   return r;
 }
@@ -252,7 +354,7 @@ export function buildMap(
     /** SSR terrain that is another terrain in every respect: printed id → id, `bareOnly` for hexes with no other feature. */
     /** `elevation`: the redrawn hexes, and the printed art, are a hill of that level (LMA7 SSR 1: "the fields are in fact hills"). */
     /** `noHills`: the board plays flat (LMA4 SSR 1: "Hills do not exist"). */
-    redraw?: { terrain?: Record<string, string>; bareOnly?: boolean; nonInherent?: boolean; elevation?: number; noHills?: boolean }[];
+    redraw?: { provence?: string; overlays?: 'gela' | 'abbaye'; bocage?: boolean; board?: string; terrain?: Record<string, string>; bareOnly?: boolean; nonInherent?: boolean; elevation?: number; noHills?: boolean }[];
     /**
      * Hills that are ground level by SSR ("All hexes of hills 534 and 547 are ground-level Marsh"): each names one hex of
      * a hill; every hex of that hill (the raised hexes joined to it) is at ground level, of `terrain` where given, and its
@@ -301,11 +403,102 @@ export function buildMap(
     else roads.push(...cornerRoads(p.board));
     // The board's printed walls and hedges are its own hexsides, an obstacle to every LOS across them (B9.2, B9.3); its cliffs
     // (B11.1) bar movement and make Blind Hexes (B11.21).
-    if (!source) for (const [a, c, kind] of BOARDS[p.board]!.hexsides ?? []) if (kind === 'wall' || kind === 'hedge' || kind === 'cliff') hexsideTerrain.push([a, c, kind]);
+    if (!source) for (const [a, c, kind] of BOARDS[p.board]!.hexsides ?? []) {
+      if (kind === 'bocage') continue;
+      hexsideTerrain.push(BELOW_CREST.has([a, c].sort().join('|')) ? [a, c, kind, 'lower'] : [a, c, kind]);
+    }
     addBuildingLevels(terrain, p.board);
   }
-  if (placements.length > 1) roads.push(...seamRoads(placements, terrain, roads));
+  const variant = opts.redraw?.find((r) => r.provence)?.provence;
+  const replacement = variant ? provenceBoards[variant] : undefined;
+  const covered = new Set<string>();
+  for (const { board } of placements) {
+    const change = replacement?.[board];
+    for (const chain of rowhouses[board] ?? []) {
+      const hexes = chain.split(' ').map((h) => board + h);
+      hexes.slice(1).forEach((b, i) => hexsideTerrain.push({ a: hexes[i]!, b, kind: 'rowhouse' }));
+    }
+    if (!variant) continue;
+    for (const id of Object.keys(boardHexes(board))) {
+      const h = terrain[id]!;
+      if (variant === 'pp4' && h.buildingId && h.buildingId === terrain['6M5']?.buildingId) {
+        terrain[id] = { ...h, building: { ...h.building, upper: 3 }, obstacleHeight: 3.5 };
+      }
+      if (variant === 'pp7') {
+        const features = (h.features ?? []).filter((f) => f !== 'shellholes');
+        terrain[id] = {
+          ...h,
+          features,
+          terrain: h.terrain === 'shellholes' ? 'open' : h.terrain,
+          elevation: Math.min(2, h.elevation ?? 0),
+        };
+      }
+      if (variant === 'pp3' && h.buildingId) terrain[id] = { ...h, terrain: h.building ? 'building-stone' : 'building-wood' };
+      if (variant === 'pp2' && h.features?.includes('gully'))
+        terrain[id] = { ...h, features: h.features.map((f) => (f === 'gully' ? 'stream' : f)) };
+    }
+    if (!change) continue;
+    for (const [names, kind] of [
+      [change.woods, 'woods'],
+      [change.clear, 'open'],
+      [change.orchard, 'orchard'],
+      [change.stone, 'building-stone'],
+      [change.stream, 'stream'],
+      [change.pond, 'pond'],
+    ] as const) {
+      for (const local of names?.split(' ') ?? []) {
+        const id = board + local;
+        covered.add(id);
+        const current = terrain[id]!;
+        const elevation = kind === 'stream' || kind === 'pond' ? -1 : Math.max(0, current.elevation ?? 0);
+        terrain[id] = {
+          terrain: kind === 'stream' ? 'open' : kind,
+          elevation,
+          ...(kind === 'building-stone' ? { buildingId: id } : {}),
+          ...(kind === 'stream' ? { features: ['stream'] } : {}),
+        };
+      }
+    }
+    const route = change.road?.split(' ').map((h) => board + h) ?? [];
+    route.slice(1).forEach((h, i) => roads.push([route[i]!, h]));
+  }
+  if (covered.size || variant === 'pp7') {
+    roads = roads.filter(([a, b]) => !covered.has(a) && !covered.has(b));
+    for (let i = hexsideTerrain.length - 1; i >= 0; i--) {
+      const side = hexsideTerrain[i]!;
+      const [a, b, t] = Array.isArray(side) ? side : [side.a, side.b, side.kind];
+      if ((t === 'cliff' && variant === 'pp7') || covered.has(a!) || covered.has(b!)) hexsideTerrain.splice(i, 1);
+    }
+  }
+  if (opts.redraw?.some(r=>r.overlays==='abbaye')) terrain['42BB3']={terrain:'orchard'};
+  const gela=opts.redraw?.some(r=>r.overlays==='gela');
+  if(gela){
+    const covered=new Set<string>();
+    for (const [name,footprint] of Object.entries(GELA_BUILDINGS)) for(const hex of footprint){
+      const h='10'+hex;
+      covered.add(h);
+      terrain[h]={terrain:'building-stone',buildingId:'10-'+name,...(footprint.length>1?{building:{upper:1 as const,stairwell:'inherent' as const},obstacleHeight:1.5}:{})};
+    }
+    for (const h of Object.keys(terrain)) if(h.startsWith('33') && gelaShore(h)) {
+      covered.add(h);
+      terrain[h] = { terrain: h.endsWith('3') ? 'beach' : 'ocean-shallow' };
+    }
+    roads=roads.filter(([a,b])=>!covered.has(a)&&!covered.has(b));
+    for(let i=hexsideTerrain.length-1;i>=0;i--){
+      const side=hexsideTerrain[i]!;
+      const [a,b]=Array.isArray(side)?side:[side.a,side.b];
+      if(covered.has(a!)||covered.has(b!))hexsideTerrain.splice(i,1);
+    }
+    for(const [a,b] of GELA_ROWHOUSES) hexsideTerrain.push({a:'10'+a,b:'10'+b,kind:'rowhouse'});
+  }
+  if (opts.redraw?.some(r => r.bocage)) hexsideTerrain.forEach((side, i) => {
+    const {a,b,kind} = Array.isArray(side) ? {a:side[0],b:side[1],kind:side[2]} : side;
+    if (kind === 'wall' || kind === 'hedge') hexsideTerrain[i] = {a,b,kind:'bocage'};
+  });
+  // An edge hex can have a printed road hexside but no road feature yet (22I10).
+  // Complete each sheet before looking for roads that continue onto the next one.
   fillRoadHexes(terrain, roads);
+  if (placements.length > 1) roads.push(...seamRoads(placements, terrain, roads));
   // PTO Terrain (SK4 8.2): the transform comes before any SSR redraw, so a card may redraw the jungle it produces.
   let paths: [string, string][] = [];
   if (opts.pto) {
@@ -389,6 +582,13 @@ export function buildMap(
     }
   }
   // SSR "Hills do not exist": every hex is at ground level, and the LOS sees no higher ground (no elevation raster).
+  if (variant && ['pp2', 'pp4', 'pp5', 'pp7'].includes(variant)) {
+    const route = pavedRoute;
+    for (const [id, h] of Object.entries(terrain))
+      if (h.features?.includes('road:dirt') && (variant !== 'pp7' || route.has(id))) {
+        terrain[id] = { ...h, features: h.features.map((f) => (f === 'road:dirt' ? 'road:paved' : f)) };
+      }
+  }
   const flat = (opts.redraw ?? []).some((r) => r.noHills);
   if (flat) {
     for (const [h, spec] of Object.entries(terrain)) {
@@ -410,6 +610,7 @@ export function buildMap(
   }
   for (const r of opts.redraw ?? []) {
     for (const [h, spec] of Object.entries(terrain)) {
+      if (r.board && !boardHexes(r.board)[h]) continue;
       const to = r.terrain?.[spec.terrain];
       if (!to || (r.bareOnly && spec.features?.length)) continue;
       // A building redrawn as something else (rubble) loses its levels with it (ASLRB B24.1).
@@ -448,7 +649,8 @@ export function buildMap(
   // A non-inherent redraw: the printed art hinders as the new terrain where the thread crosses it, and nowhere else.
   const hinderingArt = Object.assign({}, ...(opts.redraw ?? []).filter((r) => r.nonInherent).map((r) => r.terrain ?? {})) as Record<string, string>;
   const raisedArt: Record<string, number> = {};
-  for (const r of opts.redraw ?? []) if (r.elevation !== undefined) for (const printed of Object.keys(r.terrain ?? {})) raisedArt[printed] = r.elevation;
+  const boardHills: Record<string, Record<string, number>> = {};
+  for (const r of opts.redraw ?? []) if (r.elevation !== undefined) for (const printed of Object.keys(r.terrain ?? {})) (r.board ? (boardHills[r.board] ??= {}) : raisedArt)[printed] = r.elevation;
   const inherentObstacle = (h: MapHex) => SK4_TERRAIN[h.terrain]?.los === 'obstacle' && !!SK4_TERRAIN[h.terrain]?.inherent;
   // Inherent Hindrances (orchard, palm trees) hinder whenever the thread enters the hex; a hut only across its art.
   const inherentHindrance = (h: MapHex) => SK4_TERRAIN[h.terrain]?.los === 'hindrance' && !!SK4_TERRAIN[h.terrain]?.inherent && !h.features.includes(NON_INHERENT);
@@ -459,7 +661,10 @@ export function buildMap(
       ? pixelTracers(
           placements.map((p) => {
             const source = opts.sources?.[p.board] ?? REGISTERED[p.board];
-            const grid = source ? decodeRaster(p.board, source.raster) : raster(p.board);
+            if (p.board === 'OC') return { ...p, raster: { board: p.board, w: 1800, h: Math.round(oceanShape.rows * 64.5), terrain: new Uint8Array(1800 * Math.round(oceanShape.rows * 64.5)) } };
+            const grid = source
+              ? decodeRaster(p.board, source.raster)
+              : raster(p.board, replacement?.[p.board] ? p.board + '-' + variant : gela ? p.board + '-ap6' : p.board);
             return { ...p, raster: flat ? flatRaster(grid) : grid };
           }),
           {
@@ -468,6 +673,7 @@ export function buildMap(
             inherentHindrance,
             artHindrance,
             obstacleBetweenLevels,
+            boardHills,
             ...(Object.keys(raisedArt).length ? { raisedArt } : {}),
             heightOf: (h) => h.obstacleHeight ?? SK4_TERRAIN[h.terrain]?.height ?? 1,
             ...(flatAt.length ? { flatAt } : {}),

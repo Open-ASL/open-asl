@@ -162,6 +162,15 @@ describe('Declaring a Human Wave (A25.23, A25.231)', () => {
     expect(hwDeclareIllegal(moved.engine.env(moved.state), 'ru', { leader: 'l', units: UNITS, target: 'uI4', grain: '' })).toMatch(/a1 has already started its MPh/);
   });
 
+  it('A3.3, A25.23: Prep Fire, a fired SW or Opportunity Fire keeps a unit out of the chain', () => {
+    const markers: PieceSpec['tags'][] = [{ fire: 'prep' }, { firedSw: true }, { fire: 'opp' }];
+    for (const tags of markers) {
+      const { engine, state } = game({ chain: CHAIN.map((p) => p.id === 'a1' ? { ...p, tags } : p) });
+      expect(refusal(engine, state, { type: 'hw.declare', leader: 'l', units: UNITS, target: 'uI4', grain: 'a10' })).toMatch(/PFPh|Opportunity Fire/);
+      expect(engine.legalActions(state, 'ru', ['hw.declare'])).toEqual([]);
+    }
+  });
+
   it('no unit of the chain sees the target: refused (A25.23)', () => {
     const woods = Object.fromEntries(['uG1', 'uG2', 'uG3', 'uG4', 'uG5', 'uG6', 'uG7'].map((h) => [h, { terrain: 'woods' } as HexTerrainSpec]));
     const { engine, state } = game({ terrain: woods });

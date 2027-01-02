@@ -1014,22 +1014,17 @@ export const game = {
   'game.heatOfBattle.chipLeadershipHint':
     'His leadership DRM applies to this attack. Click to use his heroic -1 instead: a heroic leader may not combine the two (ASLRB A15.21, A15.24)',
 
-  /** A unit that may receive a surrender; `used` of `capacity` US# of Guard capacity; `units` names them, joined by ", ". */
-  'game.prisoners.takes':
-    '{guard}: Takes {units} prisoner; Guard capacity {used} of {capacity} US# (A20.51)',
-  'game.prisoners.noRoom':
-    '{guard}: No room for any of them; Guard capacity {used} of {capacity} US# (A20.51)',
-  /** `text` is a takes text. */
-  'game.prisoners.clickAccept': '{text}. Click to accept the surrender (A20.21).',
+  'game.prisoners.takes': '{guard} will guard {units}.',
+  'game.prisoners.clickAccept': 'Click to accept with {guard}.',
+  'game.prisoners.chooseGuard': 'Click to choose a guard.',
   /** Stands for the enemy side's name when the scenario gives none. */
   'game.prisoners.enemy': 'enemy',
-  'game.prisoners.refuse': 'Refuse: No Quarter (A20.3)',
+  'game.prisoners.refuse': 'Refuse surrender',
+  'game.prisoners.refuseTitle': 'Refuse surrender?',
   /** `enemy` is the enemy side's name. */
-  'game.prisoners.refuseHint':
-    'The stack is eliminated, and {enemy} units will never surrender to you again by the RtPh method, even if Disrupted (A20.3)',
-  'game.prisoners.free': 'Free as Unarmed: {unit}',
-  'game.prisoners.freeHint':
-    'No Guard has room for it: it is freed as an Unarmed unit in its Location (A20.21, A20.51)',
+  'game.prisoners.refuseHint': 'Refusing eliminates the surrendering units and invokes No Quarter. For the rest of the game, {enemy} units will no longer surrender to you during rout.',
+  'game.prisoners.free': 'Release {unit} unarmed',
+  'game.prisoners.freeHint': 'No guard can take this unit. It stays in its hex unarmed.',
   /** Wheel entry; `room` is the Guard's room left, in US#. */
   'game.prisoners.guard': 'Guard: {guard} · room {room} US#',
   'game.prisoners.guardAsNow': 'Guard: {guard} (as now) · room {room} US#',
@@ -1245,6 +1240,10 @@ export const game = {
     'Take the combined PAATC (a Dummy stack at Morale Level 7); hidden units that pass stay hidden (A12.41, A12.3); nothing is rolled where nothing would take it',
   'game.czWindowsModel.waYes': 'Show a non-Dummy unit momentarily and keep Wall Advantage (B9.324)',
   'game.czWindowsModel.waNo': 'Forfeit Wall Advantage (B9.324)',
+  'game.czWindowsModel.ownerDetect': 'Invoke normal Detection or retain hidden status (G.4)?',
+  'game.czWindowsModel.waitingDetect': 'Defender’s Detection window (G.4)',
+  'game.czWindowsModel.detectYes': 'Apply normal Detection or PAATC',
+  'game.czWindowsModel.detectNo': 'Stay hidden and let the enemy enter',
   'game.czWindowsModel.forceOutYes':
     'Unmask momentarily: a unit of yours that sees an enemy hidden Gun out of Concealment Terrain, a concealed vehicle or unemplaced Gun out of it or in Motion, or a hidden vehicle along a woods-road or orchard-road, is shown (it keeps its "?"; a hidden one goes beneath a "?") and the enemy comes out (A12.14, A12.34, A12.2, A12.3)',
   'game.czWindowsModel.forceOutNo': 'Keep your "?" and hidden units as they are',
@@ -1880,9 +1879,9 @@ export const game = {
   'game.humanWave.stays': '{unit}: stays this Impulse',
   'game.humanWave.drop': '{unit}: drop {sw}',
   'game.humanWave.dropHint': 'Dropping a SW costs no MF: allowed during any Impulse (ASLRB D14.31)',
-  'game.humanWave.fireHere': 'Fire at this Human Wave Location now',
+  'game.humanWave.fireHere': 'Switch target to {hex}',
   'game.humanWave.turnTo':
-    'Turn to {hex} first; the Location you leave comes up again after it (ASLRB D14.32)',
+    'Switch to {hex} first, then choose the attack. No shot is fired when switching. The current Location comes up again afterward (ASLRB D14.32)',
   'game.humanWave.inTurnHint':
     '{hex} comes up in turn: a Location you have already left or come back to is not left again (ASLRB D14.32)',
   'game.humanWave.inTurn': '{hex} comes up in turn (ASLRB D14.32)',
@@ -2821,6 +2820,9 @@ export const game = {
   'game.describe.resultLineNoCheckCav': '{unit}: {result} (final DR {dr}) — no effect: Cavalry takes no PTC (ASLRB A13.52)',
   'game.describe.resultLineOwnNoCheckCav': '{unit}: {result} (final DR {dr}: {own}) — no effect: Cavalry takes no PTC (ASLRB A13.52)',
   'game.describe.resultRowNoCheckCav': 'no effect (Cavalry takes no PTC)',
+  'game.describe.resultLineNoCheckHero': '{unit}: {result} (final DR {dr}) — this PTC cannot pin a hero (ASLRB A15.2)',
+  'game.describe.resultLineOwnNoCheckHero': '{unit}: {result} (final DR {dr}: {own}) — this PTC cannot pin a hero (ASLRB A15.2)',
+  'game.describe.resultRowNoCheckHero': 'PTC cannot pin a hero (ASLRB A15.2)',
   /** `units` lists the units, joined by ", ". */
   'game.describe.dmPlaced': '{units}: placed under DM (the attack could inflict a NMC)',
   /** A SW's Rate of Fire (SK1 1.2.4); `dr` is the colored die, `rof` the SW's ROF. */

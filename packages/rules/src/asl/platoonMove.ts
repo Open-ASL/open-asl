@@ -20,6 +20,7 @@ import { buildingEntered, buildingEntryEffect } from './buildingEntry';
 import { trackedClearsWire, wireClearedByTracked } from './wire';
 import { fireLaneAttackAt } from './fireLanes';
 import { PLATOON_EVENT, PLATOON_MOVE_EXT, convoyLine, convoySegments, leavePlatoon, platoonCandidates, platoonOf, platoonReqs, radiolessAfv, platoonsExt, settleConvoy, splitConvoyFor, type PlatoonRecord, type PlatoonStatus } from './platoons';
+import { crossingOf, settleCrossing } from './hexsideTerrain';
 import { convoyLeaveReason } from './convoy';
 
 /*
@@ -1041,12 +1042,15 @@ export function impulseEndIllegal(env: QueryEnv): string | null {
  * and the MP for an entry hex (D14.212 "unless disallowed by A2.5"), or null.
  */
 function entryOwed(env: QueryEnv, st: PlatoonMoveState): PieceId | null {
+  // Called between Impulses. D14.31 charges every member for starting and entering,
+  // even a member that is already on the board and has only a half MP left.
+  const budget = Math.min(...st.units.map((u) => left(st, u)));
   for (const id of st.units) {
     const p = env.state.pieces[id];
     if (!p || p.loc.kind !== 'offboard' || p.tags['entryTurn'] !== env.state.turn || mayEnterLater(env, p)) continue;
     const ms = liveVms(env, st, id);
     if (!ms?.off) continue;
-    const mp = left(st, id) - (ms.vehicle.stopped ? 1 : 0);
+    const mp = budget - (ms.vehicle.stopped ? 1 : 0);
     const map = statics(env).map;
     // Only by its group's entry hexes (an SSR's single road hex, say).
     const entry = moveInternals.offboardTargets(env, ms);
@@ -1214,6 +1218,9 @@ export const aslPlatoonMoveModule: RuleModule = {
         afterMemberAction(ctx);
         return true;
       }
+      // D14.31–32. First Fire waits for the Impulse. Finish both parts of a hexside crossing
+      // before storing this member's position and MP, or the next tank inherits its pending entry.
+      if (crossingOf(ctx)?.vehicle === id && settleCrossing(ctx)) return true;
       if ((ms.spent[id] ?? 0) !== st.activeFrom?.spent || ms.halted || ms.vehicle?.ending) {
         memberDone(ctx);
         return true;

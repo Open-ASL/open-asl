@@ -18,9 +18,9 @@ type ArtScenario = Pick<ScenarioDef, 'ssr' | 'month' | 'weather'>;
 type BoardEntry = ScenarioDef['boards'][number];
 
 /** What an SSR makes a printed terrain, if one does. */
-function redrawnTo(sc: ArtScenario, terrain: string): string | undefined {
+function redrawnTo(sc: ArtScenario, board: string, terrain: string): string | undefined {
   let out: string | undefined;
-  for (const s of sc.ssr) if (REDRAW.has(s.module)) out = ((s.params as { terrain?: Record<string, string> } | undefined)?.terrain ?? {})[terrain] ?? out;
+  for (const s of sc.ssr) if (REDRAW.has(s.module) && (!(s.params as {board?:string})?.board || (s.params as {board?:string}).board === board)) out = ((s.params as { terrain?: Record<string, string> } | undefined)?.terrain ?? {})[terrain] ?? out;
   return out;
 }
 
@@ -28,10 +28,10 @@ function redrawnTo(sc: ArtScenario, terrain: string): string | undefined {
  * Whether an SSR makes a printed terrain's depiction a hill (LMA7 SSR 1: "the fields are in fact hills"). The pixel LOS
  * reads that art as the hill's ground and its edge as the Crest Line (SK4 1.1.1, 3.2.1), so it must stay drawn.
  */
-function raisedArt(sc: ArtScenario, terrain: string): boolean {
+function raisedArt(sc: ArtScenario, board: string, terrain: string): boolean {
   return sc.ssr.some((s) => {
     const p = s.params as { terrain?: Record<string, string>; elevation?: number } | undefined;
-    return s.module === 'redraw-terrain' && !!p?.elevation && !!p.terrain?.[terrain];
+    return (!(s.params as {board?:string})?.board || (s.params as {board?:string}).board === board) && s.module === 'redraw-terrain' && !!p?.elevation && !!p.terrain?.[terrain];
   });
 }
 
@@ -65,9 +65,9 @@ export function boardArtLayers(sc: ArtScenario, entry: Pick<BoardEntry, 'board' 
   const variant = [entry.art?.base, ruled].find((v) => v && have.has(v));
   const out = [variant ? at(variant) : base];
   if (!variant && !pto) {
-    const grain = redrawnTo(sc, 'grain');
-    if (!raisedArt(sc, 'grain') && (grain ? BARE.has(grain) : !scenarioGrainInSeason(sc))) out.push('grain-oos');
-    if (!redrawnTo(sc, 'orchard') && !scenarioOrchardsInSeason(sc)) out.push('orchard-oos');
+    const grain = redrawnTo(sc, entry.board, 'grain');
+    if (!raisedArt(sc, entry.board, 'grain') && (grain ? BARE.has(grain) : !scenarioGrainInSeason(sc))) out.push('grain-oos');
+    if (!redrawnTo(sc, entry.board, 'orchard') && !scenarioOrchardsInSeason(sc)) out.push('orchard-oos');
   }
   for (const o of entry.art?.overlays ?? []) out.push(o);
   return out.filter((l, i) => i === 0 || have.has(l)).map((l, i) => (i === 0 ? l : at(l)));

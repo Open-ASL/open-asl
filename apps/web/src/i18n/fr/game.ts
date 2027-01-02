@@ -823,18 +823,15 @@ export const game = {
     'Son -1 héroïque s’applique à cette attaque au lieu de son DRM de leadership (ASLRB A15.21, A15.24). Cliquez pour utiliser plutôt son leadership',
   'game.heatOfBattle.chipLeadershipHint':
     'Son DRM de leadership s’applique à cette attaque. Cliquez pour utiliser plutôt son -1 héroïque : un leader héroïque ne peut pas cumuler les deux (ASLRB A15.21, A15.24)',
-  'game.prisoners.takes':
-    '{guard} : capture {units} ; capacité de garde {used} sur {capacity} US# (A20.51)',
-  'game.prisoners.noRoom':
-    '{guard} : aucune place pour ces prisonniers ; capacité de garde {used} sur {capacity} US# (A20.51)',
-  'game.prisoners.clickAccept': '{text}. Cliquez pour accepter la reddition (A20.21).',
+  'game.prisoners.takes': '{guard} gardera {units}.',
+  'game.prisoners.clickAccept': 'Cliquez pour accepter avec {guard}.',
+  'game.prisoners.chooseGuard': 'Cliquez pour choisir un gardien.',
   'game.prisoners.enemy': 'ennemi',
-  'game.prisoners.refuse': 'Refuser : pas de quartier (A20.3)',
-  'game.prisoners.refuseHint':
-    'La pile est éliminée, et les unités du camp {enemy} ne se rendront plus jamais à vous par la méthode de la RtPh, même désorganisées (A20.3)',
-  'game.prisoners.free': 'Libérer comme désarmé : {unit}',
-  'game.prisoners.freeHint':
-    'Aucun gardien n’a de place pour elle : elle est libérée comme unité désarmée dans sa Location (A20.21, A20.51)',
+  'game.prisoners.refuse': 'Refuser la reddition',
+  'game.prisoners.refuseTitle': 'Refuser la reddition ?',
+  'game.prisoners.refuseHint': 'Le refus élimine les unités qui se rendent et déclenche la règle « Pas de quartier ». Les unités du camp {enemy} ne se rendront plus à vous pendant la déroute jusqu’à la fin de la partie.',
+  'game.prisoners.free': 'Libérer {unit} sans armes',
+  'game.prisoners.freeHint': 'Aucun gardien ne peut prendre cette unité. Elle reste désarmée dans son hexagone.',
   'game.prisoners.guard': 'Gardien : {guard} · place {room} US#',
   'game.prisoners.guardAsNow': 'Gardien : {guard} (actuel) · place {room} US#',
   'game.prisoners.guardHint':
@@ -1484,9 +1481,9 @@ export const game = {
   'game.humanWave.drop': '{unit} : abandonner {sw}',
   'game.humanWave.dropHint':
     'Abandonner une SW ne coûte aucun MF : permis pendant n’importe quelle impulsion (ASLRB D14.31)',
-  'game.humanWave.fireHere': 'Tirer maintenant sur cette Location de la vague humaine',
+  'game.humanWave.fireHere': 'Changer de cible pour {hex}',
   'game.humanWave.turnTo':
-    'Passer d’abord à {hex} ; la Location que vous quittez reviendra après elle (ASLRB D14.32)',
+    'Passez à {hex} avant de choisir votre attaque. Ce changement ne déclenche aucun tir. La Location actuelle reviendra ensuite (ASLRB D14.32)',
   'game.humanWave.inTurnHint':
     '{hex} vient à son tour : une Location déjà quittée, ou retrouvée, ne se quitte pas une seconde fois (ASLRB D14.32)',
   'game.humanWave.inTurn': '{hex} vient à son tour (ASLRB D14.32)',

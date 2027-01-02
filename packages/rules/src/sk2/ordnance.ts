@@ -1749,7 +1749,7 @@ function resolveHitBase(ctx: Ctx, sc: ShotCtx, h: HitInfo, targets: PieceId[], r
   const planned = groups.flatMap((grp) => {
     const printed = ammoColumn(ctx, sc.def, ammo as Exclude<AmmoKind, 'SMOKE' | 'WP'>, shot.targetType as 'ITT' | 'ATT', grp.ch);
     // Full ASL: HE into Marsh is halved (ASLRB B16.31, C3.53); below the first IFT column it has no effect.
-    const he = printed === null || ammo !== 'HE' ? printed : ctx.query('fire.heFpInto', { target: grp.loc, fp: printed, kind: 'ordnance' }, printed);
+    const he = printed === null || ammo !== 'HE' ? printed : ctx.query('fire.heFpInto', { target: grp.loc, fp: printed, kind: 'ordnance', critical: grp.ch }, printed);
     const column = he === printed ? printed : iftColumn(ctx, he!);
     if (column === null) return [];
     const attack: FireAttackCtx = {
@@ -2420,12 +2420,28 @@ export const ordnanceModule: RuleModule = {
     });
     // The firer's choice of the hex that keeps a scattered acquisition (SK4 6.10).
     r.event<{ weapon: PieceId; hex: HexId; units: PieceId[] }>({ type: 'sk2.acq.kept', apply() {} });
+    // A12 can conceal counters after acquisition. The view scrubber then
+    // drops the entire acquisition id list. Give only the firer the hexes
+    // of the split, without identifying any of the acquired counters.
+    r.redact({
+      id: 'sk2.acq.choice.view',
+      redactDecision(d, viewer, env) {
+        if (d.kind !== ACQ_CHOICE_DECISION || viewer !== d.owner) return d;
+        const g = env.state.pieces[d.data?.['gun'] as PieceId];
+        if (!g || g.side !== viewer) return d;
+        return { ...d, data: { ...d.data, hexes: acqCandidates(env, g) } };
+      },
+    });
+    // Authoritative decisions carry only a gun id. Always recompute the
+    // choices there, including when a second split supersedes the first.
+    const choices = (env: QueryEnv, g: Piece, d: Decision) =>
+      (d.data?.['hexes'] as HexId[] | undefined) ?? acqCandidates(env, g);
     r.action<AcqChooseAction>({
       type: 'acq.choose',
       decisionKinds: [ACQ_CHOICE_DECISION],
       legal(env, d) {
         const g = env.state.pieces[d.data?.['gun'] as PieceId];
-        return g ? acqCandidates(env, g).map((hex) => ({ type: 'acq.choose' as const, gun: g.id, hex })) : [];
+        return g ? choices(env, g, d).map((hex) => ({ type: 'acq.choose' as const, gun: g.id, hex })) : [];
       },
       validate(env, a, d) {
         if (a.gun !== d.data?.['gun']) return 'Not the Gun asked about';
@@ -2433,8 +2449,9 @@ export const ordnanceModule: RuleModule = {
         if (!g) return null;
         const a0 = acquisitionOf(g);
         // Nothing left to choose (they came together again, or one side of the split is gone): the counter stays.
-        if (acqCandidates(env, g).length < 2) return a0 === null || a.hex === a0.hex ? null : 'The acquisition is no longer split';
-        return acqCandidates(env, g).includes(a.hex) ? null : 'None of the acquired units is in that hex';
+        const candidates = choices(env, g, d);
+        if (candidates.length < 2) return a0 === null || a.hex === a0.hex ? null : 'The acquisition is no longer split';
+        return candidates.includes(a.hex) ? null : 'None of the acquired units is in that hex';
       },
       resolve(ctx, a, d) {
         ctx.popDecision(d.id);

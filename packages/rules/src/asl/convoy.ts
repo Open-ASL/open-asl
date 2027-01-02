@@ -203,7 +203,14 @@ function setupConvoys(env: QueryEnv, side: SideId, a: SetupAction & { convoys?: 
     const [a2, b2] = key(y);
     return a1! - a2! || b1! - b2! || (x < y ? -1 : 1);
   });
-  return { groups: convoySegments(env, order, at), at };
+  const groups = convoySegments(env, order, at);
+  // Either end of the line may be the one beside the road the Convoy enters on.
+  const canEnter = (id: PieceId) => {
+    const entry = (env.state.pieces[id]!.tags['entryHexes'] as string | undefined)?.split(',');
+    return entry && map.offboardNeighbors(at[id]!).onboard.some((h) => entry.includes(h));
+  };
+  for (const group of groups) if (!canEnter(group[0]!) && canEnter(group.at(-1)!)) group.reverse();
+  return { groups, at };
 }
 
 /** Why the setup's Convoys are not legal (ASLRB E11.1: two or more, a continuous line; every Convoy vehicle in one), or null. */
@@ -219,7 +226,7 @@ export function convoySetupIllegal(env: QueryEnv, side: SideId, a: SetupAction &
       if (!p || !at[id] || !convoyForceVehicle(env, p)) return `${id} does not enter in Convoy`;
     }
     if (g.length < 2) return `A Convoy is two or more vehicles in a continuous line (ASLRB E11.1): ${g.join(', ')} has none beside it`;
-    if (!lineOk(env, g, at)) return 'A Convoy is a continuous line, each vehicle in the hex of or adjacent to the next (ASLRB E11.1)';
+    if (!lineOk(env, g, at)) return 'A Convoy is a continuous line, one vehicle per hex, each adjacent to the next (ASLRB E11.1)';
   }
   const missing = Object.keys(at).filter((id) => !seen.has(id));
   if (missing.length) return `${missing.join(', ')} must enter in a Convoy (ASLRB E11.1)`;
@@ -282,6 +289,7 @@ export const aslConvoyModule: RuleModule = {
     r.redact({ id: 'asl.convoy.redactExt', ext: CONVOY_EXT, redactExt: (slice, viewer, env) => redactConvoyExt(slice as ConvoyExt, viewer, env) });
 
     // ---------------------------------------------------------------- setup (E11.1, E11.8)
+    r.contribute({ id: 'asl.convoy.line', query: 'setup.offboardLine', ref: 'ASLRB E11.1', apply: (v, { piece }, env) => v || convoyForceVehicle(env, piece) });
     r.contribute({ id: 'asl.convoy.setup', query: 'setup.illegal', ref: 'ASLRB E11.1', apply: (v, { side, action }, env) => v ?? convoySetupIllegal(env, side, action as SetupAction) });
     r.procedure<SetupPlacedFn>(SETUP_PLACED, (next) => (ctx, action, decision) => {
       next?.(ctx, action, decision);

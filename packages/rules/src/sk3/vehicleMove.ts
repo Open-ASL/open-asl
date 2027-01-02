@@ -302,7 +302,7 @@ export const closeTerrain = (env: QueryEnv, hex: HexId | null) => !!hex && !!sta
  * into higher terrain (+2 via road), +1 per vehicle or wreck already there (+2 via road, doubled in
  * woods), +1 into Smoke. `Infinity` where the vehicle cannot go.
  */
-export function vehicleEntryCost(env: QueryEnv, p: Piece, from: HexId | null, to: HexId, opts: { viaRoad: boolean; all?: boolean; remaining?: number; fresh?: boolean; loc?: LocId } = { viaRoad: false }): number {
+export function vehicleEntryCost(env: QueryEnv, p: Piece, from: HexId | null, to: HexId, opts: { viaRoad: boolean; all?: boolean; remaining?: number; fresh?: boolean; loc?: LocId; knownOnly?: boolean } = { viaRoad: false }): number {
   const d = moverDef(env, p)!;
   const map = statics(env).map;
   if (map.offboardHex(to) && !map.hex(to)) return env.query('vehicle.columnMp', { vehicle: p.id, hex: to, kind: 'offboard' }, d.tracked ? 1 : 3);
@@ -317,7 +317,10 @@ export function vehicleEntryCost(env: QueryEnv, p: Piece, from: HexId | null, to
   const roadRate = env.query('move.roadRate', {}, true);
   const road = alongRoad && roadRate;
   let cost: number;
-  if (road) cost = env.query('vehicle.columnMp', { vehicle: p.id, hex: to, kind: 'road' }, env.query('vehicle.roadRate', { vehicle: p.id }, isCe(p) ? 0.5 : 1));
+  if (road) {
+    cost = env.query('vehicle.columnMp', { vehicle: p.id, hex: to, kind: 'road' }, env.query('vehicle.roadRate', { vehicle: p.id }, isCe(p) ? 0.5 : 1));
+    if (cost < 1 && statics(env).scenario.ssr.some(s => (s.params as {minimumRoadMp?:number} | undefined)?.minimumRoadMp === 1)) cost = 1;
+  }
   else if (alongRoad) cost = env.query('vehicle.columnMp', { vehicle: p.id, hex: to, kind: 'roadOg' }, d.tracked ? 1 : 3);
   else if (building) cost = d.tracked && !isCe(p) ? d.mp / 2 : Infinity;
   // "All its total MP" is the whole allotment, so only the vehicle's one hex of its MPh, after its start MP alone (SK4
@@ -348,7 +351,13 @@ export function vehicleEntryCost(env: QueryEnv, p: Piece, from: HexId | null, to
   // onboard until" it loses HIP; ASLRB A12.3 "by written side record rather than placing them on board"), so it adds
   // nothing to the cost of the entry that finds it.
   // Full ASL: a motorcycle neither pays nor causes it (ASLRB D15.42, `vehicle.entryCrowds`).
-  const crowd = vehiclesInHex(env, to).filter((v) => v.id !== p.id && !(v.side !== p.side && v.tags[T2.hip] === true) && env.query('vehicle.entryCrowds', { mover: p.id, other: v.id }, true));
+  // A compulsory route cannot disclose which enemy "?" stacks hide a vehicle.
+  // On actual entry D2.14 still charges the full cost.
+  const crowd = vehiclesInHex(env, to).filter((v) =>
+    v.id !== p.id &&
+    !(v.side !== p.side && (v.tags[T2.hip] === true || (opts.knownOnly && v.tags['concealed'] === true))) &&
+    env.query('vehicle.entryCrowds', { mover: p.id, other: v.id }, true),
+  );
   const others = crowd.length;
   // Full ASL: a Convoy doubles it (ASLRB E11.23, `vehicle.crowdMp`); the Starter Kit has no Convoys.
   if (others) cost += env.query('vehicle.crowdMp', { vehicle: p.id, hex: to, others: crowd.map((v) => v.id) }, others * (road ? 2 : 1) * (t === 'woods' ? 2 : 1));
@@ -369,8 +378,10 @@ export const vehicleTurnCost = (env: QueryEnv, hex: HexId | null, spines: number
  * `building`, entered at half the printed MP allotment and no other cost (SK4 1.1.1; ASLRB B23.41). Null elsewhere,
  * along a road (the road rate applies, B13.41 "without using Road"), and for a hut or rubble, entered at their own rate.
  */
-export function vehicleEntryTerrain(env: QueryEnv, ms: MoveState, to: HexId): 'woods' | 'building' | null {
-  const alongRoad = !!(ms.hex ?? ms.off) && moveInternals.roadSideTo(env, ms, to) && (isRoadHex(env, to) || isWoodsRoad(env, to));
+export function vehicleEntryTerrain(env: QueryEnv, ms: MoveState, loc: LocId): 'woods' | 'building' | null {
+  const to = hexOfLoc(loc);
+  // B6.4: a step beneath a bridge does not use the road on its deck.
+  const alongRoad = isGroundLoc(loc) && !!(ms.hex ?? ms.off) && moveInternals.roadSideTo(env, ms, to) && (isRoadHex(env, to) || isWoodsRoad(env, to));
   return entryTerrain(env, to, alongRoad);
 }
 /**

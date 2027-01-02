@@ -87,6 +87,8 @@ export function stepReduce(ctx: Ctx, unit: PieceId, reason: string, broken = fal
   const breaks = broken || (m.kind === 'crew' && !!m.fullOf) || !next;
   ctx.emit('piece.replaced', { id: unit, defId: to, from: p.defId, reason: 'step' });
   ctx.emit('sk4.ja.stepReduced', { unit, from: p.defId, to, broken: breaks, reason });
+  // G1.65: the exchange for a HS costs one CVP. Flipping to the striped side leaves the squad intact.
+  if (m.kind === 'squad' && next?.kind === 'hs') ctx.emit('sk1.casualtyReduced', { unit, from: p.defId, to, reason });
   if (breaks) setTags(ctx, unit, { [T.broken]: true, [T.dm]: true, [T.pinned]: null, [T.cx]: null });
 }
 
@@ -133,6 +135,7 @@ export const japaneseModule: RuleModule = {
           const setup = sideSetup(ctx, p.side);
           ctx.emit('piece.replaced', { id: unit, defId: hs, from: p.defId, reason: 'elr' });
           ctx.emit('sk1.elr', { unit, from: p.defId, to: hs, failedBy, elr: setup.elrs?.[m.nationality] ?? setup.elr });
+          ctx.emit('sk1.casualtyReduced', { unit, from: p.defId, to: hs, reason });
           setTags(ctx, unit, { [T.broken]: true, [T.dm]: true, [T.pinned]: null, [T.cx]: null });
           return;
         }

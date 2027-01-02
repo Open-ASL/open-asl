@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Engine, GameState, RuleModule } from '@asl/engine';
-import { aslCoreModules, hobDrm, hobExempt, piecesModule, turnModule, type CounterDef, type ScenarioDef } from '../../src';
+import type { Action, Engine, GameState, RuleModule } from '@asl/engine';
+import { aslCoreModules, boobyTrapsModule, hobDrm, hobExempt, piecesModule, turnModule, type CounterDef, type ScenarioDef } from '../../src';
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
-import { COUNTERS, act, makeEngine, type PieceSpec } from '../fixtures';
+import { COUNTERS, act, makeEngine, playTo, type PieceSpec } from '../fixtures';
 
 /* Heat of Battle (ASLRB A15.1, A15.3): the DR after an Original 2, its DRM, and Battle Hardening. */
 
@@ -211,7 +211,7 @@ describe('A15.2, A15.21: heroes and heroic leaders', () => {
     expect(big.engine.env(big.state).query('unit.morale', { unit: 'w' }, 0)).toBe(9);
   });
 
-  it('a hero failing a MC is wounded (1-3-8), failing again eliminated; never broken, never pinned by a PTC', () => {
+  it('a hero failing a MC is wounded (1-3-8), failing again eliminated; never broken', () => {
     // NMC; MC 5+5 = 10 > 9: wounded on a Wound Severity dr of 1.
     const a = hit([{ id: 'h', def: 'ru.hero', side: 'ru', hex: 'uJ4' }], [2, 3, 5, 5, 1]);
     expect(a.t.state.pieces['h']!.tags).toMatchObject({ wounds: 1 });
@@ -220,9 +220,32 @@ describe('A15.2, A15.21: heroes and heroic leaders', () => {
     // Wounded: 5+4 = 9 > 8, eliminated.
     const b = hit([{ id: 'h', def: 'ru.hero', side: 'ru', hex: 'uJ4', tags: { wounds: 1 } }], [2, 3, 5, 4]);
     expect(b.t.state.pieces['h']!.loc.kind).toBe('eliminated');
-    // A PTC (attack DR 6) failed on 6+5: no pin.
-    const c = hit([{ id: 'h', def: 'ru.hero', side: 'ru', hex: 'uJ4' }], [3, 3, 6, 5]);
-    expect(c.t.state.pieces['h']!.tags['pinned']).toBeUndefined();
+  });
+
+  it('only the squad with a hero and a heroic leader rolls the IFT PTC (A15.2, A14.1)', () => {
+    const { engine, t } = hit([
+      { id: 'h', def: 'ru.hero', side: 'ru', hex: 'uJ4' },
+      { id: 'l', def: 'ru.L81', side: 'ru', hex: 'uJ4', tags: { heroic: true } },
+      { id: 's', def: 'ru.447', side: 'ru', hex: 'uJ4' },
+    ], [2, 4, 6, 5, 1, 2, 1, 2]);
+    expect(t.events.filter((e) => e.type === 'sk1.check').map((e) => e.payload)).toMatchObject([{ unit: 's', kind: 'PTC', dr: 11 }]);
+    expect(t.events.filter((e) => e.type === 'dice.rolled')).toHaveLength(2);
+    expect(t.state.pieces['s']!.tags['pinned']).toBe(true);
+    const next = playTo(engine, t.state, 'ru', 'PFPh');
+    expect(next.pieces['s']!.tags['pinned']).toBeUndefined();
+    const d = engine.currentDecision(next)!;
+    expect(engine.validate(next, { type: 'fire', side: 'ru', decisionId: d.id, decl: { units: ['h', 's'], sw: [], target: 'uJ6' } } as Action)).toBeNull();
+  });
+
+  it('a hero rolls a PTC for Booby Trap resolution alone (B28.9)', () => {
+    const { engine, state } = game([{ id: 'h', def: 'ru.hero', side: 'ru', hex: 'uJ4' }, { id: 'g', def: 'ge.467', side: 'ge', hex: 'uJ6' }], {
+      modules: [...ASL, boobyTrapsModule],
+      scenario: { ...GE_RU, ssr: [{ module: 'booby-traps', params: { side: 'ge', boards: ['u'], level: 'C' }, text: 'Booby Traps' }] },
+      dice: [2, 4, 6, 5],
+    });
+    const { events } = fireAt(engine, state);
+    expect(events.find((e) => e.type === 'asl.boobyTrap.ptc')?.payload).toMatchObject({ unit: 'h', dr: 11 });
+    expect(events.some((e) => e.type === 'sk1.check')).toBe(false);
   });
 
   it('his loss causes no Leader Loss check; a heroic leader\'s does; he is worth no CVP (A15.21, A26.211)', () => {

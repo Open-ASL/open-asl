@@ -192,8 +192,6 @@ export const screen = {
     'Contourner {hex} le long de {along} jusqu’au coin {corner} · {mf} mouv. (reste {left})',
   'screen.bypass.onRound':
     'Poursuivre autour de {hex} le long de {along} jusqu’au coin {corner} · {mf} mouv. (reste {left})',
-  'screen.bypass.tag': '{mf} mouv.',
-  'screen.bypass.tagMore': '+{mf} mouv.',
   'screen.bypass.hint':
     '{text}. Pas de modificateur de terrain d’obstacle à cet endroit ; tir sur mouvement à découvert là où l’ennemi voit un coin en terrain dégagé. La pile ne peut pas finir son mouvement en contournement (A4.32)',
   'screen.bypass.centre': 'Centre de l’hexagone',
@@ -297,7 +295,6 @@ export const screen = {
   'screen.ccWithdraw.tagCx': 'N{level} · épuisé',
   'screen.ccWithdraw.hint': 'Se replier au niveau {level} de {hex} (A11.21)',
   'screen.ccWithdraw.hintCx': 'Se replier au niveau {level} de {hex} (devient épuisé) (A11.21)',
-  'screen.surrender.takePrisoner': 'faire prisonnier · place restante : taille {room}',
   'screen.routMap.levelTag': 'N{level} · {mf} mouv.',
   'screen.routMap.levelHint':
     'Désigner le niveau {level} de {hex} comme destination : {mf} mouv. (A10.51)',
@@ -332,7 +329,6 @@ export const screen = {
     'Cliquez sur un hexagone orange au-delà de la route pour y faire un bond (A4.63)',
   'screen.dash.bypassText':
     'Bond en contournement de {road} par {along}, en traversant la route, vers {to} · {mf} mouv.',
-  'screen.dash.bypassTag': '{n} · Cont. {mf} mouv.',
   'screen.dash.bypassHint':
     '{text}. Dans l’emplacement de route à ce coin : le tir initial contre la pile y est un tir de zone (cas J pour l’artillerie), sans modificateur de terrain d’obstacle (A4.63, A4.34)',
   'screen.ovr.placeSmc':
@@ -857,10 +853,9 @@ export const screen = {
     'Le lance-flammes tire seul, sans groupe de tir ni chef ({rule}) : choisissez la cible, puissance de feu 24 à 1 hexagone ou 12 à 2',
   'screen.fireWheel.addToGroup': 'Ajouter au groupe de tir',
   'screen.fireWheel.noLeaderUndirected': 'Sans chef (non dirigé)',
-  'screen.fireWheel.addToGroupHint':
-    'Tirer avec les unités déclarées (hexagones adjacents seulement)',
+  'screen.fireWheel.addToGroupHint': 'Tirer ensemble depuis des emplacements adjacents, y compris des étages reliés',
   'screen.fireWheel.addNoLeaderHint':
-    'Pas de chef ici : un groupe de tir dirigé en demande un dans chaque hexagone',
+    'Un groupe de tir dirigé nécessite un chef dans chaque emplacement de tir. Aucun n’est disponible ici.',
   'screen.pf.hint':
     'Test de Panzerfaust : il faut {need}, soit un 1-3 final ; puis pour toucher : {toHit} ; charge creuse : 31 pour détruire, ou puissance de feu 16 contre une unité dans un bâtiment ; un 6 original cloue l’unité',
   'screen.pf.fireAtHex': 'Tirer au Panzerfaust sur cet hexagone',
@@ -1000,8 +995,6 @@ export const screen = {
     'L’unité se démoralise maintenant, avec un marqueur de moral désespéré, afin de dérouter pendant cette phase de déroute ; un chef ainsi démoralisé provoque un test de tâche pour perte de chef (A10.41, A10.62, A10.2)',
   'screen.volBreak.doneHint':
     'Finir l’étape de démoralisation volontaire : les déroutes commencent (A10.41)',
-  'screen.prisoner.noRoom': 'Plus de place pour aucun d’entre eux (A20.51)',
-  'screen.prisoner.takeHint': 'Accepter la reddition au profit de cette unité (A20.21)',
   'screen.wa.forfeit': 'Renoncer à l’avantage du mur ({unit})',
   'screen.wa.claim': 'Revendiquer l’avantage du mur ({unit})',
   'screen.wa.forfeitHint':

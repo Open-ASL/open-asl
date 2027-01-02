@@ -135,6 +135,7 @@ export { aslFortifiedModule, BREACH_SIDE_DECISION, breachIllegal, breachedToward
 export { FORTIFICATIONS_MODULE, FORT_EXT, concealmentTerrainAt, counterTerrainIllegal, defaultFortPlacement, entrenchmentAt, fortArea, beltHexes, beltsIllegal, fortCounters, fortHiddenAt, fortKindName, fortLocationsKnownTo, fortPlaceIllegal, fortPools, fortSetupIllegal, fortState, fortificationView, fortificationsAt, aslFortificationsModule, fortificationsModule, fortificationsParams, hipIllegal, isPillboxLoc, minefieldAt, pillboxAt, pillboxCaHexsides, pillboxGray, pillboxKnownTo, pillboxLoc, removeFortification, revealFortification, roadblockExtension, roadblockExtensionAt, roadblocks, seenByEnemy, shownCounter, wireAt, type FortKind, type FortPlaceAction, type FortPlacement, type FortRecord, type FortState, type FortificationsParams, type MineBelt, type MineFactors, type PillboxFactors } from './fortifications';
 export { aslLeaderCreationModule } from './leaderCreation';
 export { aslLevelsModule, insideDepiction, interiorBuildingHex } from './levels';
+export { rowhouseBar, rowhouseTargets, rowhouseVertices } from '../common/rowhouse';
 export { aslLocationsModule } from './locations';
 export { aslLosModule } from './los';
 export { aslRandomSelectionModule } from './randomSelection';
@@ -224,6 +225,7 @@ export * from './dcSet';
 export * from './dcPosition';
 export * from './dcThrown';
 export * from './dcDetonate';
+export {clearanceVehicles} from './demolitionVehicle';
 export * from './escape';
 export { LOW_CRAWL_ENEMY_LOCATION, aslRoutModule, isArmed, openGroundBy } from './rout';
 export { COWER_EVENT, aslCoweringModule, cowerCandidates, cowerExempt, type CowerMarkedEvent } from './cowering';
@@ -341,7 +343,7 @@ export { LIMBER_EVENT, LIMBER_TURN, aslLimberModule, isGunCrew, isLimbered, limb
 export { ABANDONED_TURN, ABANDON_EVENT, CREWED, CREW_ENTERED, IN_TOW, MPH_MF, PORTEE, PORTEE_EVENT, PORTEE_REAR, PORTEE_TRY, PUSH_ON, REENTER, REENTER_EVENT, TOW_EVENT, TOW_HOOK, TOW_UNHOOK, UNHOOKED, abandonIllegal, aslTowingModule, quickDismountIllegal, hookCost, hookIllegal, hookSmcGroups, isInTow, porteeGunOf, porteeIllegal, reenterIllegal, setupTowIllegal, towBarred, towedGunOf, unhookIllegal, unhookSmcGroups, type TowAction, type TowEvent } from './towing';
 export { aslVehicleColumnsModule, columnTerrainMp, vehicleColumn, type VehicleColumn } from './vehicleColumns';
 export { aslVehicleMgArcsModule } from './vehicleMgArcs';
-export { SA_TYPE, aslSecondaryArmamentModule, isSaPiece, saDefId, saDefs, saPieceOf } from './secondaryArmament';
+export { SA_TYPE, aslSecondaryArmamentModule, isSaPiece, saDefId, saDefs, saPieceOf, saPiecesOf } from './secondaryArmament';
 export { aslPartialArmorModule, attackThroughUnarmoredFacing, throughUnarmoredFacing } from './partialArmor';
 export { aslCeFacingModule, ceFacing } from './ceFacing';
 export { aslDugInModule, hindranceExempt, isDugInAfv } from './dugIn';
@@ -416,7 +418,7 @@ aslCoreModules.push(aslCrewCarryoverModule, aslUnprotectedCrewModule, aslRecallF
 export { OP_ENTER_ACTION, OP_ENTER_EVENT, OP_LEAVE_ACTION, OP_LEAVE_EVENT, OP_OBSERVER_OF, OP_OBS_HIT_EVENT, opEnterIllegal, opLeaveIllegal, opObserverDef, opObserverTakesCeStun, type OpObserverAction } from './opObserver';
 export { NO_RECREW, STUN_PLUS1, aslCrewCarryoverModule, forceAbandon, type ForcedAbandon } from './crewCarryover';
 export { CREW_BROKEN_EVENT, CREW_KILLED_EVENT, CREW_PINNED_EVENT, CREW_ROUTED_OUT_EVENT, aslUnprotectedCrewModule, breakCrew, isCrewBroken, killCrew, pinCrew } from './unprotectedCrew';
-export { aslRecallFullModule } from './recallFull';
+export { aslRecallFullModule, recallDisembarkees } from './recallFull';
 
 // Armored Assault (D9.31).
 import { aslArmoredAssaultModule } from './armoredAssault';
@@ -665,3 +667,10 @@ import { aslCrestModule } from './crest';
 aslCoreModules.push(aslCrestModule);
 export { CREST_DROP_EVENT, CREST_ENTRY, aslCrestModule, crestDirOf, crestDirs, crestLoc, crestLocs, crestTem, depressionGroup, frontSides, inCrest, inCrestFront, isCrestLoc, protectedSides } from './crest';
 export { BENEATH, STREAM_MODULE, alongBridgeRoad, aslDepressionsModule, beneathLoc, bridgeTem, depressionExit, depressionMf, inDepression, inWetStream, isBeneathLoc, isBridgeOverDepression, isDepression, isGully, onBridge, streamDepth, vehicleDepressionMp, vehicleWaysInto, type StreamDepth, type StreamParams } from './depressions';
+
+export { ammoVehiclesModule } from './ammoVehicles';
+export { shallowOceanModule } from './wading';
+export { preGameEntryModule } from './preGameEntry';
+export { forwardDefenseModule } from './forwardDefense';
+
+export { aslProvenceModule } from './provence';

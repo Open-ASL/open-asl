@@ -471,17 +471,17 @@ describe('Chapter D reach fixtures the dice decide', () => {
     slow(120_000),
   );
   it(
-    'shellhole-rout (TB7H): the broken 4-4-7 in D4 may rout into the E5 shellhole for one MF as Open Ground (B2.4, B1.13)',
+    'shellhole-rout (TB7H): the broken 4-4-7 in K6 may rout into the J6 shellhole for one MF as Open Ground (B2.4, B1.13)',
     () => {
       const { engine, s } = load('asl-testbed-shellholes', 'shellhole-rout');
       expect(s.phase).toBe('RtPh');
-      const r = at(s, 'ru.447', 'uD4');
+      const r = at(s, 'ru.447', 'uK6');
       expect(s.pieces[r]!.tags['broken']).toBe(true);
       expect(engine.currentDecision(s)!.owner).toBe('ru');
-      // Bound for the F4 building (A10.5), two hexes off: through E4, or through the E5 shellhole.
-      const t = submit(engine, s, 'ru', { type: 'rout.designate', unit: r, to: 'uF4' }).state;
-      const steps = engine.legalActions(t, 'ru').filter((a) => a.type === 'rout.step' && a['unit'] === r && a['to'] === 'uE5');
+      const t = submit(engine, s, 'ru', { type: 'rout.designate', unit: r, to: 'uI5' }).state;
+      const steps = engine.legalActions(t, 'ru').filter((a) => a.type === 'rout.step' && a['unit'] === r && a['to'] === 'uJ6');
       expect(steps.some((a) => a['openGround'] === true)).toBe(true);
+      expect(steps.some((a) => !a['openGround'])).toBe(true);
     },
     slow(120_000),
   );

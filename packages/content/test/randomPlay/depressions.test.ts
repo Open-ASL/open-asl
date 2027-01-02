@@ -40,7 +40,9 @@ describe('Gullies, streams and bridges in weighted random play', () => {
       if (a.type === 'endPhase') return state.phase === 'MPh' ? 0.5 : 4;
       return 1;
     });
-    for (const seed of [11, 12]) {
+    // Include another approach to the bridges so that a bogged lead
+    // vehicle cannot prevent all coverage of the road and the stream bed.
+    for (const seed of [11, 12, 13]) {
       const check = turnBoundaryCheck(`asl-testbed-depressions seed ${seed}`);
       const { state, steps } = playRandom(scenario, `depressions-${seed}`, {
         rand: mulberry(seed),

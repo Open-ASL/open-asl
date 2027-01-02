@@ -128,7 +128,12 @@ export function ammoStatus(env: QueryEnv, g: Piece, def: GunDef, kind: AmmoKind)
   const listed = specialAmmoOf(def, kind);
   if (listed && def.latw && !env.query('ammo.latwSpecial', { gun: g.id, kind }, false)) return { kind, available: false, why: `The ${def.type} fires HEAT only (${ruleRef(env, 'SK4 4.4', 'ASLRB C13.9')})` };
   if (listed) {
-    const at = depletionAt(env, listed);
+    const late =
+      kind === 'WP' &&
+      def.type === 'MTR' &&
+      def.caliber === 60 &&
+      statics(env).scenario.ssr.some((s) => s.module === 'mortar-wp' && s.params?.['side'] === g.side);
+    const at = late ? (listed.steps.filter((x) => !x.from || x.from.year <= 1945).at(-1)?.n ?? null) : depletionAt(env, listed);
     if (at === null) return { kind, available: false, why: `No ${AMMO_NAME[kind]} at this date` };
     if (env.query('ammo.unlimited', { gun: g.id, kind }, false)) return { kind, available: true };
     const n = env.query('ammo.depletion', { gun: g.id, kind }, at);

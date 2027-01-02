@@ -1,5 +1,5 @@
-import type { HexId, PieceId, QueryEnv } from '@asl/engine';
-import { mpText, hexNamer, hexOfLoc, levelOfLoc, refusedDestinations, routDesignations, routPreview } from '@asl/rules';
+import type { Action, HexId, PieceId, QueryEnv } from '@asl/engine';
+import { activeRout, routEscorts, mpText, hexNamer, hexOfLoc, levelOfLoc, refusedDestinations, routDesignations, routPreview } from '@asl/rules';
 import { t } from '../i18n';
 
 /*
@@ -83,4 +83,11 @@ export function destinationPreview(env: QueryEnv, unit: PieceId, to: string): { 
     ? interdiction.length ? t('game.routDesignation.previewViaInterdiction', params) : t('game.routDesignation.previewVia', params)
     : interdiction.length ? t('game.routDesignation.previewInterdiction', params) : t('game.routDesignation.preview', params);
   return { arrows, interdiction, text };
+}
+
+/** A10.711: the selected leaders join on the first step, including a change of level within the hex. */
+export function withRoutEscorts(env: QueryEnv, step: Action, selected: ReadonlySet<PieceId>): Action {
+  if (activeRout(env)) return step;
+  const leaders = routEscorts(env, step['unit'] as PieceId).filter((id) => selected.has(id));
+  return leaders.length ? { ...step, leaders } : step;
 }

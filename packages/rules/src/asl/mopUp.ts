@@ -45,7 +45,7 @@ import { casualtyDrm, concealedDefenders, queueCasualty, runCasualty } from './s
  * - A12.154: the Search Casualty dr after every Mopping Up, through the `searchCasualty` window, its drm from the units
  *   concealed in the building once the hidden ones are placed (the A12.153 EX's -2: the hidden squad and 9-1).
  *
- * Deferred: Rowhouses (B23.71: none on boards t–z); the PTO limits (G1.621, G18.7: no Japanese in play).
+ * Deferred: the PTO limits (G1.621, G18.7: no Japanese in play).
  */
 
 export const MOPUP_EXT = 'asl.mopUp';
@@ -83,6 +83,7 @@ export function buildingHexes(env: QueryEnv, building: string): HexId[] {
     for (const v of m.values()) v.sort();
     byBuilding.set(map, m);
   }
+  if (building.startsWith('rowhouse:')) return [building.slice('rowhouse:'.length)];
   return m.get(building) ?? [];
 }
 
@@ -105,7 +106,10 @@ export function mopUpBuildingOf(env: QueryEnv, p: Piece): string | null {
   if (p.loc.kind !== 'hex') return null;
   const b = statics(env).map.hex(p.loc.hex)?.buildingId;
   if (!b) return null;
-  return mopUpLocs(env, b).includes(locKey(p.loc)) ? b : null;
+  const h = p.loc.hex;
+  const map = statics(env).map;
+  const unitBuilding = map.neighbors(h).some(other => map.hexside?.(h, other)?.some(s => s.kind === 'rowhouse')) ? 'rowhouse:' + h : b;
+  return mopUpLocs(env, unitBuilding).includes(locKey(p.loc)) ? unitBuilding : null;
 }
 
 /** Why `p` may not declare Mopping Up (A12.153, A4.8), or null. */

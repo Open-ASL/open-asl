@@ -24,7 +24,7 @@ import {
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
-import { makeEngine, type PieceSpec } from '../fixtures';
+import { makeEngine, playTo, type PieceSpec } from '../fixtures';
 import { canon, seatStream, seatView } from './helpers';
 
 /*
@@ -187,13 +187,17 @@ describe('Sniper target twins (A14.21: the reveal window opens on a public condi
 });
 
 describe('Sniper result twins (A14.3, A12.121 Case F: a concealed unit out of every Good Order LOS)', () => {
-  it('a concealed squad pinned, or one already pinned that the dr 2 leaves as it was: the Sniper player and a spectator see the same', () => {
+  it('a Pin counter appears over the "?" without telling the Sniper player or spectator which squad was pinned', () => {
     // No Good Order Russian unit has a LOS to P8 (the only Russian is broken), so the squad keeps its "?" (A12.121).
     const BROKEN: PieceSpec = { id: 'rb', def: 'ru.447', side: 'ru', hex: 'zA1', tags: { broken: true } };
     const cz: PieceSpec = { id: 'q1', def: CZ_DEF_ID, side: 'ge', hex: 'zP8' };
     const A = bed([BROKEN, cz, ge('c1', 'zP8', { concealed: true })]);
-    const B = bed([BROKEN, cz, ge('c1', 'zP8', { concealed: true, pinned: true, pinnedThisTurn: true })]);
-    for (const v of VIEWERS) expect(seatView(A.engine, A.state, v)).toBe(seatView(B.engine, B.state, v));
+    const B = bed([BROKEN, cz, ge('c2', 'zP8', { concealed: true }, 'ge.447')]);
+    // A.12, A2.9, A12.16: a Pin counter is visible over the "?" without exposing the unit beneath it.
+    for (const v of VIEWERS) {
+      expect(seatView(A.engine, A.state, v)).toBe(seatView(B.engine, B.state, v));
+      expect(redactState(A.engine, A.state, v).pieces['?:ge:zP8']!.tags).not.toHaveProperty('pinMarker');
+    }
     const wa = snipe(A.engine, A.state, 2);
     const wb = snipe(B.engine, B.state, 2);
     // The Sniper Check window (A14.4) opens alike over the "?" (a public condition): in A the pinned squad has no Check to
@@ -202,6 +206,9 @@ describe('Sniper result twins (A14.3, A12.121 Case F: a concealed unit out of ev
     const db = B.engine.currentDecision(wb.state)!;
     expect([da.kind, (da.data as { window: string }).window]).toEqual([CZ_WINDOW, 'sniperCheck']);
     for (const v of VIEWERS) {
+      const { pieces } = redactState(A.engine, wa.state, v);
+      expect(pieces['?:ge:zP8']).toMatchObject({ defId: '?', tags: { pinMarker: true, concealed: true, counters: 2 } });
+      expect(pieces).not.toHaveProperty('c1');
       expect(seatStream(A.engine, A.state, wa.events as LoggedEvent[], v)).toBe(seatStream(B.engine, B.state, wb.events as LoggedEvent[], v));
       expect(seatView(A.engine, wa.state, v)).toBe(seatView(B.engine, wb.state, v));
     }
@@ -215,6 +222,12 @@ describe('Sniper result twins (A14.3, A12.121 Case F: a concealed unit out of ev
       expect(seatView(A.engine, ta.state, v)).toBe(seatView(B.engine, tb.state, v));
     }
     expect(legalOf(A.engine, ta.state, 'ru')).toBe(legalOf(B.engine, tb.state, 'ru'));
+    const next = playTo(A.engine, ta.state, 'ru', 'PFPh');
+    expect(next.attacker).toBe('ru');
+    expect(next.pieces['c1']!.tags['pinned']).toBeFalsy();
+    for (const v of VIEWERS) {
+      expect(redactState(A.engine, next, v).pieces['?:ge:zP8']!.tags).not.toHaveProperty('pinMarker');
+    }
   });
 });
 

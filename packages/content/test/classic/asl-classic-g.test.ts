@@ -125,7 +125,7 @@ describe('asl-classic-g Hube’s Pocket', () => {
     expect(trucks).toHaveLength(16);
     const hexes = new Set(trucks.map((p) => (p.loc as { hex?: string }).hex));
     expect(trucks.every((p) => p.loc.kind === 'offboard')).toBe(true);
-    expect(hexes.size).toBeGreaterThan(1);
+    expect(hexes.size).toBe(trucks.length);
     // E11.7: one road hex for the whole Convoy.
     expect(new Set(trucks.map((p) => String(p.tags['entryHexes']))).size).toBe(1);
     expect(G_CONVOY_ENTRY).toContain(String(trucks[0]!.tags['entryHexes']).split(',')[0]);

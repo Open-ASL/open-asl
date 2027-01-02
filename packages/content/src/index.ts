@@ -22,6 +22,7 @@ export * from './scenarios/areas';
 export * from './ssr';
 export * from './products';
 export * from './catalog';
+export * from './scenarios/ap1';
 export * from './scenarioGeo';
 export * from './fixtures';
 export * from './randomPlay';

@@ -57,6 +57,15 @@ describe('A12.16: a vehicle beneath Infantry, out of the enemy LOS', () => {
   const abandoned: PieceSpec = { id: 'veh', def: 'ge.testPa', side: 'ge', hex: AT, tags: { vca: 0, ca: 0, abandoned: true } };
   const other: PieceSpec = { id: 'veh', def: 'ge.testPb', side: 'ge', hex: AT, tags: { vca: 0, ca: 0, bu: true } };
 
+  it('shows the size of a hidden stack member during setup without identifying the vehicle (A2.9, A12.16)', () => {
+    const { engine, state } = bed(crewOver(other), true);
+    const setup = { ...state, phase: 'setup' };
+    const v = redactState(engine, setup, 'am');
+    expect(v.pieces[STAND_IN]?.tags).toMatchObject({ uninspected: true, counters: 1, bigCounters: 1 });
+    expect(v.pieces['veh']).toBeUndefined();
+    expect(view(engine, setup, 'am')).not.toContain('ge.testPb');
+  });
+
   it('the enemy sees the crew on top with the LMG it possesses (A4.43) and one counter beneath: not the vehicle', () => {
     const { engine, state } = bed(crewOver(abandoned), false);
     const v = redactState(engine, state, 'am');

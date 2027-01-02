@@ -34,9 +34,11 @@ export function uninspectedLines(env: QueryEnv, standIn: Piece, book: LastSeenBo
   const n = typeof standIn.tags['counters'] === 'number' ? (standIn.tags['counters'] as number) : 0;
   const sideName = (side: SideId) => (env.statics as Statics).scenario.sides.find((x) => x.side === side)?.name ?? side;
   const e = lastSeenOf(book, env.state, standIn);
+  // A2.9, B27.1: with every unit in its entrenchment, that counter is on top.
+  const beneath = standIn.loc.kind === 'hex' && standIn.loc.pos?.ent ? t('panels.uninspectedCard.beneathEnt', { count: n, ent: standIn.loc.pos.ent }) : t('panels.uninspectedCard.beneath', { count: n });
+  const big = standIn.tags['bigCounters'];
   return {
-    // Every unit in its entrenchment: the entrenchment's counter is the top one (A2.9, B27.1).
-    head: standIn.loc.kind === 'hex' && standIn.loc.pos?.ent ? t('panels.uninspectedCard.beneathEnt', { count: n, ent: standIn.loc.pos.ent }) : t('panels.uninspectedCard.beneath', { count: n }),
+    head: big ? `${beneath} · ${big} × 5/8″` : beneath,
     reason: t(UNINSPECTED_TEXT),
     seen: e ? t(e.how === 'shown' ? 'panels.uninspectedCard.seenShown' : 'panels.uninspectedCard.seenInspected', { when: seenWhen(e, sideName) }) : t('panels.uninspectedCard.neverSeen'),
     seenList: e ? seenNames(env, standIn.side, e) : [],

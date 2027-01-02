@@ -177,7 +177,13 @@ export const isCupolaMg = (env: QueryEnv, mg: PieceId): boolean => {
   return !!by && isArmoredCupola(env, by) && (defOf(env, w!) as { type?: string }).type !== undefined && /MG$/.test((defOf(env, w!) as { type: string }).type);
 };
 /** A MG that may lay a Fire Lane: a SW MG (A9.22), or an Armored Cupola's (Q&A to A9.22 & D9.5). */
-export const isLaneMg = (env: QueryEnv, mg: PieceId): boolean => isSwMg(env, mg) || isCupolaMg(env, mg);
+function flakLane(env: QueryEnv, id: PieceId) {
+  const p = env.state.pieces[id];
+  if (!p || !statics(env).scenario.ssr.some((s) => s.module === 'aa-fire-lane' && s.params?.['side'] === p.side)) return false;
+  const d = defOf(env, p);
+  return d.kind === 'gun' && d.type === 'AA' && !!d.ife;
+}
+export const isLaneMg = (env: QueryEnv, mg: PieceId): boolean => isSwMg(env, mg) || isCupolaMg(env, mg) || flakLane(env, mg);
 
 const holderOf = (env: QueryEnv, mg: PieceId): Piece | null => {
   const w = env.state.pieces[mg];
@@ -188,6 +194,7 @@ const holderOf = (env: QueryEnv, mg: PieceId): Piece | null => {
 export function mgLaneIllegal(env: QueryEnv, decl: FireDeclaration, mg: PieceId, mode: FireMode): string | null {
   if (env.state.phase !== 'MPh' || !moveState(env)) return 'A Fire Lane is declared only with Defensive First Fire at a moving unit (ASLRB A9.22)';
   if (mode !== 'first') return 'A Fire Lane comes only with an original Defensive First Fire attack, never Subsequent First Fire or FPF (ASLRB A9.22)';
+  if (flakLane(env, mg) && decl.caChange?.weapon === mg && decl.caChange.spines) return 'No AA Fire Lane after changing covered arc.';
   if (!decl.sw.includes(mg) || !isLaneMg(env, mg)) return `${mg}: only a SW MG firing in the attack lays a Fire Lane (ASLRB A9.22)`;
   const w = pieceOf(env, mg);
   if (isMalf(w)) return `${mg} is malfunctioned (ASLRB A9.22)`;
@@ -534,6 +541,13 @@ export const aslFireLanesModule: RuleModule = {
   summary: 'Fire Lanes: declared with a MG\'s Defensive First Fire, placed after its result, Residual FP along a grain until cancelled.',
   requires: ['sk1.fire', 'sk1.movement'],
   install(r) {
+    r.contribute({
+      id: 'asl.pp.flak',
+      query: 'fire.cowerShift',
+      ref: 'PP5',
+      layer: 960,
+      apply: (v, { attack }, env) => (attack.parts.length && attack.parts.every((p) => flakLane(env, p.piece)) ? 0 : v),
+    });
     r.event<{ state: LaneState }>({
       type: 'asl.fireLane.state',
       apply(d, p) {

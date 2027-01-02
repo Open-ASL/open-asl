@@ -67,6 +67,9 @@ export function goBerserk(ctx: Ctx, unit: PieceId, why: string) {
   const p = pieceOf(ctx, unit);
   setTags(ctx, unit, { [BERSERK]: true, [T.broken]: null, [T.dm]: null, [DISRUPTED]: null, [T.pinned]: null, [T.cx]: null, ti: null });
   ctx.emit(BERSERK_EVENT, { unit, why } satisfies BerserkEvent);
+  // B11.42 eliminates a climber as soon as the berserk tag is set.
+  // It cannot lead a charge or force its former stack to take TCs.
+  if (pieceOf(ctx, unit).loc.kind === 'eliminated') return;
   const at = locOf(ctx.state, p);
   if (at && p.loc.kind === 'hex') {
     if (isHidden(pieceOf(ctx, unit)) && ctx.query('concealment.lossSeen', { hexes: [at], side: p.side, reason: 'berserk' }, false)) revealUnit(ctx, unit, 'berserk');

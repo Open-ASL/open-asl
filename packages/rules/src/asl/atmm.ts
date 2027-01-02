@@ -41,6 +41,21 @@ export interface AtmmCheckEvent {
 export const ATMM_NEED = 3;
 export const ATMM_DRM = -3;
 
+import { FP, type ApplyResultFn } from '../sk1/fire';
+function alliedCharge(env: QueryEnv, unit: PieceId) {
+  const u = env.state.pieces[unit];
+  return (
+    !!u &&
+    statics(env).scenario.ssr.some(
+      (s) => s.module === 'atmm-allies' && s.params?.['side'] === u.side && s.params?.['nationality'] === defOf(env, u).nationality,
+    )
+  );
+}
+function poleCharge(env:QueryEnv, unit: PieceId):boolean {
+  const id = env.state.pieces[unit]?.defId;
+  return !!id && statics(env).scenario.ssr.some(s => (s.params as {poleCharges?:string[]} | undefined)?.poleCharges?.includes(id));
+}
+
 const yearOf = (env: QueryEnv): number | null => {
   const y = /\b(19\d\d)\b/.exec(statics(env).scenario.date ?? '');
   return y ? Number(y[1]) : null;
@@ -52,6 +67,10 @@ export function atmmCheckDrm(env: QueryEnv, unit: PieceId, v: PieceId): { drm: n
   const kind = defOf(env, p).kind;
   const notes: string[] = [];
   let drm = 0;
+  if (alliedCharge(env, unit)) {
+    drm++;
+    notes.push('+1 Free French');
+  }
   if (kind === 'hs' || kind === 'crew') (drm += 1), notes.push('+1 half-squad/crew');
   if (smc(env, p)) (drm += 2), notes.push('+2 SMC');
   if (isCx(p)) (drm += 1), notes.push('+1 CX');
@@ -63,11 +82,12 @@ export function atmmCheckDrm(env: QueryEnv, unit: PieceId, v: PieceId): { drm: n
 /** Why `unit` may not make an ATMM Check against vehicle `v` (ASLRB C13.7), or null. */
 export function atmmUnitIllegal(env: QueryEnv, unit: PieceId, v: PieceId): string | null {
   const year = yearOf(env);
-  if (year === null || year < 1944) return 'ATMM exist only from 1944 (ASLRB C13.7)';
+  if (!poleCharge(env,unit) && (year === null || year < 1944)) return 'ATMM exist only from 1944 (ASLRB C13.7)';
   const p = env.state.pieces[unit];
   if (!p || p.loc.kind !== 'hex') return 'No such unit';
   const d = defOf(env, p);
-  if (d.nationality !== 'ge' || !(mmc(env, p) || smc(env, p))) return 'Only German Infantry may use an ATMM (ASLRB C13.7)';
+  if ((!poleCharge(env, unit) && !alliedCharge(env, unit) && d.nationality !== 'ge') || !(mmc(env, p) || smc(env, p)))
+    return 'Only German Infantry may use an ATMM (ASLRB C13.7)';
   if (isPrisoner(p) || isUnarmedDef(env, p)) return 'An unarmed unit has no inherent SW';
   if (isBroken(p) || isPinned(p)) return 'An ATMM is used by an unbroken, unpinned unit (ASLRB C13.7)';
   const vp = env.state.pieces[v];
@@ -98,7 +118,8 @@ export function atmmCandidates(env: QueryEnv, attackers: PieceId[], v: PieceId):
 }
 
 function atmmChecks(ctx: Ctx, _side: SideId, attackers: PieceId[], v: PieceId, atmm: PieceId[]) {
-  let placed = false;
+  const exposed = new Set<PieceId>();
+  let placed = 0;
   for (const u of atmm) {
     if (!attackers.includes(u) || atmmUnitIllegal(ctx, u, v)) continue;
     const { drm, notes } = atmmCheckDrm(ctx, u, v);
@@ -107,9 +128,33 @@ function atmmChecks(ctx: Ctx, _side: SideId, attackers: PieceId[], v: PieceId, a
     const result: AtmmCheckEvent['result'] = dr === 6 ? 'pinned' : final <= ATMM_NEED ? 'placed' : 'none';
     ctx.emit(ATMM_CHECK_EVENT, { unit: u, vehicle: v, dr, drm, final, notes, result } satisfies AtmmCheckEvent);
     if (result === 'pinned') setTags(ctx, u, { [T.pinned]: true });
-    if (result === 'placed') placed = true;
+    if (result === 'placed' && alliedCharge(ctx, u)) {
+      exposed.add(u);
+      for (const id of attackers) if (smc(ctx, pieceOf(ctx, id))) exposed.add(id);
+      placed = Math.min(placed, -2);
+    } else if (result === 'placed') placed = Math.min(placed, poleCharge(ctx, u) ? -1 : ATMM_DRM);
   }
-  return placed ? { drm: ATMM_DRM, label: '-3 ATMM (ASLRB C13.7)' } : null;
+  if (exposed.size)
+    return {
+      drm: placed,
+      label: '−2 Free French ATMM',
+      after: (c: Ctx, colored: number) => {
+        const targets = [...exposed].filter((id) => c.state.pieces[id]?.loc.kind === 'hex');
+        if (!targets.length) return;
+        const target = locOf(c.state, pieceOf(c, targets[0]!))!;
+        c.emit('sk1.fire.attack', {
+          attack: { mode: 'first', target, parts: targets, backblast: true },
+          fp: 1,
+          column: 1,
+          dr: [colored, 0],
+          drm: 0,
+          cowered: false,
+          explain: [{ id: 'asl.atmm.penalty', label: 'Desperation (C13.81)' }],
+        });
+        c.proc<ApplyResultFn>(FP.applyResult)(c, { mode: 'first', side: _side, target, parts: [], targets, hindrance: 0 }, 1, colored, {});
+      },
+    };
+  return placed ? { drm: placed, label: placed === -1 ? '-1 pole charge (AP6 SSR 4)' : '-3 ATMM (ASLRB C13.7)' } : null;
 }
 
 export const aslAtmmModule: RuleModule = {

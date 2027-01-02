@@ -82,7 +82,10 @@ export function FortTray({ env, side, params, placed, locked, picked, onPick, on
   if (params.trenches) tiles.push(tile({ kind: 'trench' }, `${left.trenches}`, t('panels.fortTray.trenches', { left: left.trenches, total: params.trenches }), left.trenches <= 0, 'trench'));
   if (params.ditch) tiles.push(tile({ kind: 'ditch' }, `${left.ditch}`, t('panels.fortTray.ditch', { left: left.ditch, total: params.ditch }), left.ditch <= 0, 'ditch'));
   if (params.wire) tiles.push(tile({ kind: 'wire' }, `${left.wire}`, t('panels.fortTray.wire', { left: left.wire, total: params.wire }), left.wire <= 0, 'wire'));
-  if (params.mines?.factors) {
+  if (params.mines?.atOnly) {
+    const n = left.factors / 3;
+    tiles.push(tile({kind:'mines',mines:{at:1}}, t('panels.fortTray.atButton',{n}), t('panels.fortTray.atTitle',{count:n}), n < 1, 'at'));
+  } else if (params.mines?.factors) {
     const ap = [...AP].reverse().find((a) => a! <= left.factors) ?? 6;
     tiles.push(tile({ kind: 'mines', mines: { ap: (picked?.kind === 'mines' && !picked.mines?.known && picked.mines?.ap && picked.mines.ap <= left.factors ? picked.mines.ap : ap) as 6 | 8 | 12 } }, t('panels.fortTray.factors', { n: left.factors }), t(left.at ? 'panels.fortTray.apMinesOrAt' : 'panels.fortTray.apMines', { left: left.factors, total: params.mines.factors }), left.factors < (left.at ? 3 : 6), 'ap'));
   }
@@ -157,7 +160,7 @@ export function FortTray({ env, side, params, placed, locked, picked, onPick, on
                 )}
                 {c.kind === 'mines' && !c.mines?.dummy && !c.belt && !locked && (
                   <span className="chooser">
-                    {AP.map((ap) => {
+                    {!params.mines?.atOnly && AP.map((ap) => {
                       const pool = c.mines?.known ? left.known : left.factors;
                       const cost = (c.mines?.known ? 0 : 3 * (c.mines?.at ?? 0)) + ap!;
                       const spent = (c.mines?.ap ?? 0) + (c.mines?.known ? 0 : 3 * (c.mines?.at ?? 0));
@@ -168,7 +171,7 @@ export function FortTray({ env, side, params, placed, locked, picked, onPick, on
                       );
                     })}
                     {left.at && !c.mines?.known &&
-                      AT.map((at) => {
+                      AT.filter(at => at >= (params.mines?.minAt ?? 1)).map((at) => {
                         const spent = (c.mines?.ap ?? 0) + 3 * (c.mines?.at ?? 0);
                         return (
                           <button key={`at${at}`} className={c.mines?.at === at ? 'on' : ''} disabled={left.factors + spent < (c.mines?.ap ?? 0) + 3 * at} onClick={() => onChange(i, { mines: { ...c.mines, at: c.mines?.at === at && c.mines?.ap ? undefined : at } })} title={t('panels.fortTray.atTitle', { count: at })}>

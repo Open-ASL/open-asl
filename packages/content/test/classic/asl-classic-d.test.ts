@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildingLocationsOf, compulsoryHidden, evaluateVictory, hideIllegal } from '@asl/rules';
+import { buildingLocationsOf, compulsoryHidden, evaluateVictory, hideIllegal, isHidden, locOf } from '@asl/rules';
 import { applyBalance, newGame, scenarioById, staticsFor } from '../../src';
 import { D_HIP_HEXES, D_STONE_HEXES } from '../../src/scenarios/classic/asl-classic-d';
 import { at, obTotals } from './helpers';
@@ -44,6 +44,21 @@ describe('asl-classic-d The Hedgehog of Piepsk', () => {
     expect(hideIllegal(env, squad.id, '3Q1')).toMatch(/Concealment Terrain/);
     expect(compulsoryHidden(env, [squad.id], { [squad.id]: '3M9' })).toEqual([squad.id]);
     expect(compulsoryHidden(env, [squad.id], { [squad.id]: '3X9' })).toEqual([]);
+  });
+
+  it('checks HIP by hex and keeps the chosen upper floor when setup is confirmed (A12.3, B23.42)', () => {
+    const { engine, state } = newGame(D, 'upper-hip');
+    const env = engine.env(state);
+    const setup = engine.legalActions(state, 'ge').find((a) => a.type === 'setup.place')!;
+    const placements = { ...(setup['placements'] as Record<string, string>) };
+    const squads = Object.keys(placements).filter((id) => state.pieces[id]!.defId === 'ge.467').slice(0, 3);
+    const levels = ['3N1:1', '3M2:2', '3R3:1'];
+    squads.forEach((id, i) => (placements[id] = levels[i]!));
+    expect(compulsoryHidden(env, squads, placements)).toEqual([...squads].sort());
+    for (const id of squads) expect(hideIllegal(env, id, placements[id]!)).toBeNull();
+    const placed = engine.submit(state, { ...setup, placements }).state;
+    expect(squads.map((id) => locOf(placed, placed.pieces[id]!))).toEqual(levels);
+    for (const id of squads) expect(isHidden(placed.pieces[id]!)).toBe(true);
   });
 
   it('SSR 2: one 80+mm battalion mortar battery, Scarce Ammunition, HE and Smoke, on the German radio', () => {

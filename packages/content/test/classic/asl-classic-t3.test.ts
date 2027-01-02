@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateVictory } from '@asl/rules';
+import { evaluateVictory, planRout, waIneligible, wallSidesOf } from '@asl/rules';
 import { applyBalance, newGame, scenarioById, staticsFor } from '../../src';
 import { T3_VC_HEXES } from '../../src/scenarios/classic/asl-classic-t3';
 import { at, hexesOfSide, obTotals, setUp } from './helpers';
@@ -17,6 +17,23 @@ describe('asl-classic-t3 Ranger Stronghold', () => {
     expect(T3.sides.map((s) => [s.side, s.elr, s.san, !!s.setupFirst])).toEqual([['ge', 3, 2, true], ['am', 5, 4, false]]);
     // The card's east edge is the board's hexrow A.
     expect(staticsFor(T3).map.edge('E').every((h) => h.startsWith('2A'))).toBe(true);
+  });
+
+  it('the two hedges below the hill in U1 give its level-one tank no Wall Advantage (B9.32, B9.35)', () => {
+    const { env, state } = at(T3, [
+      { id: 'tank', def: 'ge.pzivf2', side: 'ge', hex: '2U1' },
+      { id: 'squad', def: 'ge.467', side: 'ge', hex: '2V1' },
+    ]);
+    expect(wallSidesOf(env, state.pieces['tank']!)).toEqual([]);
+    expect(waIneligible(env, state.pieces['tank']!)).toMatch(/at its level/);
+    expect(wallSidesOf(env, state.pieces['squad']!)).toMatchObject([{ kind: 'hedge', level: 0, hillside: false }]);
+    expect(waIneligible(env, state.pieces['squad']!)).toBeNull();
+  });
+
+  it('a broken squad in W3 with no Known enemy in sight must make for the nearest woods (A10.51)', () => {
+    const { env } = at(T3, [{ id: 's', def: 'ge.467', side: 'ge', hex: '2W3', tags: { broken: true, dm: true } }]);
+    const plan = planRout(env, 's');
+    expect([...plan.destinations].sort()).toEqual(['2V2', '2W2', '2W4', '2X3']);
   });
 
   it('fields the card’s order of battle', () => {

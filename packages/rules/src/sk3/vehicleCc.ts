@@ -179,6 +179,7 @@ export type CcVsVehicleResult = 'eliminated' | 'immobilized' | 'none' | 'casualt
 
 /** What the checks made before a CC attack on a vehicle bring to it (full ASL ATMM, ASLRB C13.7): a DRM, void on an Original 12 (C13.74). */
 export interface VehicleCcPre {
+  after?: (ctx: Ctx, colored: number) => void;
   drm: number;
   label: string;
 }
@@ -300,6 +301,7 @@ export function resolveVsVehicle(
       repeat: (c, afv, extra) => ccRepeatOnAfv(c, { side, attackers, ccv, explain, attackDrm: drm - drmRes.value, dice: roll.dice as [number, number], ...(third !== undefined ? { third } : {}), reaction: !!opts.reaction }, afv, extra),
     });
   else if (result === 'immobilized') applyVehicleEffect(ctx, vehicleId, 'immobilized', `${opts.reaction ? 'CC Reaction Fire' : 'Close Combat'} (CCV ${ccv}, DR ${roll.total})`, { cc: true });
+  pre?.after?.(ctx, roll.dice[1]!);
   return { dr: roll.total, result, dice: roll.dice };
 }
 

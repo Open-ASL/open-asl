@@ -30,6 +30,14 @@ describe('a stack\'s Fire entry keeps the selection\'s firers in other hexes (A7
     expect(fireEntryIds(state, own, own, [carrier.id, aamg], 'br')).toEqual(own);
   });
 
+  it('can start a separate attack while another group awaits a target, without replacing a lined-up Gun or PF shot', () => {
+    const pending = [carrier.id, aamg];
+    expect(fireEntryIds(state, own, own, pending, 'br', 'group')).toEqual(own);
+    expect(fireEntryIds(state, own, own, [...pending, ...own], 'br', 'group')).toBeNull();
+    expect(fireEntryIds(state, own, own, pending, 'br', 'weapon')).toBeNull();
+    expect(fireEntryIds(state, [], [], pending, 'br', 'group')).toBeNull();
+  });
+
   it('units ticked out of the stack stay out; an enemy piece never comes along', () => {
     expect(fireEntryIds(state, [sq.id], own, [sq.id, carrier.id, ge.id], 'br')).toEqual([sq.id, carrier.id]);
   });

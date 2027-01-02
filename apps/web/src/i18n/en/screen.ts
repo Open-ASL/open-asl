@@ -200,6 +200,8 @@ export const screen = {
     '{from} and {to} are not along one Hex Grain or Alternate Hex Grain (ASLRB B28.46)',
 
   'screen.act.waitForDice': 'Wait for the dice: the last action is still being resolved',
+  'screen.act.rowhouse': 'Choose which end of the rowhouse wall to go around',
+  'screen.act.vertex': 'Vertex {vertex}',
   'screen.act.chooseFieldOfFire': 'Choose the Field of Fire before rolling',
 
   /** One unit's Wire Exit dr (ASLRB B26.4); several are joined with "; ". */
@@ -413,16 +415,12 @@ export const screen = {
     'Bypass {hex} along {along} to the {corner} corner · {mf} MF ({left} left)',
   'screen.bypass.onRound':
     'On round {hex} along {along} to the {corner} corner · {mf} MF ({left} left)',
-  /** A Bypass handle's tag: its cost, or the extra cost going further round; named Bypass, so it does not read as the hex's entry cost. */
-  'screen.bypass.tag': 'Bypass {mf} MF',
-  'screen.bypass.tagMore': 'Bypass +{mf} MF',
   /** `text` is screen.bypass.bypass or screen.bypass.onRound. */
   'screen.bypass.hint':
     '{text}. No obstacle TEM there; FFMO where the enemy sees an Open Ground corner. The stack may not end its move in Bypass (ASLRB A4.32)',
   /** Vehicular Bypass (D2.3): `hexside` the one straddled, `corner` the CAFP (a compass corner), `left` the MP left after. */
   'screen.vbm.bypass': 'Bypass {hex} along {hexside}, CAFP at the {corner} corner · {mp} MP ({left} left)',
   'screen.vbm.onRound': 'On in Bypass of {hex} along {hexside}, CAFP at the {corner} corner · {mp} MP ({left} left)',
-  'screen.vbm.tag': 'Bypass {mp} MP',
   /** `text` is screen.vbm.bypass or screen.vbm.onRound; `rule` a rule citation. */
   'screen.vbm.hint':
     '{text}. No Bog Check for the obstacle, no woods or building TEM there; it may end its move in Bypass, and must change its VCA at the CAFP (1 MP) to go along another hexside ({rule})',
@@ -662,12 +660,10 @@ export const screen = {
   'screen.ccWithdraw.hint': 'Withdraw into level {level} of {hex} (ASLRB A11.21)',
   'screen.ccWithdraw.hintCx': 'Withdraw into level {level} of {hex} (it becomes CX) (ASLRB A11.21)',
 
-  /** Full ASL surrender (ASLRB A20.21): the badges on the surrendering stack and on the units that may take it. */
-  'screen.surrender.badge': 'surrender · wheel: refuse',
-  'screen.surrender.badgeMany': 'surrenders · wheel: refuse',
-  /** `room` is the US# the receiving hex can still take. */
-  'screen.surrender.takePrisoner': 'take prisoner · {room} US# room',
-  'screen.surrender.noRoom': 'no room',
+  'screen.surrender.stack': '{units} in {hex}',
+  'screen.surrender.guard': 'Choose a guard',
+  'screen.surrender.accept': 'Accept',
+  'screen.surrender.takeSome': 'Take {count} of {total}',
 
   /** Rout destinations on the map (ASLRB A10.51): L is for level. */
   'screen.routMap.levelTag': 'L{level} · {mf} MF',
@@ -726,8 +722,6 @@ export const screen = {
   'screen.dash.clickAmber': 'Click an amber hex beyond the road to Dash there (ASLRB A4.63)',
   /** A Dash in Bypass of a Woods-Road or Building-Road hex (ASLRB A4.63; Q&A to A4.63): a numbered corner of the road hex. */
   'screen.dash.bypassText': 'Dash in Bypass of {road} along {along}, crossing the road, to {to} · {mf} MF',
-  /** `n` is the corner's number on the map. */
-  'screen.dash.bypassTag': '{n} · Bypass {mf} MF',
   /** `text` is a bypassText. */
   'screen.dash.bypassHint':
     '{text}. In the road Location at that corner: First Fire at it there is Area Fire (Case J for ordnance), no obstacle TEM (ASLRB A4.63, A4.34)',
@@ -1684,6 +1678,8 @@ export const screen = {
   'screen.fireWheel.fireN': 'Fire ({n})',
   'screen.fireWheel.noLeader': 'No leader',
   'screen.fireWheel.fireHint': 'Mark these units as firing, then pick the target',
+  'screen.fireWheel.separate': 'Fire separately',
+  'screen.fireWheel.separateHint': 'Cancel the pending attack and choose a target for this stack alone',
   /** `weapons` lists the weapons firing again, joined by " + ". */
   'screen.fireWheel.rofAgain': 'Fire {weapons} again (ROF)',
   'screen.fireWheel.rofHint':
@@ -1695,9 +1691,9 @@ export const screen = {
     'The FT fires alone, with no Fire Group and no leader ({rule}): pick the target, 24 FP at 1 hex or 12 at 2',
   'screen.fireWheel.addToGroup': 'Add to fire group',
   'screen.fireWheel.noLeaderUndirected': 'No leader (undirected)',
-  'screen.fireWheel.addToGroupHint': 'Fire together with the declared units (adjacent hexes only)',
+  'screen.fireWheel.addToGroupHint': 'Fire together from adjacent Locations, including connected floors',
   'screen.fireWheel.addNoLeaderHint':
-    'No leader here: a directed fire group needs one in every hex',
+    'A directed fire group needs a leader in each firing Location. This Location has none available.',
   'screen.fireWheel.cancel': 'Cancel fire',
   'screen.fireWheel.cancelHint': 'Take the fire marker back off',
   'screen.fireWheel.cancelGun': 'Cancel Gun shot',
@@ -1947,10 +1943,9 @@ export const screen = {
   'screen.volBreak.done': 'Done breaking',
   'screen.volBreak.doneHint': 'End the Voluntary Break step: the routs begin (ASLRB A10.41)',
 
-  /** Full ASL Prisoners (ASLRB A20.21, A20.51): `unit` is the receiving unit's text. */
-  'screen.prisoner.noRoom': 'No room for any of them (ASLRB A20.51)',
-  'screen.prisoner.take': 'Take prisoner: {unit}',
-  'screen.prisoner.takeHint': 'Accept the surrender to this unit (ASLRB A20.21)',
+  /** Full ASL Prisoners (ASLRB A20.21, A20.51): `unit` is the guard selected by the player. */
+  'screen.prisoner.noRoom': 'No guard can take the remaining units.',
+  'screen.prisoner.take': 'Accept with {unit}',
   'screen.prisoner.massacre': 'Massacre',
 
   /** Full ASL Wall Advantage (ASLRB B9.31, B9.32). */
@@ -2109,6 +2104,8 @@ export const screen = {
   'screen.obaCancel.hint': 'The {battery} AR in {hex} found no LOS from its Observer. You may Cancel that battery\'s current Fire Mission: its SR or FFE comes off and its Battery Access is lost (C1.3).',
   'screen.obaCancel.cancel': 'Cancel the Fire Mission',
   'screen.obaCancel.keep': 'Let it stand',
+  'screen.obaPreReg.origin': 'Choose a hex on the south edge of board 33. The ship fires from the same column twelve hexes offshore. Your selection stays secret (G14.62).',
+  'screen.obaPreReg.naval': 'Secretly choose a whole hex of board 43 numbered 4 or lower. The opening naval FFE:2 resolves after Axis setup (AP6 SSR 3).',
   'screen.obaPreReg.hint': 'Before either side sets up, click the hexes on the map your Pre-Registered batteries will know. They stay secret until a Fire Mission uses one (C1.73). Click a chosen hex again to take it back.',
   'screen.obaPreReg.battery': '{battery}: {hexes} ({n} of {of})',
   'screen.obaPreReg.clear': 'Clear',
@@ -2158,6 +2155,9 @@ export const screen = {
   'screen.chit.destroy': 'Destroy',
   'screen.chit.destroyHint':
     'Wreck it so the enemy cannot use it; counts as using a weapon (SK1 4.0; Guns as SW, SK4 1.2.6)',
+  'screen.chit.offload':'Offload to an ammunition dump over four turns (E10.4)',
+  'screen.chit.transferAmmo':'Transfer ammunition to {truck} over four turns (E10.4)',
+  'screen.chit.replenish':'Replenish from {truck} (E10.3)',
   'screen.chit.repair': 'Repair',
   'screen.chit.selfRallyMust': 'Self-Rally (must)',
   'screen.chit.selfRallyMustHint':
@@ -2827,9 +2827,9 @@ export const screen = {
   'screen.composer.noLeader': 'no leader',
   'screen.composer.spray': '{hex} and {other} (Spraying Fire, A9.5)',
   'screen.composer.readyMoving':
-    'Marked and ready: click the moving stack to shoot. Right-click another of your stacks to add it to the fire group (naming its leader if the fire is directed), or the firing stack to cancel.',
+    'Click the moving stack to shoot. Right-click another stack to add it to the fire group or fire separately. Right-click the firing stack to cancel.',
   'screen.composer.readyEnemy':
-    'Marked and ready: click the enemy hex to shoot. Right-click another of your stacks to add it to the fire group (naming its leader if the fire is directed), or the firing stack to cancel.',
+    'Click the enemy hex to shoot. Right-click another stack to add it to the fire group or fire separately. Right-click the firing stack to cancel.',
   /** `fire` and `gun` are the bold hex-menu orders. */
   'screen.composer.howToFire':
     'Right-click your stack (or press and hold on it) and choose {fire} (directed by a leader if you like), or {gun} for a Gun. Untick units in the stack card first to fire with only some of them.',
@@ -3131,7 +3131,7 @@ export const screen = {
   'screen.decisionTitle.ccWithdraw': 'Withdraw from Close Combat',
   'screen.decisionTitle.ccArrange': 'Arrange leaders for Close Combat',
   'screen.decisionTitle.ccDeclare': 'Declare Close Combat',
-  'screen.decisionTitle.surrender': 'Surrender: take the prisoners, or refuse (A20.21, A20.3)',
+  'screen.decisionTitle.surrender': 'Surrender',
   'screen.decisionTitle.multipleHit': 'Multiple Hits: which Effects DR? (C3.8)',
   'screen.decisionTitle.gunDuel': 'Gun Duel? (C2.2401)',
   'screen.decisionTitle.hobHarden': 'Heat of Battle: Battle Harden, or refuse? (A15.3)',
@@ -3183,6 +3183,7 @@ export const screen = {
   'screen.reinf.variableHint': '{rule}: a dr before the Rally Phase decides how many ({chart})',
 
   /** Deployment hexes with minimums (LMA9 SSR 1); `counts` lists "label have/need", joined by ", ". */
+  'screen.setupRules.inArea': '{counts} {area}',
   'screen.setupRules.within': 'Within {range} hexes of {hex}: {counts}',
   'screen.setupRules.stackingAsl':
     'Stacking: 3 squad-equivalents (five SMC = a HS) and 4 SMC per Location; none may set up overstacked, in play more is allowed with penalties (ASLRB A2.9, A5)',

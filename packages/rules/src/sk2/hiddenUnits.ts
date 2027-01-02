@@ -1,5 +1,6 @@
 import type { Ctx, Decision, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { byId, defOf, isVehicleDef, statics, swHeldBy } from '../common/pieces';
+import { hexOfLoc, type LocId } from '../common/location';
 import { SETUP_PLACED, type SetupAction, type SetupPlacedFn } from '../sk1/scenario';
 import { gun, mmc, pieceOf, setTags, smc, squadEquivalents } from '../sk1/status';
 import { hasFeature } from '../sk1/terrain';
@@ -52,8 +53,10 @@ export interface HiddenUnitsParams {
    * SMC or SW stacked with a hidden MMC is free.
    */
   quota?: number;
+  byCounter?: boolean;
   /** Every unit of these forces sets up hidden (compulsory, done by the engine) rather than by the player's choice. */
   forces?: string[];
+  optional?: boolean;
   /**
    * Only in Concealment Terrain (SK4 8.3); with `forces`, those units hide wherever they are placed in it and set up
    * normally elsewhere (S66: "set up ... using HIP (6.4) if in Concealment Terrain (8.3)").
@@ -73,10 +76,11 @@ export function hiddenUnitsParams(env: QueryEnv): HiddenUnitsParams | null {
   return env.query('hiddenUnits.params', {}, s ? (s.params as unknown as HiddenUnitsParams) : null);
 }
 
-/** Why `unit` may not set up hidden in `hex`, or null (the weapons it holds hide with it). */
-export function hideIllegal(env: QueryEnv, unit: PieceId, hex: HexId, sw: Record<PieceId, PieceId> = {}): string | null {
-  const own = hidesByOwnRight(env, unit, hex, sw);
+/** A12.3: the placement keeps its Location, but the setup area and printed terrain belong to its hex. */
+export function hideIllegal(env: QueryEnv, unit: PieceId, loc: LocId, sw: Record<PieceId, PieceId> = {}): string | null {
+  const own = hidesByOwnRight(env, unit, loc, sw);
   if (own) return own.why;
+  const hex = hexOfLoc(loc);
   const p = hiddenUnitsParams(env);
   const u = env.state.pieces[unit];
   if (!p || !u || u.side !== p.side) return 'Only the units a special rule names may set up hidden';
@@ -109,16 +113,19 @@ export const hidesByOwnRight = (env: QueryEnv, unit: PieceId, hex: HexId, sw: Re
 export const hideableUnit = (env: QueryEnv, p: Piece) => !!(mmc(env, p) || smc(env, p) || isVehicleDef(defOf(env, p)));
 
 /** The units of `todo` the rule hides by itself (every unit of its `forces` placed on the map), sorted. */
-export function compulsoryHidden(env: QueryEnv, todo: PieceId[], placements: Record<PieceId, HexId>): PieceId[] {
+export function compulsoryHidden(env: QueryEnv, todo: PieceId[], placements: Record<PieceId, LocId>): PieceId[] {
   const p = hiddenUnitsParams(env);
-  if (!p?.forces?.length) return [];
+  if (p?.optional || !p?.forces?.length) return [];
   const forces = statics(env).scenario.forces;
   return todo
     .filter((id) => {
       const u = env.state.pieces[id];
-      if (!u || u.side !== p.side || !placements[id] || !statics(env).map.hex(placements[id]!) || !hideableUnit(env, u)) return false;
-      if (p.inConcealmentTerrain && !env.query('hex.concealmentTerrain', { hex: placements[id]! }, false)) return false;
-      if (p.hexes && !inHiddenArea(env, p, placements[id]!)) return false;
+      const loc = placements[id];
+      if (!u || u.side !== p.side || !loc || !hideableUnit(env, u)) return false;
+      const hex = hexOfLoc(loc);
+      if (!statics(env).map.hex(hex)) return false;
+      if (p.inConcealmentTerrain && !env.query('hex.concealmentTerrain', { hex }, false)) return false;
+      if (p.hexes && !inHiddenArea(env, p, hex)) return false;
       const force = forces[u.tags['force'] as number]?.id;
       return !!force && p.forces!.includes(force);
     })
@@ -162,7 +169,9 @@ export const hiddenUnitsModule: RuleModule = {
         if (quota !== undefined && a.hidden?.length) {
           const hidden = a.hidden.filter((id) => !hidesByOwnRight(env, id, a.placements[id] ?? '', a.sw)).map((id) => env.state.pieces[id]).filter((p): p is Piece => !!p);
           const mmcs = hidden.filter((p) => mmc(env, p));
-          const se = env.query('hidden.quotaSquadEquivalents', { units: mmcs.map((p) => p.id) }, squadEquivalents(env, mmcs));
+          const se = hiddenUnitsParams(env)?.byCounter
+            ? mmcs.length
+            : env.query('hidden.quotaSquadEquivalents', { units: mmcs.map((p) => p.id) }, squadEquivalents(env, mmcs));
           if (se > quota) return `Only ${quota} squad equivalent${quota === 1 ? '' : 's'} may set up hidden (${hiddenUnitsParams(env)?.rule ?? 'SSR'}): ${se} chosen`;
           for (const p of hidden) if (smc(env, p) && !hidden.some((q) => q.id !== p.id && mmc(env, q) && a.placements[q.id] === a.placements[p.id])) return `${p.id} may only set up hidden stacked with a hidden MMC (${hiddenUnitsParams(env)?.rule ?? 'SSR'})`;
         }

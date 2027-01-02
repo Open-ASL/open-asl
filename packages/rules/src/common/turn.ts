@@ -44,6 +44,7 @@ export function advancePhase(ctx: Ctx) {
     const phases = ctx.query('turn.phases', {}, []);
     if (s.phase !== 'setup') {
       ctx.emit('turn.phaseEnded', { phase: s.phase, turn: s.turn, attacker: s.attacker });
+      if (ctx.state.result) return;
       const winner = ctx.query('game.suddenDeath', { phase: s.phase }, null);
       if (winner !== null) {
         ctx.endGame({ winner, reason: 'sudden death' });

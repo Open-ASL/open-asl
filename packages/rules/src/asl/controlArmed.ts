@@ -49,7 +49,8 @@ export const isArmedForControl = (env: QueryEnv, p: Piece): boolean => isArmedPe
 export const isArmedUnit = (env: QueryEnv, p: Piece): boolean => isArmedPersonnel(env, p) || (isArmedVehicle(env, p) && p.tags['abandoned'] !== true);
 
 /** A hex rubbled from the ground is no longer part of its building (Q&A to A26.14 & B24.1). */
-const outOfBuilding = (env: QueryEnv, p: Piece): boolean => p.loc.kind === 'hex' && rubbleAt(env, p.loc.hex)?.from === 0;
+const outOfBuilding = (env: QueryEnv, p: Piece): boolean =>
+  p.loc.kind === 'hex' && rubbleAt(env, p.loc.hex)?.from === 0 && !env.state.ext['asl.pp.rubbleVictory'];
 
 export const aslControlArmedModule: RuleModule = {
   id: 'asl.controlArmed',

@@ -291,7 +291,7 @@ describe('Infantry (A4, A12, A14-A18, A26)', () => {
       tags,
     } as unknown as Piece;
     const env = {
-      statics: { counters: { x: def } },
+      statics: { counters: { x: def }, scenario: { ssr: [] } },
       state: { pieces: { p: piece } },
       query: (q: string, _a: unknown, dflt: unknown) => (q in answers ? answers[q] : dflt),
     } as unknown as QueryEnv;

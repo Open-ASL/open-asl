@@ -88,8 +88,18 @@ describe('geomorphic boards 1–5 and 22', () => {
     // B11.1: "... 3D3-C4 ...".
     expect(sides('3', 'cliff')).toEqual(['C4-D3']);
     expect(sides('3', 'wall')).toHaveLength(27);
+    // B9.35: the walls on the west side of V4 are below the crest.
+    expect(m.hexsideFeatures().filter((f) => f.b === '3V4')).toEqual([
+      { a: '3U4', b: '3V4', kind: 'wall', lower: true },
+      { a: '3U5', b: '3V4', kind: 'wall', lower: true },
+    ]);
     expect(sides('3', 'hedge')).toHaveLength(25);
     expect(sides('3', 'hedge')).toContain('P3-Q4');
+    // B9.2, B9.35: the L5-M6 hedge is below the crest, clear of first-floor fire to the hilltop.
+    const upstairs = { hex: '3R5', height: 1 };
+    const hill = { hex: '3K6', height: 1 };
+    expect(m.losAt(upstairs, hill).clear).toBe(true);
+    expect(m.losAt(hill, upstairs).clear).toBe(true);
     expect(m.hex('3M2')!.terrain).toBe('building-stone');
     expect(m.hex('3Q3')!.terrain).toBe('shellholes');
     expect(m.hex('3K2')!.terrain).toBe('grain');

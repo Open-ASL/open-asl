@@ -228,7 +228,10 @@ export function gurkhaHthIllegal(env: QueryEnv, side: SideId, hex: HexId): strin
   const st = ccStateOf(env);
   if (!st || st.hex !== hex) return 'No Close Combat being declared in this Location';
   if (env.state.hexMarkers[hex]?.[HTH_MARKER]) return 'This Close Combat is already Hand-to-Hand (ASLRB J2.31)';
-  const gurkhas = personnelAt(env, hex, side).filter((p) => isGurkha(p) && isInfantry(env, p) && !isBroken(p) && !isUnarmed(env, p));
+  const both = statics(env).scenario.ssr.some((s) => s.module === 'hand-to-hand');
+  const gurkhas = personnelAt(env, hex, side).filter(
+    (p) => (both || isGurkha(p)) && isInfantry(env, p) && !isBroken(p) && !isUnarmed(env, p),
+  );
   if (!gurkhas.length) return 'No unbroken Gurkha Infantry unit in this Close Combat (ASLRB A25.43)';
   if (env.state.attacker !== side && st.ambusher !== side) return 'Only when a Gurkha unit is the ATTACKER in the CC/Melee, or Ambushes the enemy (ASLRB A25.43, J2.31)';
   if (st.ambusher && st.ambusher !== side) return 'Every Gurkha unit here was Ambushed this phase (ASLRB A25.43, J2.31)';
@@ -274,10 +277,16 @@ const troopParams = (env: QueryEnv, module: string): TroopSsrParams[] => ssrsOf<
 
 export const aslNationalityModule: RuleModule = {
   id: 'asl.nationality',
-  ref: 'ASLRB A25.01, A25.11, A25.111, A25.13, A25.2, A25.211, A25.212, A25.43, A25.44, A25.64, A25.9',
+  ref: 'ASLRB A25.01, A25.11, A25.111, A25.13, A25.2, A25.211, A25.212, A25.43, A25.44, A25.53, A25.64, A25.9',
   summary: 'German and Russian distinctions: SS, Late War SS, Assault Engineers, Volksgrenadiers, elite formations, Russian SMG squads and Early War Doctrine; Gurkhas (Hand-to-Hand, Commandos), ANZAC, Lax Italians, the Greek and Yugoslav broken Morale.',
   requires: ['sk1.fire', 'sk1.movement', 'sk1.cc', 'asl.disruption', 'asl.heatOfBattle'],
   install(r) {
+    r.contribute({
+      id: 'asl.japanese.disruption',
+      query: 'unit.disruptionExempt',
+      ref: 'ASLRB G1.62',
+      apply: (v, { unit }, env) => v ?? (env.state.pieces[unit] && defOf(env, env.state.pieces[unit]!).nationality === 'ja' ? 'Japanese units do not Disrupt (ASLRB G1.62)' : null),
+    });
     r.contribute({
       id: 'asl.nationality.ssAssaultFire',
       query: 'unit.assaultFire',
@@ -285,6 +294,24 @@ export const aslNationalityModule: RuleModule = {
       ref: 'ASLRB A25.11',
       label: 'Assault Fire (SS, 1944-45)',
       when: ({ unit }, env) => !!env.state.pieces[unit] && ssAssaultFire(env, env.state.pieces[unit]!),
+      apply: () => true,
+    });
+    // British counters represent the Free French. Check the actual squad
+    // as well as the army, since allied forces may share the same side.
+    r.contribute({
+      id: 'asl.nationality.freeFrenchAssaultFire',
+      query: 'unit.assaultFire',
+      layer: 10,
+      ref: 'ASLRB A25.53',
+      label: 'Assault Fire (Free French from December 1943)',
+      when: ({ unit }, env) => {
+        const p = env.state.pieces[unit];
+        if (!p || statics(env).scenario.service?.armies?.[p.side] !== 'free-french') return false;
+        const m = mmc(env, p);
+        if (m?.kind !== 'squad' || m.nationality !== 'br') return false;
+        const { year, month } = scenarioDate(env);
+        return year !== undefined && (year > 1943 || (year === 1943 && month === 12));
+      },
       apply: () => true,
     });
     r.contribute({

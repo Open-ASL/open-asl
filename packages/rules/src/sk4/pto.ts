@@ -1,6 +1,6 @@
 import type { Ctx, HexId, PieceId, QueryEnv, RuleModule } from '@asl/engine';
 import { defOf, hexOf, isVehicleDef, personnelAt, statics } from '../common/pieces';
-import { hexOfLoc } from '../common/location';
+import { hexOfLoc, locOf } from '../common/location';
 import { isBroken, isCx, isPinned, mmc, pieceOf, setTags, smc, T } from '../sk1/status';
 import { isRoadHex, terrainOf } from '../sk1/terrain';
 import { MOVE_ENTER, MOVE_ENTERED, MOVE_FINISH, type MoveEnterFn, type MoveEnteredFn, type MoveFinishFn, type MoveState } from '../sk1/movement';
@@ -122,7 +122,7 @@ export const ptoModule: RuleModule = {
       id: 'sk4.pto.no-manhandle-bamboo',
       query: 'move.stepIllegal',
       ref: 'SK4 8.2.1',
-      when: ({ ms, to }, env) => !!ms.manhandle && isBamboo(env, to),
+      when: ({ ms, to }, env) => !!ms.manhandle && (isBamboo(env, to) || terrainOf(env,to).id === 'hemp'),
       apply: () => 'A Gun may not be manhandled into bamboo',
     });
     // For Defensive First Fire the entering unit "is considered to spend all of its MF +1".
@@ -206,13 +206,20 @@ export const ptoModule: RuleModule = {
       apply(v, { decl }, env) {
         if (v) return v;
         const hexes = new Set<HexId>();
+        const locations = new Set<string>();
+        let partisan = false;
         for (const id of [...decl.units, ...decl.sw]) {
           const p = env.state.pieces[id];
           if (!p) continue;
           const holder = p.loc.kind === 'held' ? env.state.pieces[p.loc.by] : p;
           const hex = holder ? hexOf(env.state, holder) : null;
+          if (holder && hex) {
+            locations.add(locOf(env.state,holder) ?? hex);
+            if (defOf(env,holder).nationality === 'pa') partisan = true;
+          }
           if (hex && isJungleLike(env, hex)) hexes.add(hex);
         }
+        if (partisan && locations.size>1) return 'Partisans cannot form multi-Location Fire Groups (AP5 SSR 3)';
         return hexes.size > 1 ? 'No multi-hex Fire Group between units in different Dense jungle, kunai or bamboo hexes' : null;
       },
     });
@@ -227,6 +234,11 @@ export const ptoModule: RuleModule = {
       apply: (v, { hex }, env) => v + terrainOf(env, hex).ambushAttackerDrm!,
     });
 
+    r.contribute({
+      id:'sk4.hemp.partisan',query:'move.cost',layer:1,ref:'AP5 SSR 2',
+      when:({to,unit,viaRoad},env) => !viaRoad && terrainOf(env,to).id === 'hemp' && defOf(env,pieceOf(env,unit)).nationality === 'pa',
+      apply:()=>2,
+    });
     // ---------------------------------------------------------------- mortars: no fire from Dense jungle or bamboo (8.2.1)
     r.contribute({
       id: 'sk4.pto.no-mortar',
@@ -237,7 +249,7 @@ export const ptoModule: RuleModule = {
         const d = g ? defOf(env, g) : null;
         const hex = g ? hexOf(env.state, g) : null;
         const type = d?.kind === 'sw' || d?.kind === 'gun' ? d.type : null;
-        return type === 'MTR' && !!hex && (terrainOf(env, hex).id === 'jungle' || isBamboo(env, hex));
+        return type === 'MTR' && !!hex && (terrainOf(env, hex).id === 'jungle' || terrainOf(env,hex).id === 'hemp' || isBamboo(env, hex));
       },
       apply: () => 'No mortar may fire from a Dense jungle or bamboo hex',
     });
@@ -323,7 +335,7 @@ export const ptoModule: RuleModule = {
         const p = pieceOf(env, ms.units[0]!);
         const d = vehicle(env, p)!;
         const t = terrainOf(env, to).id;
-        if (!d.tracked && (t === 'jungle' || t === 'bamboo')) return 'An Armored Car cannot enter Dense jungle or bamboo';
+        if (!d.tracked && (t === 'jungle' || t === 'bamboo' || t === 'hemp')) return 'An Armored Car cannot enter Dense jungle or bamboo';
         if (isHut(env, to) && (isCe(p) || isRecalled(p))) return 'An AFV enters a hut only Buttoned Up and not Recalled';
         return null;
       },
@@ -334,7 +346,7 @@ export const ptoModule: RuleModule = {
       query: 'vehicle.bogDrm',
       ref: 'SK4 8.2.1',
       label: '+2 Dense jungle / bamboo',
-      when: ({ hex, vehicle: id, crossing }, env) => !crossing && (terrainOf(env, hex).id === 'jungle' || isBamboo(env, hex)) && vehicle(env, pieceOf(env, id))!.tracked,
+      when: ({ hex, vehicle: id, crossing }, env) => !crossing && (terrainOf(env, hex).id === 'jungle' || terrainOf(env,hex).id === 'hemp' || isBamboo(env, hex)) && vehicle(env, pieceOf(env, id))!.tracked,
       apply: (v) => v + 2,
     });
   },

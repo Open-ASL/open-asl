@@ -1,6 +1,6 @@
 import type { Action, Ctx, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { hexOfLoc, isGroundLoc, locOf, parseLoc, type LocId } from '../common/location';
-import { byId, personnelAt, statics, swHeldBy, unitsAt } from '../common/pieces';
+import { byId, defOf, personnelAt, statics, swHeldBy, unitsAt } from '../common/pieces';
 import { PHASE_DECISION } from '../common/turn';
 import { CC_MPH_DONE, beginMphCc, ccUnits, type CcMphDoneFn } from '../sk1/closeCombat';
 import { firerLos } from '../sk1/fire';
@@ -223,7 +223,8 @@ function afterEvade(ctx: Ctx): boolean {
 export function ovrEnter(ctx: Ctx, ms: MoveState, to: LocId, cost: number, woods: boolean | undefined, extra: Parameters<MoveEnterFn>[5], target: Piece, next: MoveEnterFn, allFailed?: (ctx: Ctx) => void): void {
   const { ovrNtc, ...rest } = extra ?? {};
   // A berserk MMC overruns at once, with no NTC (A15.432).
-  if (berserkOvr(ctx, ms)) {
+  // G1.62 also exempts Japanese Infantry from the NTC. The MF cost and the SMC's options are unchanged.
+  if (berserkOvr(ctx, ms) || ms.units.every((u) => defOf(ctx, pieceOf(ctx, u)).nationality === 'ja')) {
     const entering: MoveState = { ...ms, ovr: { loc: to, smc: target.id, units: [...ms.units].sort(), phase: 'evade' } };
     ctx.emit('sk1.move.state', { state: entering });
     return next(ctx, entering, to, cost, woods, rest);

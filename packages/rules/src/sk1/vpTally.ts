@@ -1,7 +1,11 @@
 import type { HexId, QueryEnv } from '@asl/engine';
+import { locOf } from '../common/location';
 import { statics } from '../common/pieces';
 import type { VictoryCondition } from '../common/statics';
-import { casualties, casualtyVp, controlState } from './scenario';
+import { isMobile } from '../sk3/status';
+import { hasLos } from './known';
+import { isBroken } from './status';
+import { buildingLocationsOf, casualties, casualtyVp, controlState, locationControlOf } from './scenario';
 
 /*
  * Victory points amassed from several sources, judged at game end (S32: "at game end by amassing ≥ 18 Victory Points.
@@ -31,6 +35,35 @@ export function vpTally(env: QueryEnv, vc: VpTallyVc, opts: { midGame?: boolean 
   // Hex Control alone (ASLRB A26.13): a building hex scores once entered, not with the rest of its building.
   const held = controlState(env).hexes;
   const items = vc.sources.map((s): VpTallyItem => {
+    if (s.kind === 'buildingLocations') {
+      const ids: string[] = [];
+      for (const h of map.hexes()) {
+        if (!h.buildingId) continue;
+        for (const loc of buildingLocationsOf(env,h.id)) {
+          if (locationControlOf(env, loc) === s.side) ids.push(loc);
+        }
+      }
+      return { label: s.label, each: s.vp, ids, vp: s.vp * ids.length };
+    }
+    if (s.kind === 'beachObservers') {
+      const ids: string[] = [];
+      let vp = 0;
+      for (const p of Object.values(env.state.pieces)) {
+        if (p.side !== vc.side || p.loc.kind !== 'hex') continue;
+        const hex = p.loc.hex;
+        const d = statics(env).counters[p.defId];
+        if (!d || !s.hexes.includes(hex)) continue;
+        if (d.kind === 'vehicle') {
+          if (!isMobile(p) || !env.query('vehicle.maFunctioning', { unit: p.id }, null)) continue;
+        } else if (!['leader', 'squad', 'hs', 'crew'].includes(d.kind) || isBroken(p)) continue;
+        // Score the actual observer's Location, including upper floors and Smoke.
+        const from = locOf(env.state, p);
+        if (!from || !s.beach.some((b) => hasLos(env, from, b))) continue;
+        vp += env.query('vp.casualty', { unit: p.id }, 0);
+        ids.push(p.id);
+      }
+      return {label:s.label,each:1,ids,vp};
+    }
     if (s.kind === 'casualtyVp') {
       const vp = casualtyVp(env, s.side);
       return { label: s.label, each: 1, ids: casualties(env, s.side).map((c) => c.unit), vp };

@@ -281,7 +281,7 @@ describe('each Impulse on the map and the wheel (A25.232, A25.233, D14.31)', () 
     const env = engine.env(s);
     expect(hwLit(env, 'b1')).toEqual([]);
     const stays = hwUnitEntries(env, 'b1', 'uE4').find((e) => /stays this Impulse/.test(e.label))!;
-    expect(stays.disabled).toMatch(/stays in E4: no Forward Location it may enter: .*lacks the MF \(0\.5\) to enter/);
+    expect(stays.disabled).toMatch(/stays in E4: no Forward Location it may enter: .*lacks the MF to enter .*0\.5 MF left/);
     expect(stays.action).toBeNull();
   });
 
@@ -297,7 +297,8 @@ describe('each Impulse on the map and the wheel (A25.232, A25.233, D14.31)', () 
     expect(windows.length).toBeGreaterThan(0);
     const loc = windows[0]!['loc'] as string;
     const e = hwWindowEntry(env, loc.split(':')[0]!, legal)!;
-    expect(e).toMatchObject({ label: 'Fire at this Human Wave Location now', disabled: null });
+    expect(e).toMatchObject({ label: `Switch target to ${loc.slice(1)}`, disabled: null, action: { type: 'hw.window', loc } });
+    expect(e.hint).toContain('No shot is fired');
     s = act(engine, s, e.action!).state;
     // Now at that Location; the one left comes back next and may not be left again.
     const back = engine.legalActions(s, 'ge').filter((a) => a.type === 'hw.window');

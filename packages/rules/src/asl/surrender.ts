@@ -2,6 +2,8 @@ import type { Action, Ctx, Decision, Piece, PieceId, QueryEnv, RuleModule, SideI
 import { byId, defOf, isVehicleDef, otherSide, statics, swHeldBy } from '../common/pieces';
 import { locOf, type LocId } from '../common/location';
 import { PHASE_DECISION, PHASE_DONE, type PhaseDoneFn } from '../common/turn';
+import { resumeFirstFire } from '../sk1/movement';
+import { MANDATORY_TPBF, mandatoryTpbfDue } from './tpbf';
 import { isKnownTo } from '../sk1/known';
 import { P as MP, eliminate, type FlushFn } from '../sk1/morale';
 import { ROUT_FAILURE, ROUT_START_SIDE, routFinishableUninterdicted, routRequirement, type RoutFailureFn, type RoutStartSideFn } from '../sk1/rout';
@@ -37,6 +39,8 @@ import { PRISONER_INTERRUPTS, WAS_DEF, capture, facesNoQuarter, guardRoom, invok
 
 export const SURRENDER_DECISION = 'asl.surrender';
 export const SURRENDER_STACK_EVENT = 'asl.surrender';
+const mayRefuse = (env: QueryEnv, side: SideId) =>
+  !statics(env).scenario.ssr.some((s) => s.module === 'no-quarter-na' && s.params?.['side'] === side);
 export const SURRENDER_REFUSED_EVENT = 'asl.surrender.refused';
 export const SURRENDER_FREED_EVENT = 'asl.surrender.freed';
 /** Units whose rout failed beside a receiving unit during the routs, waiting for the captor's answer (A10.5, A20.21). */
@@ -90,6 +94,7 @@ export interface SurrenderDecisionData {
 
 /** Why `p` never surrenders by the RtPh method to `captor` (A20.21, A19.12), or null. */
 export function surrenderExempt(env: QueryEnv, p: Piece, captor: SideId): string | null {
+  if (defOf(env, p).nationality === 'ja') return 'Japanese units do not surrender in the RtPh (ASLRB G1.62)';
   if (isFanatic(p)) return 'Fanatic: never surrenders (ASLRB A10.8, A20.21)';
   // Every SS MMC, the SS Assault Engineers included, not a Late War SS Conscript (A25.11, A25.111).
   if (isSsUnit(env, p) && isRussianSide(env, captor)) return 'SS facing Russians: never surrender (ASLRB A25.11, A20.21)';
@@ -166,8 +171,9 @@ export function stackReceivers(env: QueryEnv, d: SurrenderDecisionData): Piece[]
   return [...ids].sort().map((id) => pieceOf(env, id));
 }
 
-/** The units of the surrendering stack not yet taken or freed. */
-export const surrenderRemaining = (env: QueryEnv, d: SurrenderDecisionData): PieceId[] => d.units.filter((u) => env.state.pieces[u]?.loc.kind === 'hex' && !isUnarmedDef(env, env.state.pieces[u]!) && locOf(env.state, env.state.pieces[u]!) === d.at);
+/** Captured units have left the Location and surrender.free removes an id from this decision.
+ * A previously released Unarmed unit can surrender again on a subsequent failed rout. */
+export const surrenderRemaining = (env: QueryEnv, d: SurrenderDecisionData): PieceId[] => d.units.filter((u) => env.state.pieces[u]?.loc.kind === 'hex' && locOf(env.state, env.state.pieces[u]!) === d.at);
 
 /** The units `to` can take of `units`, in order, while its room lasts (A20.51). */
 export function fitting(env: QueryEnv, to: Piece, units: PieceId[]): PieceId[] {
@@ -214,9 +220,10 @@ function ask(ctx: Ctx, side: SideId, stack: { at: LocId; units: PieceId[]; why: 
 function freeAsUnarmed(ctx: Ctx, unit: PieceId) {
   const p = pieceOf(ctx, unit);
   for (const w of swHeldBy(ctx.state, unit).sort(byId)) ctx.emit('piece.moved', { id: w.id, loc: { ...p.loc } });
-  if (mmc(ctx, p)) ctx.emit('piece.replaced', { id: unit, defId: unarmedDefFor(ctx, p), from: p.defId, reason: 'freed as Unarmed' });
+  if (mmc(ctx, p) && !isUnarmedDef(ctx, p))
+    ctx.emit('piece.replaced', { id: unit, defId: unarmedDefFor(ctx, p), from: p.defId, reason: 'freed as Unarmed' });
   const clear = Object.fromEntries(Object.keys(p.tags).filter((k) => k !== T.wounds && k !== 'lastHex').map((k) => [k, null]));
-  setTags(ctx, unit, { ...clear, ...(mmc(ctx, p) ? { [WAS_DEF]: p.defId } : {}) });
+  setTags(ctx, unit, { ...clear, ...(mmc(ctx, p) ? { [WAS_DEF]: p.tags[WAS_DEF] ?? p.defId } : {}) });
   ctx.emit(SURRENDER_FREED_EVENT, { unit, at: locOf(ctx.state, p)! });
 }
 
@@ -235,6 +242,12 @@ function finish(ctx: Ctx, d: Decision) {
     for (const side of ctx.state.sides) {
       const next = nextStack(ctx, side, false);
       if (next) return ask(ctx, side, next, 'any');
+    }
+    // An immediate surrender can remove the only firer after A8.312 opened its window.
+    const interrupted = ctx.state.decisions.at(-1);
+    if (interrupted?.kind === MANDATORY_TPBF && !mandatoryTpbfDue(ctx)) {
+      ctx.popDecision(interrupted.id);
+      resumeFirstFire(ctx);
     }
     return;
   }
@@ -362,8 +375,8 @@ export const aslSurrenderModule: RuleModule = {
     r.action<Action & { type: 'surrender.refuse' }>({
       type: 'surrender.refuse',
       decisionKinds: [SURRENDER_DECISION],
-      legal: (env, d) => ((d.data as unknown as SurrenderDecisionData).accepted ? [] : [{ type: 'surrender.refuse' }]),
-      validate: (_env, _a, d) => ((d.data as unknown as SurrenderDecisionData).accepted ? 'Part of the stack is already taken: a stack is accepted or rejected as a stack (ASLRB A20.21)' : null),
+      legal: (env, d) => (!mayRefuse(env,d.owner) || (d.data as unknown as SurrenderDecisionData).accepted ? [] : [{ type: 'surrender.refuse' }]),
+      validate: (env, _a, d) => !mayRefuse(env,d.owner) ? 'This force cannot invoke No Quarter.' : ((d.data as unknown as SurrenderDecisionData).accepted ? 'Part of the stack is already taken: a stack is accepted or rejected as a stack (ASLRB A20.21)' : null),
       resolve(ctx, _a, d) {
         const data = d.data as unknown as SurrenderDecisionData;
         const units = surrenderRemaining(ctx, data);

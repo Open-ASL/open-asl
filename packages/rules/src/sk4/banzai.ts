@@ -6,7 +6,7 @@ import { FP, directorIllegal, type FireDeclaration, type ResolveFireFn } from '.
 import { P as MP, type UnitFn } from '../sk1/morale';
 import { FIRST_FIRE, firstFireMode, moveInternals, movingInfo, ppCarried, stackLimit, type MoveState } from '../sk1/movement';
 import { moveState } from '../sk1/moveState';
-import { T, actionIllegal, isBroken, isGoodOrder, isPinned, mmc, pieceOf, setTags, smc, squadEquivalents, sw, wounds } from '../sk1/status';
+import { T, actionIllegal, isBroken, isGoodOrder, isPinned, mmc, movementFireRefusal, pieceOf, setTags, smc, squadEquivalents, sw, wounds } from '../sk1/status';
 import { isFireTargetFor, isVisibleTo } from '../sk1/known';
 import { T4 } from './status';
 import { concealmentActive, dropConcealment } from './concealment';
@@ -172,7 +172,7 @@ export function chargerIllegal(env: QueryEnv, side: SideId, unit: PieceId): stri
   if (p.loc.kind !== 'hex') return `${p.id} is not on the map`;
   if (!isGoodOrder(env, p) || isPinned(p)) return `${p.id} must be in Good Order and free to move`;
   if (p.tags[T.moved] !== undefined || p.tags[T4.banzai] !== undefined) return `${p.id} has already started its MPh`;
-  const halted = actionIllegal(env, [p.id]);
+  const halted = movementFireRefusal(p) ?? actionIllegal(env, [p.id]);
   if (halted) return halted;
   if (enemyAt(env, hexOf(env.state, p)!, side).length) return `${p.id} shares its hex with an enemy unit`;
   if (ppCarried(env, p.id) > env.query('unit.ipc', { unit: p.id }, 0))
@@ -381,7 +381,7 @@ export const banzaiModule: RuleModule = {
         const targets = [...new Set(Object.values(env.state.pieces).filter((p) => p.side !== side && p.loc.kind === 'hex' && (mmc(env, p) || smc(env, p)) && isFireTargetFor(env, p, side)).map((p) => hexOf(env.state, p)!))].sort();
         for (const l of leaders) {
           // The leader's whole stack, as the smallest sensible chain; the interface lets the player pick the units.
-          const stack = personnelAt(env, hexOf(env.state, l)!, side).filter((p) => charger(env, p) && isGoodOrder(env, p) && !isPinned(p) && p.tags[T.moved] === undefined).map((p) => p.id);
+          const stack = personnelAt(env, hexOf(env.state, l)!, side).filter((p) => !chargerIllegal(env, side, p.id)).map((p) => p.id);
           const units = env.query('banzai.offerUnits', { side, leader: l.id, units: stack }, stack);
           for (const target of targets) if (!declareIllegal(env, side, l.id, target, units)) out.push({ type: 'banzai.declare', leader: l.id, target, units });
         }

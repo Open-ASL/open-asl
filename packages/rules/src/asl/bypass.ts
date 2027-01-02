@@ -4,6 +4,7 @@ import { acrossSide, cornerBetween, cornerHexes, cornerName, cornerPoint, mod6, 
 import { hexOfLoc, isGroundLoc, locationsOf, locOf, type LocId } from '../common/location';
 import { personnelAt, statics } from '../common/pieces';
 import { isAblaze } from './fire';
+import { isGully } from './depressions';
 import { rubbleAt } from './rubble';
 import { overstackEntryMf } from './overstacking';
 import { revealFortification, shownCounter, wireAt, type FortRecord } from './fortifications';
@@ -22,6 +23,10 @@ import { hexName } from '../labels';
 
 declare module '@asl/engine' {
   interface QueryCatalog {
+    /** An impassable hexside is absent from both path searches and actual movement. */
+    'bypass.edgeIllegal': { ctx: { across: HexId }; value: string | null };
+    /** Scenario movement boundaries also apply while skirting an obstacle, and to each possible exit. */
+    'bypass.zoneIllegal': { ctx: { units: PieceId[]; to: HexId }; value: string | null };
     /** Full ASL: MF more for a Bypass that passes through corner `corner` of `hex` (B29.4 EX: a roadblock vertex); 0 by default. */
     'bypass.cornerCost': { ctx: { hex: HexId; corner: number }; value: number };
     /** Full ASL: the moving stack may end its MPh in Bypass (D.2: Cavalry and horses are left straddling a hexside); false by default. */
@@ -70,7 +75,7 @@ export function bypassable(env: QueryEnv, hex: HexId): boolean {
   const map = statics(env).map;
   // An obstacle that is Ablaze cannot be bypassed (A4.3); nor a hex containing rubble at any level (A4.3, B24.4: rubble
   // on level 1 of a house still standing below bars it too).
-  return !!map.hex(hex) && BYPASS_TERRAIN(terrainOf(env, hex).id) && (map.bypassSides?.(hex) ?? 0) !== 0 && !isAblaze(env, hex) && !rubbleAt(env, hex) && !knownWire(env, hex);
+  return !!map.hex(hex) && BYPASS_TERRAIN(terrainOf(env, hex).id) && !isGully(env, hex) && (map.bypassSides?.(hex) ?? 0) !== 0 && !isAblaze(env, hex) && !rubbleAt(env, hex) && !knownWire(env, hex);
 }
 /**
  * Wire the moving side knows of in a hex (A4.3, B26.44): legality refuses only what the mover can see. Hidden Wire bars
@@ -94,7 +99,7 @@ function hiddenWireBarring(env: QueryEnv, ms: MoveState, hex: HexId, via: HexId[
 function sideFree(env: QueryEnv, hex: HexId, k: number): boolean {
   if (((statics(env).map.bypassSides?.(hex) ?? 0) & (1 << mod6(k))) === 0) return false;
   const across = acrossSide(statics(env).map, hex, mod6(k));
-  return !(across && knownWire(env, across));
+  return !(across && (knownWire(env, across) || env.query('bypass.edgeIllegal', { across }, null)));
 }
 
 /**
@@ -170,6 +175,8 @@ function planOf(env: QueryEnv, ms: MoveState, hex: HexId, via: HexId[]): { pos: 
   if (blocked !== undefined) {
     const across = acrossSide(map, hex, blocked);
     if (across && knownWire(env, across)) return `${across} contains Wire: no Bypass along its hexside with ${hex} (ASLRB A4.3, B26.44)`;
+    const edge = across && env.query('bypass.edgeIllegal', { across }, null);
+    if (edge) return edge;
     return `The obstacle in ${hex} touches its hexside with ${across ?? '?'}: no Bypass along it (ASLRB A4.3)`;
   }
   const { corners, entrySide } = startCorners(env, ms, hex);
@@ -192,7 +199,8 @@ function planOf(env: QueryEnv, ms: MoveState, hex: HexId, via: HexId[]): { pos: 
 }
 
 /** Can a stack (`units`) step out of Bypass into hex `x` at its corner, `left` MF in hand? Cost, or null if it may not. */
-function exitCost(env: QueryEnv, units: PieceId[], from: HexId, x: HexId): number | null {
+function exitCost(env: QueryEnv, ms: MoveState, pos: BypassPos, x: HexId): number | null {
+  const { units } = ms;
   const map = statics(env).map;
   if (!map.hex(x) || !inPlay(env, x) || visibleEnemyAt(env, x, env.state.attacker).length > 0) return null;
   // Stacking: only a capacity refuses the entry (A5.1); an overstacked hex costs more to enter (A5.11, `move.stepCost`).
@@ -202,7 +210,10 @@ function exitCost(env: QueryEnv, units: PieceId[], from: HexId, x: HexId): numbe
     const all = [...here, ...units.map((u) => pieceOf(env, u))];
     if (squadEquivalents(env, all) > cap.se || all.filter((p) => smc(env, p)).length > cap.smc) return null;
   }
-  return Math.max(...units.map((u) => env.query('move.cost', { unit: u, from, to: x, viaRoad: false }, 1))) + overstackEntryMf(env, x, units, env.state.attacker);
+  // Use the same step as the eventual move. Entry surcharges (e.g. a wreck) can
+  // consume the last MF even where the terrain alone is Open Ground.
+  const atCorner = { ...ms, hex: pos.hex, off: null, bypass: pos, roadOnly: false, viaRoad: false };
+  return env.query('move.stepCost', { ms: atCorner, to: x }, 1);
 }
 
 /**
@@ -256,7 +267,8 @@ function canFinish(env: QueryEnv, ms: MoveState, pos: BypassPos, left: number, m
     const map = statics(env).map;
     const exits = cornerHexes(map, pos.hex, pos.at);
     for (const x of exits) {
-      const c = exitCost(env, ms.units, pos.hex, x);
+      if (env.query('bypass.zoneIllegal', { units: ms.units, to: x }, null)) continue;
+      const c = exitCost(env, ms, pos, x);
       if (c !== null && c <= left) return true;
     }
     // Off the map from a corner on its edge (A2.6).
@@ -268,7 +280,7 @@ function canFinish(env: QueryEnv, ms: MoveState, pos: BypassPos, left: number, m
       if (c <= left && canFinish(env, ms, { ...pos, sides: [...pos.sides, k], at: mod6(dir > 0 ? pos.at + 1 : pos.at - 1) }, left - c, memo)) return true;
     }
     for (const x of exits) {
-      if (!bypassable(env, x) || enemyIn(env, x)) continue;
+      if (!bypassable(env, x) || enemyIn(env, x) || env.query('bypass.zoneIllegal', { units: ms.units, to: x }, null)) continue;
       const c0 = sameCorner(map, pos.hex, pos.at, x);
       if (c0 === null) continue;
       const base = baseCost(env, pos.hex, x);
@@ -316,12 +328,15 @@ function bypassIllegal(env: QueryEnv, ms: MoveState, to: LocId, via?: HexId[]): 
   if (ms.level || ms.sub) return 'Bypass is at ground level: come down the stairs first';
   if (!isGroundLoc(to) || !map.hex(hex)) return 'Bypass is of a hex on the map, at ground level';
   if (!BYPASS_TERRAIN(terrainOf(env, hex).id)) return 'Only a woods or building hex can be bypassed (ASLRB A4.3)';
+  if (isGully(env, hex)) return 'Infantry cannot bypass gully-woods (ASLRB A4.3)';
   if (rubbleAt(env, hex)) return `${hex} contains rubble: no Bypass (ASLRB A4.3, B24.4)`;
   if (knownWire(env, hex)) return `${hex} contains Wire: no Bypass (ASLRB A4.3, B26.44)`;
   if (!bypassable(env, hex)) return `The obstacle in ${hex} touches every hexside: no Bypass (ASLRB A4.3)`;
   if (!inPlay(env, hex)) return 'That hex is not in play';
   if (ms.units.some((u) => isBroken(pieceOf(env, u)))) return 'Broken units may not Bypass (ASLRB A4.3, A10.5)';
   if (enemyIn(env, hex)) return 'An obstacle holding a Known enemy unit cannot be bypassed (ASLRB A4.3)';
+  const zone = env.query('bypass.zoneIllegal', { units: ms.units, to: hex }, null);
+  if (zone) return zone;
   const p = plan(env, ms, hex, via);
   if (typeof p === 'string') return p;
   // Assault Movement: one Location (ASLRB A4.61); going further round the hex keeps the stack in it.
@@ -372,6 +387,7 @@ export function bypassTargets(env: QueryEnv, target: LocId): Map<PieceId, number
   const ms = moveState(env);
   if (!ms || !isGroundLoc(target)) return out;
   if (ms.hex !== target) return out;
+  if (ms.rowhouse) for (const u of ms.units) out.set(u, [ms.rowhouse.vertex]);
   if (ms.bypass) for (const u of ms.units) out.set(u, ms.bypass.sides);
   for (const [u, sides] of Object.entries(ms.stoppedBypass ?? {})) if (env.state.pieces[u]?.loc.kind === 'hex') out.set(u, sides);
   return out;
@@ -395,6 +411,11 @@ function allInBypass(env: QueryEnv, attack: Pick<FireAttackCtx, 'target' | 'targ
 export function bypassCorners(env: QueryEnv, target: LocId): [HexId, HexId][] {
   const map = statics(env).map;
   const hex = hexOfLoc(target);
+  const ms = moveState(env);
+  if (ms?.rowhouse && ms.hex === target) {
+    const corner = cornerName(map, hex, ms.rowhouse.vertex);
+    return corner ? [corner] : [];
+  }
   const ks = new Set<number>();
   for (const sides of bypassTargets(env, target).values()) for (const k of sides) ks.add(k).add(mod6(k + 1));
   return [...ks]
@@ -552,6 +573,8 @@ export const aslBypassModule: RuleModule = {
         const fromHex = hexOfLoc(from);
         if (fromHex === hex) return v;
         const pt = decl.at?.[fromHex];
+        const crossing = moveState(env)?.rowhouse;
+        if (crossing && !pt) return env.query('los.trace', { from, to: decl.target, toAt: { vertex: crossing.vertex } }, v);
         if (pt) {
           const k = cornerBetween(map, hex, pt[0], pt[1]);
           if (k === null) return { clear: false, hindrance: 0, parts: [], blockedBy: 'no such corner' };

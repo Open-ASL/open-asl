@@ -6,7 +6,7 @@ import { hobLines, woundMarker, woundedHeroFace } from '../game/heatOfBattle';
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import type { HexId, Piece, PieceId, QueryEnv } from '@asl/engine';
 import { CAV_GALLOP, CAV_HORSE, CHARGED, bypassTargets, isWagon, pairOf, isArmoredCupola, tempCrewOf, isLax, isCz, czAt, locKey, realConcealedAt, bunkerTrenches, controlState, hexName, laborLoc, pillboxLoc, entrenchmentAt, entrenchmentName, haltedUnits, isEntrenched, lastMineAttacks, roadblockObstacles, stunLabel } from '@asl/rules';
-import { smc, statics, AMMO_NAME, smokeDispenserLabel, acquisitionsAt, ammoOut, defOf, fireAt, fireMarker, fireNumbers, fortCounters, fortKindName, gunIdent, isWeaponDef, locationsOf, moveState, parseLabor, rubbleAt, shownFireMarker, smokeDrm, smokeGrenades, stackOrder, swHeldBy, terrainOf, windOf, type Statics, type VehicleDef } from '@asl/rules';
+import { beneathLoc, isBridgeOverDepression, locOf, smc, statics, AMMO_NAME, smokeDispenserLabel, acquisitionsAt, ammoOut, defOf, fireAt, fireMarker, fireNumbers, fortCounters, fortKindName, gunIdent, isWeaponDef, locationsOf, moveState, parseLabor, rubbleAt, shownFireMarker, smokeDrm, smokeGrenades, swHeldBy, terrainOf, windOf, type Statics, type VehicleDef } from '@asl/rules';
 import { banzaiMarker, counterFace, counterImage, cxMarker, markerImage } from '../game/assets';
 import { ownCzNote, qmarkArt, standInNote } from '../game/cz58Entries';
 import { fortMarker } from '../panels/FortTray';
@@ -19,6 +19,7 @@ import { HexArt, type ArtPlacement } from './HexArt';
 import { lanePeekLines } from '../game/mgRules';
 import { molCardLine } from '../game/molotov';
 import { setDcCardLine } from '../game/demolition';
+import { inspectionStack } from './stacking';
 import { blanksBeneath, isUninspectedStandIn, type LastSeenBook } from '../game/lastSeen';
 import { UninspectedRow } from '../panels/UninspectedCard';
 import { hwCardLines } from '../game/humanWave';
@@ -561,17 +562,7 @@ export function stackIn(env: QueryEnv, hex: HexId): { piece: Piece; held: Piece[
   const s = env.state;
   const here = Object.values(s.pieces).filter((p) => (p.loc.kind === 'hex' || p.loc.kind === 'offboard') && p.loc.hex === hex);
   const people = here.filter((p) => !isWeaponDef(defOf(env, p)));
-  return [...new Set(people.map((p) => p.side))]
-    .sort()
-    // A stack this seat may not inspect (full ASL A12.16): what lies beneath the top counter reads last.
-    .flatMap((side) => {
-      const top = stackOrder(env, people.filter((p) => p.side === side)).reverse();
-      return [...top.filter((p) => !isUninspectedStandIn(p)), ...top.filter(isUninspectedStandIn)];
-    })
-    // Full ASL: a Guard's prisoners directly above it (ASLRB A20.5).
-    .flatMap((p) => [...Object.values(s.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === p.id).sort((a, b) => (a.id < b.id ? -1 : 1)), p])
-    // Full ASL: a vehicle's Passengers, and the weapons lying in it, directly above it (ASLRB D6.3, D6.31).
-    .flatMap((p) => [...Object.values(s.pieces).filter((x) => x.loc.kind === 'aboard' && x.loc.by === p.id).sort((a, b) => (a.id < b.id ? 1 : -1)), p])
+  return inspectionStack(env, people)
     .map((piece) => ({ piece, held: swHeldBy(s, piece.id).filter((w) => !isFixedMg(defOf(env, w))).sort((a, b) => Number(defOf(env, b).kind === 'gun') - Number(defOf(env, a).kind === 'gun')) }))
     .concat(here.filter((p) => isWeaponDef(defOf(env, p))).map((piece) => ({ piece, held: [] })));
 }
@@ -677,6 +668,8 @@ export function StackPeek({ env, hex, at, bounds, placements, rotation, interact
   const lanes = laneLines(env, hex);
   // As `hasPeek`: nothing to list, no card.
   if (stack.length === 0 && forts.length === 0 && lanes.length === 0) return null;
+  const bridge = statics(env).scenario.ruleset === 'full-asl' && isBridgeOverDepression(env, hex);
+  const stackRow = (e: (typeof stack)[number]) => [...[...e.held].reverse().map((h) => row(h, true)), row(e.piece, false)];
   const levels = [...new Set(stack.map((e) => levelOfPiece(e.piece)))].sort((a, b) => b - a);
   // A pillbox is a Location of its own (B30.1): its units are listed under their own heading, above the ground's.
   const inPillbox = (p: Piece) => p.loc.kind === 'hex' && p.loc.sub === 'pb';
@@ -882,19 +875,27 @@ export function StackPeek({ env, hex, at, bounds, placements, rotation, interact
           <li key="pb" className="peek-loc loc-head upper">
             {t('board.stackPeek.pillbox')}
           </li>,
-          ...pillboxUnits.map((e) => [...[...e.held].reverse().map((h) => row(h, true)), row(e.piece, false)]),
+          ...pillboxUnits.map(stackRow),
           <li key="pb-ground" className="peek-loc loc-head ground">
             {t('board.stackPeek.outsidePillbox')}
           </li>,
         ]}
-        {levels.length < 2
-          ? stack.filter((e) => !inPillbox(e.piece)).map((e) => [...[...e.held].reverse().map((h) => row(h, true)), row(e.piece, false)])
+        {bridge ? [hex, beneathLoc(hex)].map((loc) => {
+          const here = stack.filter((e) => locOf(env.state, e.piece) === loc);
+          return here.length > 0 && [
+            <li key={loc} className="peek-loc loc-head">
+              {t(loc === hex ? 'panels.stackInspector.onBridge' : 'panels.stackInspector.beneathBridge')}
+            </li>,
+            ...here.map(stackRow),
+          ];
+        }) : levels.length < 2
+          ? stack.filter((e) => !inPillbox(e.piece)).map(stackRow)
           : levels.map((lv) => [
               <li key={`lv${lv}`} className={`peek-loc loc-head ${lv ? 'upper' : 'ground'}`}>
                 {lv ? <img src={markerImage(`Lev${lv}`) ?? ''} alt="" width={18} height={18} draggable={false} /> : null}
                 {lv ? t('board.stackPeek.levelHead', { level: lv }) : t('board.stackPeek.groundLevel')}
               </li>,
-              ...stack.filter((e) => levelOfPiece(e.piece) === lv && !inPillbox(e.piece)).map((e) => [...[...e.held].reverse().map((h) => row(h, true)), row(e.piece, false)]),
+              ...stack.filter((e) => levelOfPiece(e.piece) === lv && !inPillbox(e.piece)).map(stackRow),
             ])}
       </ul>
       {interactive && (stack.some((e) => interactive.selectable(e.piece)) || interactive.onClose) && (

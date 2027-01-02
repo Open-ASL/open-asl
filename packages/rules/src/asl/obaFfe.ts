@@ -22,7 +22,7 @@ import { ffeHexEffects } from './obaFort';
 import { isBuildingLoc } from './rubble';
 import { isBerserk, isHeroic } from './heatOfBattle';
 import { OBA_STATE_EVENT, batteryState, forgoContact, obaBatteries, obaBattery, obaContactIllegal, obaCutLines, obaStamp, type BatteryState, type ObaBatteryDef } from './oba';
-import { MANDATORY_STEPS, batteriesDirectedBy, ffeArea, isSmokeType, isWpType, obaDirector, obaStep, type FfeStage, type ObaFfe, type ObaMissionType } from './obaMission';
+import { MANDATORY_STEPS, batteriesDirectedBy, cubeDist, posOf, ffeArea, isSmokeType, isWpType, obaDirector, obaStep, type FfeStage, type ObaFfe, type ObaMissionType } from './obaMission';
 import { placeFfeSmoke } from './obaSmoke';
 import { placeShellhole } from './shellholes';
 import { runImmobilizationTcs } from './vehicleKills';
@@ -109,12 +109,16 @@ const columnAtMost = (env: QueryEnv, fp: number): number => statics(env).tables.
  * The IFT column and bonus DRM of the battery's HE Concentration (C.6, C.7), a CH's doubled FP included (C1.53, C3.71: over
  * 36 FP, the 36 column with -1 per whole 8 FP over 36).
  */
-export function ffeColumn(env: QueryEnv, def: ObaBatteryDef, ch: boolean, type: ObaMissionType = 'he'): { column: number; drm: number } {
+export function ffeColumn(env: QueryEnv, def: ObaBatteryDef, ch: boolean, type: ObaMissionType = 'he', hex?:HexId): { column: number; drm: number } {
   const { fp, drm } = obaFp(def.caliber);
   // C1.72: Harassing Fire on its own column; E12.5: a Barrage one column to the left of the HE Concentration's (the chart's
   // Barrage column); C3.75: either one's CH "with double the full FP of that OBA—not double its lowered FP".
   if (!ch && type === 'harass') return { column: harassFp(def.caliber) ?? fp, drm: 0 };
   if (!ch && type === 'barrage') return { column: barrageFp(def.caliber) ?? fp, drm: 0 };
+  if(!ch && def.naval && hex && type==='he'){
+    const f=batteryState(env,def.id).ffe;
+    if(f && cubeDist(f.at,posOf(env,hex))===2) return {column:columnAtMost(env,fp/2),drm};
+  }
   if (!ch) return { column: fp, drm };
   const doubled = fp * 2;
   if (doubled > 36) return { column: 36, drm: drm - Math.floor((doubled - 36) / 8) };
@@ -154,9 +158,11 @@ interface FfeAttack {
 
 function ffeAttackAt(ctx: Ctx, def: ObaBatteryDef, loc: LocId, dice: [number, number], targets: PieceId[], o: { moving?: FireAttackCtx['moving']; entry?: boolean; type?: ObaMissionType } = {}): FfeAttack {
   const ch = dice[0] + dice[1] === 2;
-  const { column: printed, drm: bonus } = ffeColumn(ctx, def, ch, o.type);
+  const { column: printed, drm: bonus } = def.assaultWp
+    ? { column: def.assaultWp.fp, drm: 0 }
+    : ffeColumn(ctx, def, ch, o.type, hexOfLoc(loc));
   // HE into Marsh is halved (ASLRB B16.31).
-  const halved = ctx.query('fire.heFpInto', { target: loc, fp: printed, kind: 'oba' }, printed);
+  const halved = ctx.query('fire.heFpInto', { target: loc, fp: printed, kind: 'oba', critical: ch }, printed);
   const column = halved === printed ? printed : columnAtMost(ctx, halved);
   const airBurst = !!terrainOf(ctx, loc).airBursts;
   const attack: FireAttackCtx = {
@@ -191,7 +197,18 @@ function applyFfe(ctx: Ctx, def: ObaBatteryDef, a: FfeAttack, dice: [number, num
   // No `sk1.fire.attack`: the FFE is no attack of the side's that ends the start of its phase (C1.2), and its DRs are shown
   // by `asl.oba.ffeFire`/`asl.oba.ffeEnter`.
   // B24.11: a HE KIA on the Original DR may rubble the building first (not an entering attack: "no terrain ... can be affected").
-  const rubbled = !o.entry && ctx.proc<BeforeApplyFn>(FP.beforeApply)(ctx, { target: a.attack.target, by: 'he', column: a.column, originalDr: total, caliber: def.caliber, side: def.side, ...(o.group && o.group.length > 1 ? { group: o.group } : {}) });
+  const rubbled =
+    !def.assaultWp &&
+    !o.entry &&
+    ctx.proc<BeforeApplyFn>(FP.beforeApply)(ctx, {
+      target: a.attack.target,
+      by: 'he',
+      column: a.column,
+      originalDr: total,
+      caliber: def.caliber,
+      side: def.side,
+      ...(o.group && o.group.length > 1 ? { group: o.group } : {}),
+    });
   const attack = { ...a.attack, targets: capVehicles(ctx, a.attack.targets.filter((u) => ctx.state.pieces[u]?.loc.kind === 'hex'), a.column) };
   // A10.62: "To be considered fired by ordnance ... a non-Smoke FFE must have been resolved in the hex", with "enough FP ...
   // to possibly inflict at least a NMC": a broken unit it attacks is DM (an entering one too: it is attacked by that FP).
@@ -233,7 +250,7 @@ export function ffeDueNow(env: QueryEnv, id: string): boolean {
   const def = obaBattery(env, id);
   const f = batteryState(env, id).ffe;
   // A Creeping Barrage is resolved by its own steps (E12.73, E12.731).
-  if (!def || !f || f.stage === 'C' || f.resolvedAt === obaStamp(env) || f.creeping) return false;
+  if (!def || def.sporadic || !f || f.stage === 'C' || f.resolvedAt === obaStamp(env) || f.creeping) return false;
   if (env.state.phase !== 'PFPh' && env.state.phase !== 'DFPh') return false;
   // E7.62: a Mistaken Attack's FFE:2 is resolved in a fire phase of the side directing it.
   return phaseOwner(env) === obaDirector(env, def);
@@ -260,10 +277,10 @@ export function resolveFfe(ctx: Ctx, id: string, force = false) {
     return { hex, dice, locs: locs.map((loc) => ({ loc, a: ffeAttackAt(ctx, def, loc, dice, unitsAt(ctx, loc), { type: f.type }) })) };
   });
   const hexes: FfeHexRoll[] = plan.map(({ hex, dice, locs }) => {
-    const { column } = ffeColumn(ctx, def, dice[0] + dice[1] === 2, f.type);
+    const { column } = ffeColumn(ctx, def, dice[0] + dice[1] === 2, f.type,hex);
     // A hidden pillbox's Location is attacked but not shown (B30.34; A12.3).
     const publicLocs = fortLocationsKnownTo(ctx, hex, null);
-    const kd = kiaDr(ctx, ffeColumn(ctx, def, false, f.type).column);
+    const kd = kiaDr(ctx, ffeColumn(ctx, def, false, f.type,hex).column);
     return {
       hex,
       dice,
@@ -283,7 +300,7 @@ export function resolveFfe(ctx: Ctx, id: string, force = false) {
     if (hexes.find((h) => h.hex === p.hex)?.kia) obaCutLines(ctx, def.side, p.hex);
     // Wire, mines, a pillbox, a roadblock (B26.52, B28.62, B30.92, B29.5).
     const total = p.dice[0] + p.dice[1];
-    ffeHexEffects(ctx, { hex: p.hex, type: f.type, caliber: def.caliber, dr: total, column: ffeColumn(ctx, def, total === 2, f.type).column });
+    ffeHexEffects(ctx, { hex: p.hex, type: f.type, caliber: def.caliber, dr: total, column: ffeColumn(ctx, def, total === 2, f.type,p.hex).column });
     if (ctx.state.result) return;
     // B2.1: an Original KIA of a Concentrated HE FFE of ≥ 150mm (Rocket OBA's is one, C1.9) makes a shellhole.
     if (f.type === 'he' && def.caliber >= 150 && hexes.find((h) => h.hex === p.hex)?.kia) placeShellhole(ctx, p.hex, 'ffe');
@@ -328,12 +345,17 @@ function resolveSmokeFfe(ctx: Ctx, def: ObaBatteryDef, f: ObaFfe) {
   ctx.emit(OBA_FFE_FIRE_EVENT, { battery: def.id, side: def.side, at: f.at, stage: f.stage, type: f.type, area, hexes, smoke: sm.placed, barred: sm.barred, ...(sm.offboard ? { offboard: sm.offboard } : {}) });
   for (const { hex, dice } of rolls) {
     const locs = ctx.query('fire.indirectLocations', { target: hex }, [hex]);
+    if (def.assaultWp)
+      for (const loc of locs) {
+        applyFfe(ctx, def, ffeAttackAt(ctx, def, loc, dice, unitsAt(ctx, loc)), dice, {});
+        if (ctx.state.result) return;
+      }
     const units = locs.flatMap((l) => unitsAt(ctx, l));
     const ch = dice[0] + dice[1] === 2;
     if (units.length) wpNmc(ctx, locs, units, { side: def.side, source: 'ordnance', by: def.id, ...(ch ? { ch: true } : {}) });
     ctx.proc<FlushFn>(MP.flushLeaderLoss)(ctx);
     if (ctx.state.result) return;
-    wpFlame(ctx, hex, dice);
+    if (!def.assaultWp) wpFlame(ctx, hex, dice);
   }
 }
 
@@ -405,7 +427,13 @@ export function ffeEntryAttack(ctx: Ctx, units: PieceId[], loc: LocId, how: FfeE
       // C1.51 "(or cause WP NMC; see 1.71)", the resolution DR first (C3.76): an Original 2 is a CH.
       const ch = dice[0] + dice[1] === 2;
       ctx.emit(OBA_FFE_ENTER_EVENT, { battery: def.id, side: def.side, hex, loc, how, dice, column: 0, ch, drm: 0, final: dice[0] + dice[1], result: 'NMC', type });
-      wpNmc(ctx, [loc], targets, { side: def.side, source: 'ordnance', by: def.id, ...(ch ? { ch: true } : {}) });
+      if (def.assaultWp) applyFfe(ctx, def, ffeAttackAt(ctx, def, loc, dice, targets, { entry: true, moving }), dice, { entry: true });
+      wpNmc(
+        ctx,
+        [loc],
+        targets.filter((id) => ctx.state.pieces[id]?.loc.kind === 'hex'),
+        { side: def.side, source: 'ordnance', by: def.id, ...(ch ? { ch: true } : {}) },
+      );
       ctx.proc<FlushFn>(MP.flushLeaderLoss)(ctx);
       if (ctx.state.result) return;
       continue;

@@ -108,7 +108,7 @@ function routeStepCost(env: QueryEnv, p: Piece, from: HexId, to: HexId): number 
 /** The step's cost on the route as `p` stands (CE or BU), with no CE road rate taken. */
 function routeEntryCost(env: QueryEnv, p: Piece, from: HexId, to: HexId): number {
   const map = statics(env).map;
-  const c = vehicleEntryCost(env, p, from, to, { viaRoad: map.roadHexside?.(from, to) ?? false });
+  const c = vehicleEntryCost(env, p, from, to, { viaRoad: map.roadHexside?.(from, to) ?? false, knownOnly: true });
   if (!map.hex(to)) return c;
   return env.query('vehicle.stepEntryCost', { ms: routeMove(p, from, vehicle(env, p)?.mp ?? 0), to }, c);
 }
@@ -116,6 +116,7 @@ function routeEntryCost(env: QueryEnv, p: Piece, from: HexId, to: HexId): number
 /** The friendly board edges of `side` (SK4 7.10; ASLRB A20.53). */
 export function friendlyEdges(env: QueryEnv, side: SideId): string[] {
   const sc = statics(env).scenario;
+  if (sc.recallEdges?.[side]) return sc.recallEdges[side]!;
   const entered = new Set<string>();
   for (const f of sc.forces) if (f.side === side && f.setup.kind === 'enter') entered.add(f.setup.edge);
   if (entered.size) return [...entered].sort();

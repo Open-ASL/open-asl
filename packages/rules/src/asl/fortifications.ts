@@ -132,6 +132,8 @@ export interface FortificationsParams {
   side: SideId;
   /** Foxholes, as their total squad capacity (B27.1): any mix of 1S, 2S and 3S counters. */
   foxholes?: number;
+  /** Separate pools of 1S counters. A hex in overlapping sectors may use either pool. */
+  foxholeAreas?: { hexes: HexId[]; count: number }[];
   trenches?: number;
   /** Trench counters placed as an A-T Ditch (B27.56). */
   ditch?: number;
@@ -147,7 +149,16 @@ export interface FortificationsParams {
     dummies?: number;
     /** The hidden factors may be exchanged for A-T mines, three per A-T factor (B28.5). */
     at?: boolean;
+    atOnly?: boolean;
+    minAt?: number;
   };
+  /** Fixed SSR minefields are in addition to the purchased factors. */
+  fixedMines?: { hexes:HexId[]; ap:6|8|12; at:1|2|3|4|5 };
+  /** OB non-mine counters must be placed openly. */
+  open?:boolean;
+  /** Personnel of this force start in individual foxholes. */
+  entrenchedForce?:string;
+  withinByKind?: Partial<Record<FortKind, HexId[]>>;
   /** Where the counters may go: the side's setup area (default), or these hexes. */
   within?: 'setup' | HexId[];
   /** The card's name for the rule, e.g. 'SSR 3'. */
@@ -433,6 +444,10 @@ export function fortPlaceIllegal(env: QueryEnv, side: SideId, counters: FortPlac
   if (fortCounters(env).some((c) => c.side === side)) return 'The fortifications are already placed';
   const area = new Set(fortArea(env, side));
   for (const c of counters) {
+    if (p.open && c.kind !== 'mines' && c.hidden) return 'Only minefields may be recorded in secret';
+    if (c.kind === 'mines' && c.mines?.ap && p.mines?.atOnly) return 'Only A-T mines are available';
+    if (c.mines?.at && c.mines.at < (p.mines?.minAt ?? 1)) return `At least ${p.mines?.minAt} A-T factors per minefield`;
+    if (p.withinByKind?.[c.kind] && !p.withinByKind[c.kind]!.includes(c.hex)) return `${c.hex} is outside the permitted area for this fortification`;
     if (!area.has(c.hex)) return `${c.hex} is outside the area the ${p.rule ?? 'special rule'} allows`;
     const why = counterTerrainIllegal(env, c) ?? hipIllegal(env, c);
     if (why) return why;
@@ -460,6 +475,24 @@ export function fortPlaceIllegal(env: QueryEnv, side: SideId, counters: FortPlac
     if (why) return why;
   }
   const left = fortPools(env, side, counters);
+  if (p.foxholeAreas) {
+    const placed = counters.filter((c) => c.kind === 'foxhole');
+    const pools = p.foxholeAreas.map((area) => ({ ...area }));
+    // Try both assignments for an overlap. These scenarios have at most five holes.
+    function fits(i: number): boolean {
+      const c = placed[i];
+      if (!c) return true;
+      if (c.capacity !== 1) return false;
+      return pools.some((pool) => {
+        if (pool.count === 0 || !pool.hexes.includes(c.hex)) return false;
+        pool.count--;
+        const ok = fits(i + 1);
+        pool.count++;
+        return ok;
+      });
+    }
+    if (!fits(0)) return 'Place 1S foxholes within the allotment of each setup area';
+  }
   if (left.foxholes < 0) return `Only ${p.foxholes ?? 0} squad${(p.foxholes ?? 0) === 1 ? '' : 's'} of foxhole capacity (ASLRB B27.1)`;
   if (left.trenches < 0) return `Only ${p.trenches ?? 0} trench counter${(p.trenches ?? 0) === 1 ? '' : 's'}`;
   if (left.ditch < 0) return `Only ${p.ditch ?? 0} A-T Ditch counter${(p.ditch ?? 0) === 1 ? '' : 's'}`;
@@ -492,6 +525,7 @@ export function defaultFortPlacement(env: QueryEnv, side: SideId): FortPlacement
   const put = (make: (hex: HexId) => FortPlacement): boolean => {
     for (const hex of area) {
       const c = make(hex);
+      if (p.open && c.kind !== 'mines') c.hidden = false;
       if (ok(c)) {
         out.push(c);
         return true;
@@ -500,7 +534,7 @@ export function defaultFortPlacement(env: QueryEnv, side: SideId): FortPlacement
     return false;
   };
   for (let n = p.foxholes ?? 0; n > 0; ) {
-    const cap = Math.min(3, n) as 1 | 2 | 3;
+    const cap = Math.min(p.foxholeAreas ? 1 : 3, n) as 1 | 2 | 3;
     if (!put((hex) => ({ kind: 'foxhole', hex, hidden: true, capacity: cap }))) break;
     n -= cap;
   }
@@ -522,7 +556,13 @@ export function defaultFortPlacement(env: QueryEnv, side: SideId): FortPlacement
     if (!done) break;
   }
   for (const pb of p.pillboxes ?? []) if (!put((hex) => ({ kind: 'pillbox', hex, hidden: true, ca: 0, pillbox: pb }))) break;
-  for (let n = p.mines?.factors ?? 0; n >= 6; ) {
+  if (p.mines?.atOnly) {
+    for (let n = Math.floor((p.mines.factors ?? 0) / 3); n > 0; ) {
+      const at = Math.min(5, n) as NonNullable<MineFactors["at"]>;
+      if (!put((hex) => ({ kind: 'mines', hex, hidden: true, mines: { at } }))) break;
+      n -= at;
+    }
+  } else for (let n = p.mines?.factors ?? 0; n >= 6; ) {
     const ap = (n >= 12 ? 12 : n >= 8 ? 8 : 6) as 6 | 8 | 12;
     if (!put((hex) => ({ kind: 'mines', hex, hidden: true, mines: { ap } }))) break;
     n -= ap;
@@ -607,10 +647,24 @@ export function fortSetupIllegal(env: QueryEnv, side: SideId, action: SetupActio
 const revealer = (env: QueryEnv, p: Piece, enemy: SideId) =>
   p.side === enemy && p.loc.kind === 'hex' && ((!!(mmc(env, p) || smc(env, p)) && isGoodOrder(env, p)) || (isVehicleDef(defOf(env, p)) && p.tags['wreck'] !== true));
 
+// G.2/G.4 and AP2 SSR 3. The rule applies by terrain, independently of the presence of hidden units.
+export function jungleHip(env:QueryEnv,hex:HexId){
+  const sc=statics(env).scenario;
+  const t=terrainOf(env,hex).id;
+  if(sc.ruleset==='full-asl' && ['jungle','jungle-light','kunai','bamboo','hemp'].includes(t))return true;
+  const board=sc.ssr.find(s=>s.module==='forward-defense')?.params?.['hipBoard'];
+  return !!board && statics(env).map.hex(hex)?.board===board && concealmentTerrainAt(env,hex);
+}
+
 /** Whether a Good Order enemy ground unit has a LOS to the counter's Location: within 16 hexes in Concealment Terrain, at any range elsewhere (A12.33). */
 export function seenByEnemy(env: QueryEnv, c: FortRecord): boolean {
   const map = statics(env).map;
   const enemy = otherSide(env.state, c.side);
+  if(c.kind!=='mines' && jungleHip(env,c.hex)) {
+    if(!unitsAt(env,c.hex,enemy).some(p=>revealer(env,p,enemy)))return false;
+    const occupants=unitsAt(env,c.hex,c.side).filter(p=>isPersonnelDef(defOf(env,p)));
+    return !['foxhole','trench'].includes(c.kind)||!occupants.length||occupants.some(p=>!p.tags[T2.hip]);
+  }
   const concealing = concealmentTerrainAt(env, c.hex);
   // A Good Order enemy ground unit in the counter's own hex sees its Location; a broken one (or a wreck) does not.
   if (unitsAt(env, c.hex, enemy).some((u) => revealer(env, u, enemy))) return true;
@@ -965,6 +1019,28 @@ export const fortificationsModule: RuleModule = {
       next?.(ctx, action, decision);
       const side = decision.owner;
       const beneath = new Set(action.beneath ?? []);
+      const rules = fortificationsParams(ctx,side);
+      const extra:FortRecord[] = [];
+      const belt = rules?.fixedMines;
+      if (belt && !fortCounters(ctx).some(c => c.id === side+'.belt1')) {
+        for (const [i,hex] of belt.hexes.entries()) extra.push({
+          id:side+'.belt'+(i+1),kind:'mines',hex,side,hidden:false,revealed:true,
+          mines:{ap:belt.ap,at:belt.at,known:true,strengthRevealed:true}
+        });
+      }
+      if (rules?.entrenchedForce) {
+        const foxholes = new Set<HexId>();
+        for (const [id,loc] of Object.entries(action.placements)) {
+          const unit = ctx.state.pieces[id];
+          if (!unit || !isPersonnelDef(defOf(ctx,unit)) || statics(ctx).scenario.forces[Number(unit.tags['force'])]?.id !== rules.entrenchedForce) continue;
+          const hex = hexOfLoc(loc);
+          beneath.add(id);
+          if (foxholes.has(hex)) continue;
+          foxholes.add(hex);
+          extra.push({id:side+'.outpost'+foxholes.size,kind:'foxhole',hex,side,capacity:1,hidden:!!action.hidden?.includes(id) || !!unit.tags[T2.hip]});
+        }
+      }
+      if (extra.length) ctx.emit('asl.fort.placed',{side,counters:extra});
       for (const [id, loc] of Object.entries(action.placements).sort()) {
         const u = ctx.state.pieces[id];
         if (!u || u.loc.kind !== 'hex') continue;

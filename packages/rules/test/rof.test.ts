@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, Ctx, Engine, GameState, RuleModule } from '@asl/engine';
 import { FP, aslCoreModules, piecesModule, sk2CoreModules, sk3CoreModules, turnModule, fireMarker, moveState, rofChoices, rofDeclineResidual, shownFireMarker, type FireDeclaration, type FireMode, type ResolveFireFn } from '../src';
-import { GE_VS_BR, RU_VS_GE, act, makeEngine } from './fixtures';
+import { GE_VS_BR, RU_VS_GE, act, makeEngine, playTo } from './fixtures';
 import { sk1CoreModules } from '../src/sk1';
 
 /** Test-only action: resolve a fire declaration in a given mode. */
@@ -406,6 +406,34 @@ describe('Keeping ROF or leaving Residual FP (SK1 3.3.1)', () => {
 });
 
 describe('leader direction of ROF shots', () => {
+  it('A7.53: directing the squad alone does not let the leader join a separate MMG attack on a later ROF shot', () => {
+    const { engine, state } = makeEngine({
+      scenario: RU_VS_GE,
+      startPhase: 'PFPh',
+      dice: [6, 5, 6, 1, 6, 5],
+      pieces: [
+        { id: 'one', def: 'ge.467', side: 'ge', hex: 'yM6' },
+        { id: 'two', def: 'ge.467', side: 'ge', hex: 'yO7' },
+        { id: 'squad', def: 'ru.447', side: 'ru', hex: 'yM8' },
+        { id: 'mg', def: 'ru.MMG', side: 'ru', heldBy: 'squad' },
+        { id: 'leader', def: 'ru.L91', side: 'ru', hex: 'yM8' },
+      ],
+    });
+    const first = act(engine, state, { type: 'fire', decl: { units: ['squad'], sw: [], target: 'yM6', directors: ['leader'] } });
+    const mg = { units: [], sw: ['mg'], target: 'yO7' };
+    const second = act(engine, first.state, { type: 'fire', decl: mg });
+    expect(second.state.pieces['mg']!.tags['rofFired']).toBe('prep');
+    const shot = { type: 'fire', side: 'ru', decisionId: engine.currentDecision(second.state)!.id, decl: mg };
+    expect(engine.validate(second.state, shot)).toBeNull();
+    expect(engine.validate(second.state, { ...shot, decl: { ...mg, directors: ['leader'] } })).toMatch(/already directed/);
+    const offered = engine.legalActions(second.state, 'ru', ['fire']).map((a) => a['decl'] as FireDeclaration);
+    expect(offered.some((d) => d.sw.includes('mg'))).toBe(true);
+    expect(offered.some((d) => d.sw.includes('mg') && d.directors?.includes('leader'))).toBe(false);
+    const next = playTo(engine, second.state, 'ge', 'DFPh');
+    expect(next.attacker).toBe('ge');
+    expect(engine.validate(next, { ...shot, decisionId: engine.currentDecision(next)!.id, decl: { ...mg, directors: ['leader'] } })).toBeNull();
+  });
+
   // A leader directs his HMG's next shot after it kept ROF (this was once refused). He may use his
   // leadership again in the phase "to direct ROF" (SK1 1.2.1; ASLRB A10.7 "Multiple ROF").
   it('a leader who directed the squad and its MG directs the MG again on the ROF it kept', () => {

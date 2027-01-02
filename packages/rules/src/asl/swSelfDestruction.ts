@@ -1,5 +1,5 @@
 import type { Action, Ctx, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
-import { byId, defOf, isFixedWeapon, isVehicleDef, swHeldBy } from '../common/pieces';
+import { byId, defOf, statics, isFixedWeapon, isVehicleDef, swHeldBy } from '../common/pieces';
 import { adjacentLocs, locOf } from '../common/location';
 import { PHASE_DECISION, askPhaseOwner } from '../common/turn';
 import { knownEnemyAt } from '../sk1/known';
@@ -54,6 +54,12 @@ function possessorOf(env: QueryEnv, w: Piece): Piece | null {
  * or null (A9.73).
  */
 export function selfDestructIllegal(env: QueryEnv, weaponId: PieceId, side: SideId, kind: 'destroy' | 'malfunction'): string | null {
+  if (
+    statics(env).scenario.ssr.some(
+      (s) => s.module === 'preserve-weapons' && s.params?.['side'] === side && env.state.turn < Number(s.params?.['until']),
+    )
+  )
+    return 'No deliberate weapon loss before turn 3.';
   const what = kind === 'destroy' ? 'destroyed' : 'deliberately malfunctioned';
   if (env.state.phase !== 'PFPh' && env.state.phase !== 'DFPh') return `A weapon is ${what} only in the PFPh or DFPh (ASLRB A9.73)`;
   const w = env.state.pieces[weaponId];

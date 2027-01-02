@@ -22,15 +22,3 @@ export function insetSharedCorners(controls: HexControl[], pointOf: (hex: HexCon
   }
   return controls.map((c) => (c.corner !== undefined && (count.get(key(c))?.size ?? 0) > 1 ? { ...c, inset: SHARED_CORNER_INSET } : c));
 }
-
-/**
- * Where a corner handle's `tag` goes, as an offset from the handle's centre in view pixels. `off` is the corner's offset
- * from its hex's centre, `r` the dot's radius, `w` the tag's width and `k` one screen pixel. A handle on its corner has its
- * tag out beyond the corner. A handle drawn in from a shared corner (`inset`) has it further in toward its own hex instead:
- * out beyond the corner it would lie over the other hex's handle on that corner.
- */
-export function cornerTagOffset(c: Pick<HexControl, 'inset'>, off: { x: number; y: number }, r: number, w: number, k: number): { x: number; y: number } {
-  const len = Math.hypot(off.x, off.y) || 1;
-  const dir = c.inset ? -1 : 1;
-  return { x: (dir * off.x * (r + 6 * k + w / 2)) / len, y: (dir * off.y * (r + 10 * k)) / len };
-}

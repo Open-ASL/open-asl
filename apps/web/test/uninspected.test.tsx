@@ -7,6 +7,7 @@ import { aslCoreModules, piecesModule, redactState, sk2CoreModules, sk3CoreModul
 import { sk1CoreModules } from '../../../packages/rules/src/sk1';
 import { makeEngine } from '../../../packages/rules/test/fixtures';
 import { fixtureActions, newGame, scenarioById } from '@asl/content';
+import { blankCounterSizes } from '../src/board/BoardView';
 import { StackPeek } from '../src/board/StackPeek';
 import { personnelStack } from '../src/board/stacking';
 import { uninspectedChip, uninspectedTops } from '../src/board/uninspected';
@@ -58,6 +59,18 @@ function game() {
 }
 
 describe('an uninspected enemy stack in the app (A12.16)', () => {
+  it('shows the physical 5/8" counter under an uninspected stack on the board and card (A12.16)', () => {
+    const { engine, state } = game();
+    const ge = redactState(engine, state, 'ge');
+    const p = ge.pieces['?u:ru:zK5']!;
+    expect(blankCounterSizes(p, true)).toEqual([48, 48]);
+    const mixed = { ...p, tags: { ...p.tags, bigCounters: 1 } };
+    expect(blankCounterSizes(mixed, true)).toEqual([60, 48]);
+    const env = engine.env({ ...ge, pieces: { ...ge.pieces, [p.id]: mixed } });
+    const card = render(createElement(StackPeek, { env, hex: 'zK5', at: { x: 10, y: 10 }, bounds: { w: 800, h: 600 } }));
+    expect(card).toContain('1 × 5/8″');
+  });
+
   it('the board draws the top counter on blank counters, with a closed-eye chip giving the height', () => {
     const { engine, state } = game();
     const ge = redactState(engine, state, 'ge');

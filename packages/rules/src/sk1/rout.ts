@@ -1,3 +1,4 @@
+import { rowhouseVertices } from '../common/rowhouse';
 import { stackCap } from './movement';
 import type { Action, Ctx, Decision, HexId, Piece, PieceId, QueryEnv, RuleModule, SideId } from '@asl/engine';
 import { byId, hexOf, otherSide, personnelAt, ruleRef, statics, swHeldBy } from '../common/pieces';
@@ -161,7 +162,7 @@ export type RoutAction =
    * unit's own hex (the stairs) or the same floor of an adjacent hex of its building (see `stairStepCheck`).
    * `openGround` (full ASL): into a shellhole hex at the Open Ground cost, open to Interdiction there (ASLRB B2.4).
    */
-  | (Action & { type: 'rout.step'; unit: PieceId; to: LocId; lowCrawl?: boolean; leaders?: PieceId[]; woods?: boolean; beneath?: true; openGround?: true })
+  | (Action & { type: 'rout.step'; unit: PieceId; to: LocId; rowhouseVertex?: number; lowCrawl?: boolean; leaders?: PieceId[]; woods?: boolean; beneath?: true; openGround?: true })
   /** Full ASL: designate the rout's destination (ASLRB A10.51), before its first step or after a re-figure. */
   | (Action & { type: 'rout.designate'; unit: PieceId; to: LocId })
   /** End the rout in a hex it may end in (a legal shelter) rather than going on into another shelter hex. */
@@ -495,7 +496,10 @@ const knownEnemyHexes = (env: QueryEnv, side: SideId, node: LocId) => enemyHexes
 function inStartBuilding(env: QueryEnv, start: LocId, node: LocId): boolean {
   const map = statics(env).map;
   if (special(env, start) || special(env, node)) return false;
-  const b = map.hex(hexOfLoc(start))?.buildingId;
+  const origin = hexOfLoc(start);
+  // B23.71. Even connected hexes of a Rowhouse are separate rout destinations.
+  if (origin !== hexOfLoc(node) && map.neighbors(origin).some(h => map.hexside?.(origin, h)?.some(s => s.kind === 'rowhouse'))) return false;
+  const b = map.hex(origin)?.buildingId;
   return !!b && map.hex(hexOfLoc(node))?.buildingId === b;
 }
 
@@ -759,8 +763,9 @@ function planShelters(env: QueryEnv, unitId: PieceId, o: { start: LocId; from: L
   // "No further away from a Known Enemy Unit than its starting hex" (SK1 3.6): from any one of them. A shelter must be
   // made for only when it takes the unit farther from them all (ASLRB A10.51 examples: "no farther away from a Known
   // enemy unit than its present position"; "farther away from all KEUs").
+  // With no Known enemy there is no such comparison, so the nearest shelter still binds.
   const ignorable = (h: LocId) =>
-    inStartBuilding(env, start, h) || (o.alsoIgnore !== undefined && inStartBuilding(env, o.alsoIgnore, h)) || seen.size === 0 || [...seen].some((e) => nodeDistance(env, h, e) <= nodeDistance(env, start, e));
+    inStartBuilding(env, start, h) || (o.alsoIgnore !== undefined && inStartBuilding(env, o.alsoIgnore, h)) || [...seen].some((e) => nodeDistance(env, h, e) <= nodeDistance(env, start, e));
   const destinations = new Set<LocId>();
   if (shelters.length === 0) {
     for (const h of cost.keys()) if (h !== from && h !== start && !endsBesideEnemy(env, side, h)) destinations.add(h);
@@ -1657,7 +1662,13 @@ export const routModule: RuleModule = {
         if (!st || env.state.phase !== 'RtPh') return [];
         return eligibleRouters(env, st).flatMap((u) => stepOptions(env, st, u.id));
       },
-      validate: (env, a) => stepActionIllegal(env, a),
+      validate(env, a) {
+        const why = stepActionIllegal(env, a);
+        if (why || a.rowhouseVertex === undefined) return why;
+        const from = nodeOf(env, pieceOf(env, a.unit))!;
+        return rowhouseVertices(env, from, a.to).some((c) => c.vertex === a.rowhouseVertex)
+          ? null : 'Select a corner of the Rowhouse wall (ASLRB B23.71)';
+      },
       resolve(ctx, a) {
         const st = routState(ctx)!;
         let act = st.active?.unit === a.unit ? st.active : beginRout(ctx, a.unit, a.leaders ?? []);
@@ -1667,7 +1678,7 @@ export const routModule: RuleModule = {
         const cost = typeof costOrWhy === 'string' ? 0 : costOrWhy;
         const diverted = !!a.beneath && !!act.way && levelOfLoc(a.to) === 0 && interdicted(ctx, v.side, a.to, v.at).length > 0;
         const stairs = hexOfLoc(a.to) === hexOfLoc(v.at) && levelOfLoc(a.to) !== levelOfLoc(v.at);
-        const r = enterHex(ctx, act, a.to, cost, !!a.lowCrawl, true, !stairs && !a.woods && woodsRoadStep(ctx, v.at, hexOfLoc(a.to)), !!a.beneath, diverted, !!a.openGround);
+        const r = enterHex(ctx, act, a.to, cost, !!a.lowCrawl, true, !stairs && !a.woods && woodsRoadStep(ctx, v.at, hexOfLoc(a.to)), !!a.beneath, diverted, !!a.openGround, a.rowhouseVertex);
         act = r.act;
         let over = r.over;
         if (!over) {
@@ -1894,7 +1905,7 @@ function finishSide(ctx: Ctx) {
   }
 }
 
-function reAsk(ctx: Ctx) {
+export function reAsk(ctx: Ctx) {
   ctx.popDecision();
   const st = routState(ctx)!;
   if (eligibleRouters(ctx, st).length > 0) askPhaseOwner(ctx, st.side);
@@ -2000,12 +2011,31 @@ function recordDesignation(ctx: Ctx, act: ActiveRout): ActiveRout {
  * Low Crawl, a pin, the unit's loss, or a hex it turns out it cannot enter (SK2 HIP). `diverted` (full ASL): beneath an
  * entrenchment where Interdiction could have fallen, which may end the rout short of its destination (ASLRB A10.51).
  */
-function enterHex(ctx: Ctx, act: ActiveRout, toLoc: LocId, cost: number, lowCrawl: boolean, record = true, onRoad = false, beneath = false, diverted = false, openGround = false): { act: ActiveRout; over: boolean; alive: boolean } {
+function enterHex(ctx: Ctx, act: ActiveRout, toLoc: LocId, cost: number, lowCrawl: boolean, record = true, onRoad = false, beneath = false, diverted = false, openGround = false, rowhouseVertex?: number): { act: ActiveRout; over: boolean; alive: boolean } {
   const side = pieceOf(ctx, act.unit).side;
   const from = nodeOf(ctx, pieceOf(ctx, act.unit))!;
   const to = toLoc;
   // A Location that turns out to hold a hidden enemy (SK2 HIP) ends the rout there.
   if (!ctx.proc<RoutEnterFn>(ROUT_ENTER)(ctx, act.unit, to)) return { act, over: true, alive: ctx.state.pieces[act.unit]?.loc.kind === 'hex' };
+  // At the bypass corner the router is still in the house it is leaving.
+  const corner = rowhouseVertex ?? rowhouseVertices(ctx, from, toLoc)[0]?.vertex;
+  if (corner !== undefined && !lowCrawl && isBroken(pieceOf(ctx, act.unit))) {
+    const by = interdictors(ctx, side, hexOfLoc(from)).filter((e) => {
+      const los = ctx.query('los.trace', { from: locOf(ctx.state, e)!, to: from, toAt: { vertex: corner } },
+        { clear: true, hindrance: 0, parts: [] });
+      return los.clear && !los.hindrance;
+    });
+    if (by.length) {
+      const lead = Math.min(0, ...act.escort.map((l) => ctx.query('unit.leadership', { unit: l, for: act.unit }, smc(ctx, pieceOf(ctx, l))!.leadership)));
+      const outcome = interdictionCheck(ctx, act.unit, lead);
+      if (outcome !== 'passed') {
+        if (outcome !== 'pinned') for (const l of act.escort) {
+          if (ctx.state.pieces[l]?.loc.kind === 'hex') eliminate(ctx, l, 'routing leader: interdiction MC failed');
+        }
+        return { act, over: true, alive: ctx.state.pieces[act.unit]?.loc.kind === 'hex' };
+      }
+    }
+  }
   // Full ASL: an escort a rule stopped before the step (ASLRB B28.412: broken or pinned by a minefield's exit attack) stays.
   const now = record ? routState(ctx)?.active : undefined;
   if (now?.unit === act.unit && now.escort.length !== act.escort.length) act = { ...act, escort: now.escort };

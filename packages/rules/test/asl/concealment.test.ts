@@ -4,7 +4,7 @@ import { CZ_DEF, CZ_DEF_ID, aslConcealmentModules, aslCoreModules, caseKPerUnit,
 import { sk1CoreModules } from '../../src/sk1';
 import { sk2CoreModules } from '../../src/sk2';
 import { sk3CoreModules } from '../../src/sk3';
-import { act, makeEngine, type PieceSpec } from '../fixtures';
+import { act, makeEngine, playTo, type PieceSpec } from '../fixtures';
 import { testFire } from './helpers';
 
 const ASL: RuleModule[] = [piecesModule, turnModule, ...sk1CoreModules, ...sk2CoreModules, ...sk3CoreModules, ...aslCoreModules, ...aslConcealmentModules, testFire];
@@ -70,6 +70,64 @@ describe('A12.11 "?" counters and Dummies: the stack arithmetic', () => {
     expect(why(['d1', 'd2'])).toBeNull();
     expect(why(['q1'])).toMatch(/keep their "\?"/);
     expect(why(['r1', 'q1'])).toBeNull();
+  });
+
+  it('A12.11: three concealed squads moving separately take their own "?" even when the step names only the squad', () => {
+    const units = ['a', 'b', 'c'];
+    const { engine, state } = bed([
+      ...units.map((id) => ({ id, def: 'ru.447', side: 'ru', hex: 'zK5', tags: { concealed: true } })),
+      cz('q', 'ru', 'zK5'),
+      { id: 'g', def: 'ge.467', side: 'ge', hex: 'zGG10' },
+    ], { phase: 'MPh' });
+    let s = state;
+    for (const [i, id] of units.entries()) {
+      s = act(engine, s, { type: 'move.start', units: [id] }).state;
+      s = act(engine, s, { type: 'move.step', units: [id], to: 'zK6' }).state;
+      expect(czAt(engine.env(s), 'zK5', 'ru')).toHaveLength(i < 2 ? 1 : 0);
+      expect(s.ext['sk1.move.waiting'] ?? []).toEqual([]);
+      while (engine.currentDecision(s)?.kind === 'firstFire') s = act(engine, s, { type: 'defPass' }).state;
+      s = act(engine, s, { type: 'move.end' }).state;
+      while (engine.currentDecision(s)?.kind === 'firstFire') s = act(engine, s, { type: 'defPass' }).state;
+      expect(czAt(engine.env(s), 'zK6', 'ru')).toHaveLength(1);
+    }
+    expect(redactState(engine, s, 'ge').pieces['?:ru:zK5']).toBeUndefined();
+    expect(czHeight(engine.env(s), 'zK6', 'ru')).toBe(4);
+    s = playTo(engine, s, 'ru', 'MPh');
+    expect(s.turn).toBe(state.turn + 1);
+    expect(czAt(engine.env(s), 'zK5', 'ru')).toHaveLength(0);
+    s = act(engine, s, { type: 'move.start', units }).state;
+    s = act(engine, s, { type: 'move.step', units, to: 'zK5' }).state;
+    expect(czHeight(engine.env(s), 'zK5', 'ru')).toBe(4);
+    expect(czAt(engine.env(s), 'zK6', 'ru')).toHaveLength(0);
+  });
+
+  it('taking back a split removes just its temporary "?", and a lone covering counter cannot wait or stop by itself', () => {
+    const { engine, state } = bed([
+      { id: 'a', def: 'ru.447', side: 'ru', hex: 'zK5', tags: { concealed: true } },
+      { id: 'b', def: 'ru.447', side: 'ru', hex: 'zK5', tags: { concealed: true } },
+      cz('q', 'ru', 'zK5'),
+    ], { phase: 'MPh' });
+    const moving = act(engine, state, { type: 'move.start', units: ['a'] }).state;
+    const back = act(engine, moving, { type: 'move.cancel' }).state;
+    expect(czAt(engine.env(back), 'zK5', 'ru').map((p) => p.id)).toEqual(['q']);
+    const whole = act(engine, back, { type: 'move.start', units: ['a', 'b'] }).state;
+    for (const type of ['move.split', 'move.stopUnits']) {
+      expect(engine.validate(whole, { type, units: ['q'], side: 'ru', decisionId: engine.currentDecision(whole)!.id })).toMatch(/A12\.11/);
+    }
+    const decisionId = engine.currentDecision(whole)!.id;
+    expect(engine.validate(whole, { type: 'move.step', units: ['q'], to: 'zK6', side: 'ru', decisionId })).toMatch(/A12\.11/);
+    expect(engine.validate(whole, { type: 'move.split', units: ['a', 'b'], side: 'ru', decisionId })).toMatch(/A12\.11/);
+    expect(engine.validate(whole, { type: 'move.stopUnits', units: ['a', 'b'], side: 'ru', decisionId })).toBeNull();
+    const putBack = act(engine, whole, { type: 'move.cancel' }).state;
+    expect(czAt(engine.env(putBack), 'zK5', 'ru').map((p) => p.id)).toEqual(['q']);
+  });
+
+  it('canceling a Dummy split preserves all three original counters (A12.11)', () => {
+    const ids = ['d1', 'd2', 'd3'];
+    const { engine, state } = bed(ids.map((id) => cz(id, 'ru', 'zK5')), { phase: 'MPh' });
+    const moving = act(engine, state, { type: 'move.start', units: ['d3'] }).state;
+    const back = act(engine, moving, { type: 'move.cancel' }).state;
+    expect(czAt(engine.env(back), 'zK5', 'ru').map((p) => p.id).sort()).toEqual(ids);
   });
 
   it('a Dummy split 3 into 2 + 2: the moving part gets its own newly created "?" (A12.11; Q&A)', () => {
@@ -390,5 +448,46 @@ describe('a modified client naming a "?" it was never shown', () => {
     const made = Object.keys(s.pieces).filter((id) => id.startsWith('ru.cz.'));
     expect(made).toHaveLength(1);
     expect(made[0]).toMatch(/^ru\.cz\.1\.[0-9a-f]{8}$/);
+  });
+});
+
+describe('A12.14: stripping a moving stack before Defensive First Fire', () => {
+  it.each(['real', 'dummy', 'assault'])('offers the defender the same choice with the mover IDs hidden (%s)', (kind) => {
+    const dummy = kind === 'dummy';
+    const { engine, state } = bed([
+      dummy ? cz('mover', 'ru', 'zK5') : { id: 'mover', def: 'ru.447', side: 'ru', hex: 'zK5', tags: { concealed: true } },
+      cz('cover', 'ru', 'zK5'),
+      { id: 'watcher', def: 'ge.467', side: 'ge', hex: 'zK7', tags: { concealed: true } },
+      cz('watch', 'ge', 'zK7'),
+    ], { phase: 'MPh', dice: [6, 5, 6, 5, 6, 5], terrain: { zK5: { terrain: 'open' }, zK6: { terrain: 'woods' }, zK7: { terrain: 'woods' } } });
+    const units = dummy ? ['mover', 'cover'] : ['mover'];
+    const moving = act(engine, state, { type: 'move.start', units, assault: kind === 'assault' }).state;
+    const s = act(engine, moving, { type: 'move.step', units, to: 'zK6' }).state;
+    expect(engine.currentDecision(s)?.kind).toBe('firstFire');
+    const defender = redactState(engine, s, 'ge');
+    expect(defender.pieces['mover']).toBeUndefined();
+    const offers = (view: GameState) => engine.legalActions(view, 'ge').some((a) => a.type === 'cz.strip');
+    expect(offers(s)).toBe(kind !== 'assault');
+    expect(offers(defender)).toBe(offers(s));
+    expect(offers(redactState(engine, s, null))).toBe(false);
+    if (kind === 'assault') return;
+    const action = engine.legalActions(defender, 'ge', ['cz.strip'])[0]!;
+    expect(engine.validate(defender, action)).toBeNull();
+    const stripped = engine.submit(s, action);
+    expect(events(stripped, 'asl.cz.shown')).toHaveLength(1);
+    expect(stripped.state.pieces['watcher']!.tags['concealed']).toBe(true);
+    if (dummy) expect(czAt(engine.env(stripped.state), 'zK6', 'ru')).toHaveLength(0);
+    else expect(stripped.state.pieces['mover']!.tags['concealed']).not.toBe(true);
+    expect(offers(redactState(engine, stripped.state, 'ge'))).toBe(false);
+    if (!dummy) {
+      const fired = act(engine, stripped.state, { type: 'defFire', decl: { units: ['watcher'], sw: [], target: 'zK6' } });
+      const attack = events(fired, 'sk1.fire.attack')[0]!;
+      expect(attack['fp']).toBe(8);
+      expect(attack['area']).toBeUndefined();
+      const next = playTo(engine, fired.state, 'ge', 'MPh', (s, d) =>
+        engine.legalActions(s, d.owner, ['move.end'])[0] ?? null);
+      expect([next.attacker, next.phase]).toEqual(['ge', 'MPh']);
+      expect(engine.legalActions(next, 'ge', ['move.start'])).toContainEqual(expect.objectContaining({ units: ['watcher'] }));
+    }
   });
 });

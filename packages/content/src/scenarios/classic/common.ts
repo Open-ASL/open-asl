@@ -33,7 +33,7 @@ export function wholeHexes(board: string): HexId[] {
 /** The map a card's boards make (for its edges, distances and road hexes). */
 export function cardMap(boards: ScenarioDef['boards'], compass?: ScenarioDef['compass']) {
   return buildMap(
-    boards.map((b) => ({ board: b.board, x: Number(b.position.split(',')[0]), y: Number(b.position.split(',')[1]), ...(b.columns ? { columns: b.columns } : {}), ...(b.rows ? { rows: b.rows } : {}), ...(b.rotation ? { rotation: b.rotation } : {}) })),
+    boards.map((b) => ({ board: b.board, ...(b.shape ? { shape: b.shape } : {}), x: Number(b.position.split(',')[0]), y: Number(b.position.split(',')[1]), ...(b.columns ? { columns: b.columns } : {}), ...(b.rows ? { rows: b.rows } : {}), ...(b.rotation ? { rotation: b.rotation } : {}) })),
     { los: 'grid', ...(compass ? { compass } : {}) },
   );
 }

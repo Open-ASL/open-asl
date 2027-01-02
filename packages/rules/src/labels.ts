@@ -12,7 +12,7 @@ import { forcePieceIds } from './sk1/scenario';
 
 const SUPERSCRIPT: Record<number, string> = { 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵' };
 
-export const NATION: Record<string, string> = { ge: 'German', ru: 'Russian', am: 'American', br: 'British', al: 'Allied Minor', it: 'Italian', ax: 'Axis Minor', ja: 'Japanese', ch: 'Chinese', fr: 'French', fi: 'Finnish' };
+export const NATION: Record<string, string> = { ge: 'German', ru: 'Russian', am: 'American', br: 'British', al: 'Allied Minor', it: 'Italian', ax: 'Axis Minor', ja: 'Japanese', ch: 'Chinese', fr: 'French', fi: 'Finnish', pa: 'Partisan' };
 const NAT_RE = Object.keys(NATION).join('|');
 
 /** The name of a counter nationality the way the scenario card uses it (its Allied Minor counters may be "Greek"). */
@@ -88,6 +88,7 @@ const LEADER_NAMES = new Map<string, readonly string[]>([
   ['am.L92', ['Hagan']],
   ['br.L80', ['Ambrose']],
   ['br.L91', ['Sgt Reddell']],
+  ['ch.L91', ['Lt. Soong']],
   ['ge.L70', ['Wily']],
   ['ge.L81', ['Xavier']],
   ['ge.L91', ['Marell', 'Obl Stuwahrt']],

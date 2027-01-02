@@ -762,17 +762,15 @@ export const game = {
     'この攻撃には指揮DRMの代わりにヒーローの-1が適用されます (ASLRB A15.21, A15.24)。クリックすると指揮DRMに切り替えます',
   'game.heatOfBattle.chipLeadershipHint':
     'この攻撃には彼の指揮DRMが適用されます。クリックするとヒーローの-1に切り替えます: ヒーローのleaderは両方を合わせられません (ASLRB A15.21, A15.24)',
-  'game.prisoners.takes': '{guard}: {units}を捕虜にする。監視容量 {used}/{capacity} US# (A20.51)',
-  'game.prisoners.noRoom':
-    '{guard}: どれを収容する余裕もありません。監視容量 {used}/{capacity} US# (A20.51)',
-  'game.prisoners.clickAccept': '{text}。クリックで降伏を受け入れます (A20.21)。',
+  'game.prisoners.takes': '{guard}が{units}を監視します。',
+  'game.prisoners.clickAccept': 'クリックして{guard}で受け入れます。',
+  'game.prisoners.chooseGuard': 'クリックして監視部隊を選びます。',
   'game.prisoners.enemy': '敵',
-  'game.prisoners.refuse': '拒否: 助命拒否 (A20.3)',
-  'game.prisoners.refuseHint':
-    'スタックは除去され、{enemy}のユニットは今後統制喪失であっても、RtPhの方法であなたに降伏することは決してありません (A20.3)',
-  'game.prisoners.free': '非武装として解放: {unit}',
-  'game.prisoners.freeHint':
-    '収容できる監視役がいません: そのLocationで非武装ユニットとして解放されます (A20.21, A20.51)',
+  'game.prisoners.refuse': '降伏を拒否',
+  'game.prisoners.refuseTitle': '降伏を拒否しますか？',
+  'game.prisoners.refuseHint': '拒否すると降伏する部隊は除去され、「助命拒否」が適用されます。ゲーム終了まで、{enemy}側の部隊は潰走中にあなたに降伏しなくなります。',
+  'game.prisoners.free': '{unit}を非武装で解放',
+  'game.prisoners.freeHint': '引き受けられる監視部隊がいないため、この部隊は非武装でそのヘクスに残ります。',
   'game.prisoners.guard': '監視役: {guard} · 余裕 {room} US#',
   'game.prisoners.guardAsNow': '監視役: {guard} (現状) · 余裕 {room} US#',
   'game.prisoners.guardHint':
@@ -1385,8 +1383,9 @@ export const game = {
   'game.humanWave.stays': '{unit}: このインパルスは留まる',
   'game.humanWave.drop': '{unit}: {sw}を捨てる',
   'game.humanWave.dropHint': 'SWを捨てるのにMFは不要: どのインパルス中でも可能です (ASLRB D14.31)',
-  'game.humanWave.fireHere': '今この人海突撃Locationを射撃',
-  'game.humanWave.turnTo': '先に{hex}へ。離れたLocationはその後に再び回ってきます (ASLRB D14.32)',
+  'game.humanWave.fireHere': '目標を{hex}に変更',
+  'game.humanWave.turnTo':
+    'まず{hex}に切り替えてから攻撃を選択します。切り替えだけでは射撃しません。その後、元のLocationに戻ります (ASLRB D14.32)',
   'game.humanWave.inTurnHint':
     '{hex}は順番に回ってきます: すでに離れた、または戻ったLocationには再び移りません (ASLRB D14.32)',
   'game.humanWave.inTurn': '{hex}は順番に回ってきます (ASLRB D14.32)',

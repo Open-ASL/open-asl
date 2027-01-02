@@ -18,7 +18,7 @@ import { isSaPiece } from './secondaryArmament';
  *   purchases": the `gyrostabilizers` SSR names a side and (optionally) the counters; only a counter with the "G"
  *   (`VehicleDef.gyro`) is ever Stabilized. Q&A [K33] to D11.1: secret only if the SSR says so (`secret`), revealed when
  *   first used. The record is per vehicle (`asl.gyro`), the enemy's view of a secret one is empty until it is revealed.
- *   The optional availability dr (H1.42) is not built.
+ *   A card may specify the availability dr threshold from H1.42.
  * - U.S. Vehicle Note 7 (M3 Medium): "The MA and the SA both have Gyrostabilizer benefits or neither does": the SA of a
  *   Stabilized vehicle is Stabilized too.
  * - D11.11 "A stopped Stabilized Gun using Bounding First Fire uses the Case C To Hit DRM (C5.3) but as a 'Case B + 1' DRM"
@@ -48,6 +48,8 @@ export interface GyroParams {
   secret?: boolean;
   /** Footnote 12: the Multiple ROF of each Stabilized Gun is one less. */
   rofMinusOne?: boolean;
+  /** H1.42 availability, rolled separately for each eligible vehicle. */
+  availability?: number;
   /** The card's name for the rule, e.g. 'SSR 4'. */
   rule?: string;
 }
@@ -133,6 +135,7 @@ export const aslGyroModule: RuleModule = {
         const d = vehicle(ctx, p);
         if (!d?.gyro || recordOf(ctx)[p.id]) return;
         const rule = paramsOf(ctx).find((q) => q.side === p.side && (!q.defs || q.defs.includes(p.defId)));
+        if (rule?.availability !== undefined && ctx.roll('Gyrostabilizer availability (H1.42)', 1).dice[0]! > rule.availability) return;
         if (rule) ctx.emit(GYRO_FITTED_EVENT, { vehicle: p.id, side: p.side, ...(rule.secret ? { secret: true } : {}) });
       },
     });

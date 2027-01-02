@@ -5,6 +5,7 @@ import { SETUP_PLACED, type SetupAction, type SetupPlacedFn } from '../sk1/scena
 import { mmc, pieceOf, smc } from '../sk1/status';
 import { isWreck, vehicle } from '../sk3/status';
 import { isWoodsRoad, terrainOf } from '../sk1/terrain';
+import { cycleLoadIllegal } from './cycles';
 import { isCarrier } from './carriers';
 import { isArmoredCupola } from './dugIn';
 import { ppCapacity } from './passengers';
@@ -36,6 +37,22 @@ export type AboardSetupAction = SetupAction & {
  * Vehicles whose Vehicle Note gives them a HS Passenger at the start of play (German Vehicle Note 58), by def: that HS's def
  * first, then the HS an SSR may name instead ("or per SSR": a SS 3-4-8 for a SS formation's halftrack).
  */
+function mandatoryPassenger(env: QueryEnv, v: Piece): string | undefined {
+  const spec = statics(env).scenario.ssr.find((s) => s.module === 'starting-passengers' && s.params?.['side'] === v.side)?.params?.[
+    'passengers'
+  ] as Record<string, string> | undefined;
+  return spec?.[v.defId];
+}
+// Before setup, retain enough intact squads for the scheduled vehicles.
+// A spare squad (including a balance reinforcement) can still Deploy.
+export function neededAsPassenger(env: QueryEnv, unit: Piece): boolean {
+  if (!statics(env).scenario.ssr.some((s) => s.module === 'starting-passengers')) return false;
+  const group = Object.values(env.state.pieces).filter(
+    (p) => p.side === unit.side && p.tags['entryTurn'] === unit.tags['entryTurn'] && p.loc.kind === 'offboard' && !p.loc.hex,
+  );
+  const needed = group.filter((v) => mandatoryPassenger(env, v) === unit.defId).length;
+  return needed > 0 && group.filter((p) => p.defId === unit.defId).length <= needed;
+}
 const START_PASSENGER: Record<string, string[]> = { 'ge.spw251mg': ['ge.247h', 'ge.348h.s'] };
 
 /** The holder of `sw` once the setup action is applied (its `sw` assignments, or as it is now). */
@@ -68,6 +85,13 @@ function ppOfGroup(env: QueryEnv, action: SetupAction, units: Piece[]): number {
 /** Why `action`'s `aboard` entries are illegal for `side`, or null. */
 export function setupAboardIllegal(env: QueryEnv, side: SideId, action: AboardSetupAction): string | null {
   const aboard = action.aboard ?? {};
+  if (statics(env).scenario.ssr.some((s) => s.module === 'starting-passengers'))
+    for (const id of Object.keys(action.placements)) {
+      const v = env.state.pieces[id],
+        want = v && mandatoryPassenger(env, v);
+      if (want && !Object.entries(aboard).some(([u, spec]) => spec.vehicle === id && !spec.rider && env.state.pieces[u]?.defId === want))
+        return id + ' must carry ' + want;
+    }
   // Where a unit is once the action is applied: its placement, or where it already is (a hex).
   const where = (id: PieceId): HexId | undefined => {
     const p = env.state.pieces[id];
@@ -97,7 +121,9 @@ export function setupAboardIllegal(env: QueryEnv, side: SideId, action: AboardSe
     if (isArmoredCupola(env, v)) return `${uid}: an Armored Cupola can hold no other unit than its inherent Infantry crew (ASLRB D9.51)`;
     const at = where(uid);
     if (!at || at !== where(v.id)) return `${uid}: set it up in the hex of the vehicle that carries it (ASLRB D6.3)`;
-    if (spec.rider) {
+    if (d.motorcycle) {
+      if (!spec.rider) return 'Motorcycles carry Riders, not Passengers (ASLRB D15.1)';
+    } else if (spec.rider) {
       if (d.unarmored) return `${uid}: Riders ride only on the outside of an AFV (ASLRB D6.2)`;
       if (!d.riders || d.riders === 'motorcycle' || riderCapacity(env, v.id) === 0) return `${uid}: this vehicle carries no Riders (ASLRB D6.2)`;
       if (statics(env).map.hex(at) && ['woods', 'jungle', 'jungle-light', 'bamboo'].includes(terrainOf(env, at).id) && !isWoodsRoad(env, at)) return `${uid}: AFV Riders are not allowed in a woods hex unless on a road (ASLRB B13.43)`;
@@ -110,6 +136,11 @@ export function setupAboardIllegal(env: QueryEnv, side: SideId, action: AboardSe
     const v = pieceOf(env, vid);
     let need = ppOfGroup(env, action, units);
     if (kind === 'r') {
+      if (vehicle(env, v)?.motorcycle) {
+        const why = cycleLoadIllegal(env, vid, units, (p) => swOf(env, action, p.id));
+        if (why) return why;
+        continue;
+      }
       const dated = riderDateIllegal(env, v, units);
       if (dated) return dated;
       const d = vehicle(env, v)!;
@@ -149,14 +180,15 @@ export const aslSetupAboardModule: RuleModule = {
       ref: 'German Vehicle Note 58',
       apply(v, { todo, placements }, env) {
         const pieces = todo.map((id) => pieceOf(env, id));
-        const free = new Set(pieces.filter((p) => mmc(env, p)?.kind === 'hs').map((p) => p.id));
+        const free = new Set(pieces.filter((p) => !!mmc(env, p)).map((p) => p.id));
         const aboard: Record<PieceId, { vehicle: PieceId }> = {};
         const moved: Record<PieceId, HexId> = {};
         // The HS goes aboard with the SW it holds in this setup (D6.1): the one that fits the vehicle's #PP, the lightest first
         // (a HS deployed from a squad may hold the squad's SW and no longer fit).
         const asSet = { type: 'setup.place', placements, ...(v as object) } as SetupAction;
         for (const p of pieces) {
-          const want = START_PASSENGER[p.defId];
+          const required = mandatoryPassenger(env, p);
+          const want = required ? [required] : START_PASSENGER[p.defId];
           const at = placements[p.id];
           if (!want || !at) continue;
           const room = ppCapacity(env, p.id);

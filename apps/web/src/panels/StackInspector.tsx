@@ -1,4 +1,5 @@
 import { GAME_EXTENSION as ext } from '../commercial';
+import { inspectionStack } from '../board/stacking';
 import { CounterPortrait } from '../game/CounterPortrait';
 import { armorLeaderTag } from '../game/armorLeaderUi';
 import { useState, type CSSProperties } from 'react';
@@ -6,7 +7,7 @@ import { woundedHeroFace } from '../game/heatOfBattle';
 import { controlLine } from '../game/victory';
 import type { HexId, Piece, PieceId, QueryEnv } from '@asl/engine';
 import { GYRO_EXT, type GyroRecord, isArmoredCupola, isCz, leaderName, czAt, entrenchmentAt, entrenchmentName, entrenchmentRoom, hexName, isEntrenched, locKey, realConcealedAt, stunLabel } from '@asl/rules';
-import { AMMO_NAME, haltedUnits, hexOfLoc, isCaveLoc, ppOf, terrainOf, acquisitionsAt, ammoOut, coveredArc, defOf, fireMarker, gunIdent, isWeaponDef, levelOfLoc, locOf, locationsOf, moveState, shownFireMarker, smokeDrm, smokeGrenades, stackOrder, swHeldBy, unitsInHex, unpossessedWeaponsAt, unpossessedWeaponsInHex, type Statics } from '@asl/rules';
+import { AMMO_NAME, haltedUnits, hexOfLoc, isBeneathLoc, isCaveLoc, ppOf, terrainOf, acquisitionsAt, ammoOut, coveredArc, defOf, fireMarker, gunIdent, isWeaponDef, levelOfLoc, locOf, locationsOf, moveState, shownFireMarker, smokeDrm, smokeGrenades, swHeldBy, unitsInHex, unpossessedWeaponsAt, unpossessedWeaponsInHex, type Statics } from '@asl/rules';
 import { banzaiMarker, counterFace, hasBack, markerImage } from '../game/assets';
 import { ownCzNote, qmarkArt, standInNote } from '../game/cz58Entries';
 import { counterNotes, latwToHit } from '../game/counterNotes';
@@ -139,37 +140,18 @@ export function StackInspector({ env, hex, selected, selectable, onToggle, actin
   const here = off
     ? Object.values(env.state.pieces).filter((p) => p.loc.kind === 'offboard' && p.loc.hex === hex && !isWeaponDef(defOf(env, p)))
     : unitsInHex(env, hex);
-  // Read from the top of each side's stack down, as the board stacks it: a vehicle on top of the Infantry in its hex
-  // (ASLRB A5.3: only riders go above it), a wreck at the bottom, a leader on the MMC he is stacked on (SK1 3.8), and
-  // each unit's SW above it (ASLRB A4.43: a SW belongs to the unit beneath it).
-  const isVeh = (p: Piece) => defOf(env, p).kind === 'vehicle';
-  // Units halted for this Game Turn by a card's once-per-game dr, with the rule's name.
+  // Include the actual concealment counters and redacted stacks in the same order as the hover card.
+  const unknown = off ? [] : Object.values(env.state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex && defOf(env, p).kind === 'unknown');
+  const stack = inspectionStack(env, [...here, ...unknown]);
   const halted = haltedUnits(env);
-  const units = [...new Set(here.map((p) => p.side))]
-    .sort()
-    .flatMap((side) => {
-      const mine = here.filter((p) => p.side === side);
-      return [...mine.filter((p) => isVeh(p) && p.tags['wreck']), ...stackOrder(env, mine.filter((p) => !isVeh(p))), ...mine.filter((p) => isVeh(p) && !p.tags['wreck'])].reverse();
-    })
-    // Full ASL: a Guard's prisoners listed directly above it (ASLRB A20.5), read-only.
-    .flatMap((u) => [...Object.values(env.state.pieces).filter((x) => x.loc.kind === 'guarded' && x.loc.by === u.id).sort((a, b) => (a.id < b.id ? -1 : 1)), u])
-    // Full ASL: a vehicle's Passengers, and the weapons lying in it, listed directly above it (ASLRB D6.3, D6.31), read-only.
-    .flatMap((u) => [...Object.values(env.state.pieces).filter((x) => x.loc.kind === 'aboard' && x.loc.by === u.id).sort((a, b) => (a.id < b.id ? 1 : -1)), u]);
   /** A unit's SW, top first: a SW lies above the Gun it is possessed with. */
   const heldTopDown = (u: Piece) =>
     swHeldBy(env.state, u.id)
       .filter((w) => !isFixedMg(defOf(env, w)))
       .sort((a, b) => Number(defOf(env, a).kind === 'gun') - Number(defOf(env, b).kind === 'gun'));
   const loose = off ? [] : unpossessedWeaponsInHex(env, hex);
-  // The enemy's concealed stacks (SK4 8.3.2): one "?" counter each, nothing to inspect beneath it.
-  // An enemy's "?" stand-ins; a full ASL side's own "?" counters are listed once, with how many are Dummies (A12.11).
-  const standIns = off ? [] : Object.values(env.state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex && defOf(env, p).kind === 'unknown' && !isCz(p) && !isUninspectedStandIn(p));
-  // Full ASL: an enemy stack this seat may not inspect (A12.16): its top counter is listed, the rest is this one row.
-  const uninspected = off ? [] : Object.values(env.state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex && isUninspectedStandIn(p));
-  const ownCz = off ? [] : Object.values(env.state.pieces).filter((p) => p.loc.kind === 'hex' && p.loc.hex === hex && isCz(p));
-  const ownCzBySide = [...new Set(ownCz.map((p) => p.side))].map((side) => {
-    const loc = locKey(ownCz.find((p) => p.side === side)!.loc as never);
-    const n = czAt(env, loc, side).length;
+  // A single row counts all the owner's "?" in this Location, including Dummies (A12.11).
+  const czText = (loc: string, side: string, n: number) => {
     const real = realConcealedAt(env, loc, side).length;
     const dummies = real ? n - 1 : n;
     const dummyWords = t('panels.stackInspector.dummies', { count: dummies });
@@ -180,12 +162,15 @@ export function StackInspector({ env, hex, selected, selectable, onToggle, actin
       : dummies
         ? t('panels.stackInspector.ownCzDummyStack', { n, dummies: dummyWords })
         : t('panels.stackInspector.ownCzEmpty', { n });
-    return { side, piece: ownCz.find((p) => p.side === side)!, text: `${head}${ownCzNote(env, loc, side)}` };
-  });
+    return `${head}${ownCzNote(env, loc, side)}`;
+  };
   const qmarkOf = (p: Piece) => markerImage(`${qmarkArt(p, (env.statics as Statics).scenario.ruleset === 'full-asl')}-${(env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? defOf(env, p).nationality}`);
   const markers = env.state.hexMarkers[hex] ?? {};
   // Full ASL: a building hex with upper levels is listed Location by Location, the highest first (ASLRB A2.8).
-  const locs = off ? [hex] : [...locationsOf(env, hex)].reverse();
+  // A bridge and the Depression below it are separate Locations, with the bridge on top (B6.4).
+  const locations = off ? [hex] : locationsOf(env, hex);
+  const bridge = locations.some(isBeneathLoc);
+  const locs = bridge ? locations : [...locations].reverse();
   const acquired = off ? [] : acquisitionsAt(env, hex);
   // No Motion counter on the vehicle while it moves (ASLRB D2.4).
   const moving = moveState(env)?.units[0];
@@ -261,7 +246,7 @@ export function StackInspector({ env, hex, selected, selectable, onToggle, actin
               return g ? <span className="muted small vc-group" title={t('panels.stackInspector.vcGroupTitle', { group: g })}> · {g}</span> : null;
             })()}
             {/* A weapon lies above the unit holding it (A4.43); where its side has several units here, the holder is named. */}
-            {nested && p.loc.kind === 'held' && units.filter((u) => u.side === p.side && u.loc.kind !== 'guarded').length > 1 && env.state.pieces[p.loc.by] && (
+            {nested && p.loc.kind === 'held' && stack.filter((u) => u.side === p.side && u.loc.kind !== 'guarded' && defOf(env, u).kind !== 'unknown').length > 1 && env.state.pieces[p.loc.by] && (
               <span className="muted small held-by"> · held by the {defLabel(defOf(env, env.state.pieces[p.loc.by]!))}{leaderName(env, env.state.pieces[p.loc.by]!) ? ` (${leaderName(env, env.state.pieces[p.loc.by]!)})` : ''} below</span>
             )}
             {d.kind === 'sw' && <span className="muted small"> {d.fp}-{d.range}{swUse(p, d.rof)} {t('panels.stackInspector.pp', { n: ppOf(env, p) })}{p.tags['disassembled'] ? ` · ${t('panels.stackInspector.disassembled')}` : ''}{d.latw ? ` · ${latwToHit(d.latw.th)}` : ''}</span>}
@@ -380,10 +365,54 @@ export function StackInspector({ env, hex, selected, selectable, onToggle, actin
     );
   });
 
+  const stackRow = (p: Piece) => {
+    if (isCz(p) && p.loc.kind === 'hex') {
+      const loc = locKey(p.loc);
+      const covers = czAt(env, loc, p.side);
+      if (covers[0]?.id !== p.id) return null;
+      return (
+        <li key={p.id} className="piece unknown" title={t('panels.stackInspector.ownCzTitle')}>
+          <label>
+            <input type="checkbox" disabled />
+            {qmarkOf(p) ? <img src={qmarkOf(p)!} alt="" width={36} height={36} /> : <span className="noimg" />}
+            <span className="pname">{czText(loc, p.side, covers.length)}</span>
+          </label>
+        </li>
+      );
+    }
+    if (isUninspectedStandIn(p))
+      return (
+        <li key={p.id} className="piece unknown" title={t('panels.stackInspector.uninspectedTitle')}>
+          <label>
+            <input type="checkbox" disabled />
+            <UninspectedRow env={env} standIn={p} book={lastSeen} />
+          </label>
+        </li>
+      );
+    if (defOf(env, p).kind === 'unknown')
+      return (
+        <li key={p.id} className="piece unknown" title={t((env.statics as Statics).scenario.ruleset === 'full-asl' ? 'panels.stackInspector.standInTitleFull' : 'panels.stackInspector.standInTitle')}>
+          <label>
+            <input type="checkbox" disabled />
+            {qmarkOf(p) ? <img src={qmarkOf(p)!} alt="" width={36} height={36} /> : <span className="noimg" />}
+            <span className="pname">
+              {tx('panels.stackInspector.concealedStack', { nation: <span className={`nat nat-${(env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? ''}`}>{nationName(env, (env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? '')}</span> })}
+              <span className="muted small">
+                {(env.statics as Statics).scenario.ruleset === 'full-asl'
+                  ? `${typeof p.tags['counters'] === 'number' ? ` · ${t('panels.stackInspector.countersHigh', { count: p.tags['counters'] })}` : ''}${standInNote(p)} · ${t('panels.stackInspector.notKnown')}`
+                  : `${typeof p.tags['counters'] === 'number' ? ` · ${t('panels.stackInspector.oneOver', { count: p.tags['counters'] })}` : ''} · ${t('panels.stackInspector.cannotInspect', { rule: ruleCiteIn(env, 'concealedInspect') })}`}
+              </span>
+            </span>
+          </label>
+        </li>
+      );
+    return [...heldTopDown(p).map((s) => row(s, true)), row(p)];
+  };
+
   return (
     <section className="panel inspector">
       <h3>
-        {hexName(env, hex)} <span className="muted">{off ? t('panels.stackInspector.offboard') : h ? terrainOf(env, h.id).name : ''}{h?.features.length ? ` · ${h.features.join(', ')}` : ''}{h?.elevation ? ` · ${t('panels.stackInspector.hexLevel', { level: h.elevation })}` : ''}{locs.some(isCaveLoc) ? ` · ${t('panels.stackInspector.caveHex')}` : locs.length > 1 ? ` · ${t(h?.building?.upper === 2 ? 'panels.stackInspector.multiStory' : 'panels.stackInspector.twoStory')}` : ''}</span>
+        {hexName(env, hex)} <span className="muted">{off ? t('panels.stackInspector.offboard') : h ? terrainOf(env, h.id).name : ''}{h?.features.length ? ` · ${h.features.join(', ')}` : ''}{h?.elevation ? ` · ${t('panels.stackInspector.hexLevel', { level: h.elevation })}` : ''}{locs.some(isCaveLoc) ? ` · ${t('panels.stackInspector.caveHex')}` : !bridge && locs.length > 1 ? ` · ${t(h?.building?.upper === 2 ? 'panels.stackInspector.multiStory' : 'panels.stackInspector.twoStory')}` : ''}</span>
       </h3>
       {!off && controlLine(env, hex) && <p className="muted small hex-control">{controlLine(env, hex)}</p>}
       {!!h && fortified.some((f) => hexOfLoc(f.loc) === h.id) && (
@@ -410,60 +439,13 @@ export function StackInspector({ env, hex, selected, selectable, onToggle, actin
           {markers['residualFp'] ? <span className="tag tag-rfp">{t('panels.stackInspector.residual', { fp: String(markers['residualFp']) })}</span> : null}
         </div>
       )}
-      {ownCzBySide.length > 0 && (
-        <ul className="pieces">
-          {ownCzBySide.map((c) => (
-            <li key={`cz-${c.side}`} className="piece unknown" title={t('panels.stackInspector.ownCzTitle')}>
-              <label>
-                <input type="checkbox" disabled />
-                {qmarkOf(c.piece) ? <img src={qmarkOf(c.piece)!} alt="" width={36} height={36} /> : <span className="noimg" />}
-                <span className="pname">
-                  {c.text}
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
-      {uninspected.length > 0 && (
-        <ul className="pieces">
-          {uninspected.map((p) => (
-            <li key={p.id} className="piece unknown" title={t('panels.stackInspector.uninspectedTitle')}>
-              <label>
-                <input type="checkbox" disabled />
-                <UninspectedRow env={env} standIn={p} book={lastSeen} />
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
-      {standIns.length > 0 && (
-        <ul className="pieces">
-          {standIns.map((p) => (
-            <li key={p.id} className="piece unknown" title={t((env.statics as Statics).scenario.ruleset === 'full-asl' ? 'panels.stackInspector.standInTitleFull' : 'panels.stackInspector.standInTitle')}>
-              <label>
-                <input type="checkbox" disabled />
-                {qmarkOf(p) ? <img src={qmarkOf(p)!} alt="" width={36} height={36} /> : <span className="noimg" />}
-                <span className="pname">
-                  {tx('panels.stackInspector.concealedStack', { nation: <span className={`nat nat-${(env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? ''}`}>{nationName(env, (env.statics as Statics).scenario.sides.find((x) => x.side === p.side)?.nationality ?? '')}</span> })}
-                  <span className="muted small">
-                    {(env.statics as Statics).scenario.ruleset === 'full-asl'
-                      ? `${typeof p.tags['counters'] === 'number' ? ` · ${t('panels.stackInspector.countersHigh', { count: p.tags['counters'] })}` : ''}${standInNote(p)} · ${t('panels.stackInspector.notKnown')}`
-                      : `${typeof p.tags['counters'] === 'number' ? ` · ${t('panels.stackInspector.oneOver', { count: p.tags['counters'] })}` : ''} · ${t('panels.stackInspector.cannotInspect', { rule: ruleCiteIn(env, 'concealedInspect') })}`}
-                  </span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
       {locs.length < 2 ? (
         <ul className="pieces">
-          {units.map((u) => [...heldTopDown(u).map((s) => row(s, true)), row(u)])}
+          {stack.map(stackRow)}
           {/* An unpossessed weapon: its own row (an <li> already). */}
           {loose.map((s) => row(s))}
           {snipersHere}
-          {units.length === 0 && loose.length === 0 && standIns.length === 0 && uninspected.length === 0 && ownCzBySide.length === 0 && snipers.length === 0 && <li className="muted">{t('panels.stackInspector.empty')}</li>}
+          {stack.length === 0 && loose.length === 0 && snipers.length === 0 && <li className="muted">{t('panels.stackInspector.empty')}</li>}
         </ul>
       ) : (
         [
@@ -475,7 +457,7 @@ export function StackInspector({ env, hex, selected, selectable, onToggle, actin
           ),
           ...locs.map((loc) => {
           const level = levelOfLoc(loc);
-          const inLoc = units.filter((u) => locOf(env.state, u) === loc);
+          const inLoc = stack.filter((u) => locOf(env.state, u) === loc);
           const looseHere = unpossessedWeaponsAt(env, loc);
           const m = env.state.hexMarkers[loc] ?? {};
           return (
@@ -483,12 +465,12 @@ export function StackInspector({ env, hex, selected, selectable, onToggle, actin
               <h4 className="loc-head">
                 {level ? <img src={markerImage(`Lev${level}`) ?? ''} alt="" width={18} height={18} /> : null}
                 {isCaveLoc(loc) ? <img src={markerImage('Cave') ?? ''} alt="" width={18} height={18} /> : null}
-                {isCaveLoc(loc) ? t('panels.stackInspector.caveLocation') : level ? t('panels.stackInspector.level', { level }) : locs.some(isCaveLoc) ? t('panels.stackInspector.hill', { level: h?.elevation ?? 1 }) : t('panels.stackInspector.groundLevel')}
+                {bridge ? t(isBeneathLoc(loc) ? 'panels.stackInspector.beneathBridge' : 'panels.stackInspector.onBridge') : isCaveLoc(loc) ? t('panels.stackInspector.caveLocation') : level ? t('panels.stackInspector.level', { level }) : locs.some(isCaveLoc) ? t('panels.stackInspector.hill', { level: h?.elevation ?? 1 }) : t('panels.stackInspector.groundLevel')}
                 {level && m['melee'] ? <span className="tag tag-melee">{t('panels.stackInspector.melee')}</span> : null}
                 {level && m['cc'] ? <span className="tag tag-cc">{t('panels.stackInspector.closeCombat')}</span> : null}
               </h4>
               <ul className="pieces">
-                {inLoc.map((u) => [...heldTopDown(u).map((s) => row(s, true)), row(u)])}
+                {inLoc.map(stackRow)}
                 {/* An unpossessed weapon: its own row (an <li> already). */}
                 {looseHere.map((s) => row(s))}
                 {inLoc.length === 0 && looseHere.length === 0 && <li className="muted">{t('panels.stackInspector.empty')}</li>}

@@ -128,6 +128,14 @@ describe('pre-game TC (card E SSR 2): failures begin broken, not DM in their fir
     ssr: [{ module: 'pregame-tc', params: { side: 'ru', rule: 'SSR 2' }, text: 'Each Russian unit takes a TC before play.' }],
     forces: [{ ...RU(), units: [{ def: 'ru.426', count: 6 }] }, { ...GE(), units: [{ def: 'ge.467', count: 1 }] }],
   };
+  it('a leader who starts broken leaves no LLTC for the first attack to resolve (SSR 2, A10.2)', () => {
+    const force = { ...RU(), units: [{ def: 'ru.L70', count: 1 }, { def: 'ru.426', count: 1 }] };
+    const { engine, state } = newGame({ ...sc, forces: [force, sc.forces[1]!] }, 'tc-leader-1');
+    const s = setUp(engine, state);
+    expect(Object.values(s.pieces).find((p) => p.defId === 'ru.L70')?.tags).toMatchObject({ broken: true, [PREGAME_TC_TAG]: true });
+    expect(s.ext['sk1.leaderLoss'] ?? []).toEqual([]);
+  });
+
   it('the TCs are taken once setup ends; the tag comes off after the Russian RPh and the units play on', () => {
     let found: { engine: Engine; s: GameState; broken: Piece[] } | null = null;
     for (let i = 0; i < 10 && !found; i++) {

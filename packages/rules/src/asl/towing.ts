@@ -372,6 +372,9 @@ export function abandonIllegal(env: QueryEnv, vid: PieceId, unhook = false): str
   if (v.side !== env.state.attacker) return 'Not your vehicle';
   if (v.loc.kind !== 'hex') return 'Only a vehicle on the map';
   if (isWreck(v)) return 'A wreck has no crew';
+  const limits = statics(env).scenario.ssr.find((s) => s.module === 'transport-restrictions' && s.params?.['side'] === v.side)?.params as
+    { noAbandon?: boolean; except?: string[] } | undefined;
+  if (limits?.noAbandon && !limits.except?.includes(v.defId)) return 'No voluntary abandonment by this force.';
   if (isAbandoned(v)) return 'The vehicle is already Abandoned';
   // A21.21: a SMC Temporary Driver leaves as he came in, the vehicle Abandoned; an Inherent Driver never leaves (D5.1).
   const smcCrew = smcCrewOf(env, vid).length > 0;

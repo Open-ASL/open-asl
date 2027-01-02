@@ -1,9 +1,10 @@
 import type { GameState, HexId, Piece, PieceId, QueryEnv, SideId } from '@asl/engine';
 import type { FireMode } from '@asl/rules';
-import { UNKNOWN_DEF_ID, chargedAfphIllegal, defOf, heroOwnFpForfeit, enemyVehicleAt, fireGroupContiguous, fireMarker, firedMarker, hexOf, hexOfLoc, isCz, isGoodOrder, isRofShot, leaderSwBar, mmc, ordnanceOf, personnelInHex, smc, statics, swHeldBy, unitsInHex, vehicle, vehicleIfe, vehicleMgOf, vehicleMgUnavailable } from '@asl/rules';
+import { UNKNOWN_DEF_ID, chargedAfphIllegal, defOf, heroOwnFpForfeit, enemyVehicleAt, fireGroupContiguous, fireMarker, firedMarker, hexOf, hexOfLoc, locOf, personnelAt, isCz, isGoodOrder, isRofShot, leaderSwBar, mmc, ordnanceOf, personnelInHex, smc, statics, swHeldBy, unitsInHex, vehicle, vehicleIfe, vehicleMgOf, vehicleMgUnavailable } from '@asl/rules';
 import { t, type MessageKey } from '../i18n';
 import { ruleCiteIn } from './ruleCites';
 import { wreckTargetAt } from './wreckUi';
+import { mayDirect } from './heatOfBattle';
 
 /**
  * What a click on an own stack picks up in a fire phase, so the stack is ready to shoot as
@@ -119,10 +120,14 @@ export function addToGroupBlocked(env: QueryEnv, selected: Iterable<PieceId>, ow
  * What a stack's "Fire" entry declares: the stack's chosen firers `units` (out of `own`, the stack's), and, when the selection
  * takes in this stack, its firers in other hexes too: a Fire Group across Locations (ASLRB A7.5), a vehicle's MGs or a
  * Carrier B's BATR joining it (D6.64; C13.24 "may be used as part of a FG"), as the selection's preview counts them.
+ * With a group awaiting a target, a different stack can start its own shot instead of joining. Leave a lined-up
+ * Gun or Panzerfaust to its own controls.
  */
-export function fireEntryIds(state: GameState, units: PieceId[], own: PieceId[], selected: Iterable<PieceId>, side: SideId): PieceId[] {
+export function fireEntryIds(state: GameState, units: PieceId[], own: PieceId[], selected: Iterable<PieceId>, side: SideId, pending: 'group' | 'weapon' | null = null): PieceId[] | null {
+  if (!own.length || pending === 'weapon') return null;
   const sel = [...selected];
   if (!sel.some((id) => own.includes(id))) return units;
+  if (pending) return null;
   const elsewhere = sel.filter((id) => !own.includes(id) && !units.includes(id) && state.pieces[id]?.side === side && state.pieces[id]?.loc.kind !== 'eliminated');
   return [...units, ...elsewhere];
 }
@@ -209,6 +214,64 @@ export function fireLeaders(env: QueryEnv, leaders: Piece[], units: PieceId[], o
   const carriers = swCarriers(env, units);
   const rofShot = sws.length > 0 && sws.length === units.filter((id) => !carriers.includes(id)).length && isRofShot(env, { units: [], sw: sws });
   return leaders.filter((l) => rofShot || units.includes(l.id) || own.includes(l.id));
+}
+
+/** A weapon fires from its holder's Location. A directing leader on his own adds no firing Location. */
+function firingStacks(env: QueryEnv, ids: Iterable<PieceId>) {
+  const stacks = new Map<string, PieceId[]>();
+  for (const id of ids) {
+    const p = env.state.pieces[id];
+    const loc = p && locOf(env.state, p);
+    if (!loc) continue;
+    if (!stacks.has(loc)) stacks.set(loc, []);
+    stacks.get(loc)!.push(id);
+  }
+  for (const [loc, stack] of stacks) {
+    if (stack.every((id) => isDirector(env, env.state.pieces[id]!))) stacks.delete(loc);
+  }
+  return stacks;
+}
+
+const isDirector = (env: QueryEnv, p: Piece) => defOf(env, p).kind === 'leader' && mayDirect(env, p);
+
+/** The remaining stacks on this hex's wheel, even when another floor is already firing (A7.5). */
+export function fireGroupAdditions(env: QueryEnv, selected: ReadonlySet<PieceId>, own: PieceId[]): PieceId[][] {
+  if (!own.length) return [];
+  if (!own.some((id) => selected.has(id))) return [own];
+  const firing = firingStacks(env, selected);
+  return [...firingStacks(env, own)].filter(([loc]) => !firing.has(loc)).map(([, ids]) => ids);
+}
+
+/** Keep explicit direction as the player edits a declared group. A new floor can name its leader by
+ * ticking him with his firers. With several leaders, leave the choice to the player (A7.531). */
+export function activeFireDirectors(env: QueryEnv, selected: ReadonlySet<PieceId>, named: PieceId[]): PieceId[] {
+  if (!named.length) return named;
+  const result: PieceId[] = [];
+  for (const [loc, stack] of firingStacks(env, selected)) {
+    const prior = named.find((id) => env.state.pieces[id] && locOf(env.state, env.state.pieces[id]!) === loc);
+    if (prior) result.push(prior);
+    else {
+      const leaders = stack.filter((id) => isDirector(env, env.state.pieces[id]!));
+      if (leaders.length === 1) result.push(leaders[0]!);
+    }
+  }
+  return result;
+}
+
+/** A7.531: a directed group requires one leader per firing Location, including each floor of a building. */
+export function fireLeaderGroups(env: QueryEnv, ids: PieceId[], own: PieceId[]): Piece[][] {
+  const stacks = firingStacks(env, ids);
+  // A heroic leader alone may choose to fire his inherent FP (A15.21).
+  if (!stacks.size) return ids.map((id) => env.state.pieces[id]!).filter((p) => p && isDirector(env, p)).map((p) => [p]);
+  let groups: Piece[][] = [[]];
+  for (const [loc, stack] of stacks) {
+    const side = env.state.pieces[stack[0]!]!.side;
+    const leaders = personnelAt(env, loc, side).filter((p) => isDirector(env, p));
+    const choices = fireLeaders(env, leaders, stack, own);
+    if (!choices.length) return [];
+    groups = groups.flatMap((group) => choices.map((leader) => [...group, leader]));
+  }
+  return groups;
 }
 
 /**

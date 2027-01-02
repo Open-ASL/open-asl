@@ -120,6 +120,8 @@ export type Chit = 'black' | 'red';
 
 /** One battery as the scenario gives it (`oba` special rule). */
 export interface ObaBatteryDef {
+  /** One short mission per player turn without an observer or contact. */
+  sporadic?: {fromTurn:number;targets:HexId[]};
   id: string;
   side: SideId;
   /** The OBA's nationality (its A25 column); the side's by default. */
@@ -138,8 +140,12 @@ export interface ObaBatteryDef {
   /** C1.7, C1.71: the battery may fire SMOKE (unstated: German and Russian modules may, Q&A to C1.7 c), and WP. */
   smoke?: boolean;
   wp?: boolean;
+  assaultWp?:{missions:number;fp:number};
+  origins?:HexId[];
   /** The radio or Field Phone counter (a def id) in the side's OB that represents the battery (C1.1). */
   radio?: string;
+  /** G14.6 and AP6 SSR 3. Only whole target hexes are eligible for the mission. */
+  naval?: {targets: HexId[]; opening: HexId[]; origins: HexId[]; observer: string};
   /**
    * "Radio contact may not be attempted prior to American Player Turn 4" (SSR): Contact for this battery is refused before
    * that side's Player Turn of that Game Turn (`playerTurnReached`); its DFPh then counts as well.
@@ -221,6 +227,8 @@ export interface BatteryState {
   /** What its Observer may still do in the phase stamped (C1.3, C1.322, C1.33, C1.34). */
   step?: { at: string; kind: ObaStepKind };
   /** C1.73: its Pre-Registered hexes. */
+  /** G14.62. Edge reference for the secretly recorded offshore battery position. */
+  navalOrigin?: HexId;
   preReg?: PreRegState;
   /** C1.321, C1.71: the SMOKE/WP counters its FFE left off the map, which may drift onto it. */
   offSmoke?: OffSmoke[];
@@ -289,7 +297,15 @@ export const obaParams = (env: QueryEnv): ObaParams[] =>
     .map((s) => s.params as unknown as ObaParams);
 
 /** Every battery of the scenario (of `side`, when given), in scenario order. */
-export const obaBatteries = (env: QueryEnv, side?: SideId): ObaBatteryDef[] => obaParams(env).flatMap((p) => p.batteries.filter((b) => side === undefined || b.side === side));
+export const obaBatteries = (env: QueryEnv, side?: SideId): ObaBatteryDef[] =>
+  obaParams(env).flatMap((p) =>
+    p.batteries
+      .filter((b) => side === undefined || b.side === side)
+      .map((b) => {
+        const observer = env.state.ext['asl.hotel.observer'] as string | undefined;
+        return observer && b.origins && b.offboard ? { ...b, offboard: { ...b.offboard, hex: observer } } : b;
+      }),
+  );
 export const obaBattery = (env: QueryEnv, id: string): ObaBatteryDef | null => obaBatteries(env).find((b) => b.id === id) ?? null;
 /** The optional C1.24 is in effect. */
 export const c124 = (env: QueryEnv): boolean => obaParams(env).some((p) => p.c124 === true);
@@ -335,6 +351,7 @@ export const batteryOfRadio = (env: QueryEnv, radio: PieceId): ObaBatteryDef | n
 /** The Radio Contact value at the scenario date (C1.2), ≤ 11 for a Field Phone (C1.23); null for an Offboard Observer. */
 export function contactValue(env: QueryEnv, def: ObaBatteryDef): number | null {
   // E7.6: the Observation Plane's inherent radio.
+  if (def.naval) return 8;
   if (def.plane) return def.plane.contact;
   if (!def.radio) return null;
   if (isPhoneDef(env, def)) return PHONE_CONTACT;
@@ -346,6 +363,8 @@ export const maintenanceDrm = (def: ObaBatteryDef): number => (def.battalionMort
 
 export function initialBatteryState(env: QueryEnv, def: ObaBatteryDef): BatteryState {
   const row = obaAccessRow(obaNationality(env, def), scenarioDate(env));
+  if (def.assaultWp) return { black: def.assaultWp.missions, red: 0, drawn: [], reds: 0 };
+  if (def.naval) return {black:5,red:2,drawn:[],reds:0};
   const pile = row ? drawPileOf(row, obaAmmo(env, def), !!def.preRegistered || !!def.creeping) : { black: 0, red: 0 };
   return { black: pile.black, red: pile.red, drawn: [], reds: 0 };
 }
@@ -500,7 +519,9 @@ export function observerIllegal(env: QueryEnv, def: ObaBatteryDef, leader: Piece
     if (tank.tags[OP_OBS_OUT] !== leader.id) return 'Only the Observer who left the OP tank with it uses its extra radio (ASLRB H1.464)';
   }
   const l = smc(env, leader);
-  if (!l || l.hero) return 'Only a leader may use a radio (ASLRB C1.22)';
+  if (def.naval) {
+    if (leader.defId!==def.naval.observer || leader.loc.kind==='aboard') return 'Only the shore party on foot may direct this battery (G14.611)';
+  } else if (!l || l.hero) return 'Only a leader may use a radio (ASLRB C1.22)';
   // C1.2 "[EXC: not if he is a Rider ...]": the check names a Rider before the map test, aboard being off the hex.
   if (leader.loc.kind === 'aboard' && leader.loc.as === 'rider') return 'A Rider may not attempt Radio Contact (ASLRB C1.2)';
   if (leader.loc.kind === 'aboard') {
@@ -534,11 +555,13 @@ export function obaStartOpen(env: QueryEnv, side: SideId): boolean {
 export function obaContactIllegal(env: QueryEnv, side: SideId, id: string): string | null {
   const def = obaBattery(env, id);
   if (!def || def.side !== side) return 'Not one of your batteries';
+  if (def.sporadic) return 'Sporadic fire has no radio contact.';
   const st = batteryState(env, id);
   if (st.lost) return 'The battery has lost its Battery Access for the scenario (ASLRB C1.21)';
   if (def.creeping && !st.creeping?.lifted) return 'A radio may not attempt Contact with a battery conducting a Creeping Barrage (ASLRB E12.77)';
   if (def.creeping && !def.radio) return 'No radio is allotted to this Creeping Barrage: it is no longer usable (ASLRB E12.76, E12.771)';
   if (st.ffe?.mistaken) return MISTAKEN_BUSY;
+  if (def.assaultWp && (st.missions ?? 0) >= def.assaultWp.missions && !st.ffe) return 'All fire missions have been used.';
   if (def.rocket && (st.missions ?? 0) >= 1 && !st.ffe) return 'Rocket OBA never receives more than one Fire Mission per battery: this one has fired its own (ASLRB C1.9)';
   if (def.contactFrom && !playerTurnReached(env, def.contactFrom)) return `No Radio Contact before ${statics(env).scenario.sides.find((x) => x.side === def.contactFrom!.side)?.name ?? def.contactFrom.side} Player Turn ${def.contactFrom.turn} (SSR)`;
   if (env.state.phase !== 'PFPh' && env.state.phase !== 'DFPh') return 'Radio Contact is attempted only at the start of a PFPh or DFPh (ASLRB C1.2)';
@@ -643,13 +666,13 @@ export function obaDraw(ctx: Ctx, id: string, opts: { extra?: boolean; why?: 'co
   const def = obaBattery(ctx, id)!;
   const st = batteryState(ctx, id);
   const pile = st.black + st.red;
-  const at = randomIndex(ctx, pile, `Battery Access draw (${id})`);
+  const at = def.assaultWp ? -1 : randomIndex(ctx, pile, `Battery Access draw (${id})`);
   const chit: Chit = at < st.black ? 'black' : 'red';
   const next: BatteryState = { ...st, drawn: [...st.drawn] };
   delete next.held;
   let lost = false;
-  if (!opts.extra) {
-    if (chit === 'black') next.black--;
+  if (!opts.extra && !def.naval) {
+    if (chit === 'black') next.black = Math.max(0, next.black - 1);
     else next.red--;
     next.drawn.push(chit);
     next.held = true;
@@ -757,7 +780,11 @@ export function resolveContact(ctx: Ctx, side: SideId, id: string, ir = false) {
   }
   if (broke && radio) {
     // C1.22: an Original 12 breaks the radio down; a Field Phone's X12 removes it (C1.24: a B# instead).
-    if (phone && !c124(ctx)) ctx.emit('piece.eliminated', { id: radio.id, reason: 'Field Phone breakdown (ASLRB C1.23)' });
+    if (def.naval && observer) {
+      setTags(ctx, observer.id, {sfcpBreakdown:true});
+      ctx.emit('piece.eliminated',{id:radio.id,reason:'Shore fire-control radio X12 (G14.611)'});
+      ctx.emit('piece.eliminated',{id:observer.id,reason:'Shore party radio X12 (G14.611)'});
+    } else if (phone && !c124(ctx)) ctx.emit('piece.eliminated', { id: radio.id, reason: 'Field Phone breakdown (ASLRB C1.23)' });
     else setTags(ctx, radio.id, { [T.malf]: true });
   }
   if (!ok) return;
@@ -784,7 +811,7 @@ export function resolveContact(ctx: Ctx, side: SideId, id: string, ir = false) {
     if (mission === 'ffeC' && after.ffe?.stage === 'C') {
       // "Regardless of the outcome, that previous Fire Mission is now Cancelled": with that LOS one of C1.341-C1.343
       // follows, without it C1.343 (Q&A to C1.34), the FFE:C off and an AR may be placed.
-      if (ffeCLos) setBattery(ctx, id, { ...after, step: { ...stamp2, kind: 'ffeC' } });
+      if (ffeCLos && !def.naval) setBattery(ctx, id, { ...after, step: { ...stamp2, kind: 'ffeC' } });
       else setBattery(ctx, id, { ...clearMission(ctx, id, after, 'ffeCRemoved'), step: { ...stamp2, kind: 'ar' } });
       return;
     }
@@ -847,9 +874,10 @@ function hiddenSet(env: QueryEnv, viewer: SideId | null): Set<PieceId> {
  */
 function viewBattery(st: BatteryState, def: ObaBatteryDef | null, viewer: SideId | null): BatteryState {
   const own = !!def && def.side === viewer;
-  if (own || (!st.securityArea && !st.preReg && !st.creeping)) return st;
+  if (own || (!st.navalOrigin && !st.securityArea && !st.preReg && !st.creeping)) return st;
   const out = { ...st };
   delete out.securityArea;
+  delete out.navalOrigin;
   if (st.preReg) out.preReg = viewPreReg(st.preReg, false);
   // E12.71: the Creeping Barrage's hexes, Corrections and Lift turn are its owner's; the opponent sees only what happens.
   if (st.creeping) out.creeping = Object.fromEntries(CREEPING_PUBLIC.filter((k) => st.creeping![k] !== undefined).map((k) => [k, st.creeping![k]])) as unknown as CreepingState;
@@ -910,6 +938,23 @@ export const aslObaModule: RuleModule = {
     installObaSmoke(r);
     // C1.73: Pre-Registered hexes, recorded before setup.
     installObaPreReg(r);
+    r.contribute({id:'asl.oba.sfcp.inexperienced',query:'unit.inexperienced',ref:'G14.61',
+      apply:(v,{unit},env)=>v || env.state.pieces[unit]?.defId==='am.sfcp'});
+    r.contribute({id:'asl.oba.sfcp.vp',query:'vp.casualty',layer:950,ref:'G14.611',
+      apply:(v,{unit},env)=>env.state.pieces[unit]?.defId==='am.sfcp' ? env.state.pieces[unit]?.tags['sfcpBreakdown'] ? 0 : 2 : v});
+    r.contribute({id:'asl.oba.sfcp.recover',query:'recover.illegal',ref:'G14.61',
+      apply:(v,{unit},env)=>v ?? (env.state.pieces[unit]?.defId==='am.sfcp'?'The shore party may possess only its inherent radio (G14.61)':null)});
+    r.contribute({id:'asl.oba.sfcp.transfer',query:'transfer.illegal',ref:'G14.61',
+      apply:(v,{from,to},env)=>v ?? ([from,to].some(id=>env.state.pieces[id]?.defId==='am.sfcp')?'The shore party cannot transfer or receive weapons (G14.61)':null)});
+    r.afterAction({id:'asl.oba.sfcp.lost',run(ctx) {
+      for(const d of obaBatteries(ctx)) if(d.naval) {
+        const radio=radioOf(ctx,d);
+        if(!radio || radio.loc.kind==='eliminated') continue;
+        const owner=radio.loc.kind==='held'?ctx.state.pieces[radio.loc.by]:null;
+        if(!owner || owner.defId!==d.naval.observer || owner.loc.kind==='eliminated' || owner.side!==d.side)
+          ctx.emit('piece.eliminated',{id:radio.id,reason:'Loss of shore party (G14.611)'});
+      }
+    }});
     // C1.23: "A Field Phone and its Observer may always set up using HIP (if otherwise able to)": the unit the setup gives a
     // Field Phone hides with it, special rule or not and outside any quota, where A12.3 lets a unit hide (Concealment
     // Terrain).
@@ -920,7 +965,7 @@ export const aslObaModule: RuleModule = {
       apply(v, { unit, hex, sw: assigned }, env) {
         if (v) return v;
         const holderOf = (p: Piece) => assigned[p.id] ?? (p.loc.kind === 'held' ? p.loc.by : null);
-        const phone = Object.values(env.state.pieces).some((p) => sw(env, p)?.type === 'Phone' && p.side === env.state.pieces[unit]?.side && holderOf(p) === unit);
+        const phone = env.state.pieces[unit]?.defId==='am.sfcp' || Object.values(env.state.pieces).some((p) => sw(env, p)?.type === 'Phone' && p.side === env.state.pieces[unit]?.side && holderOf(p) === unit);
         if (!phone) return v;
         if (!env.query('hex.concealmentTerrain', { hex: hexOfLoc(hex) }, false)) return { why: 'A Field Phone and its Observer set up hidden only in Concealment Terrain (ASLRB C1.23, A12.3)' };
         return { why: null };

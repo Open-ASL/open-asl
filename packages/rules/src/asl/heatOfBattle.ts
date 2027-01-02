@@ -9,6 +9,7 @@ import { type DrmNote, T, isBroken, mmc, pieceOf, setTags, smc } from '../sk1/st
 import { queueHobSurrender, receiversOf, surrenderExempt } from './surrender';
 import { isUnarmedDef } from './prisoners';
 import { isFanatic } from './fanatic';
+import { inPillbox } from './pillboxes';
 import { isHwActive } from './hwStatus';
 
 /**
@@ -119,7 +120,13 @@ const surrendersOnTen = (env: QueryEnv, p: Piece) => defOf(env, p).nationality =
 
 /** The table (A15.1): the results of a Final Heat of Battle DR. */
 export function hobResults(env: QueryEnv, p: Piece, final: number): HobResult[] {
+  if (final >= 9 && defOf(env, p).nationality === 'ja') return [inPillbox(env, p) ? 'harden' : 'berserk']; // G1.62
   if (final >= 12 || (final >= 10 && surrendersOnTen(env, p))) return ['surrender'];
+  if (
+    final >= 9 &&
+    statics(env).scenario.ssr.some((s) => s.module === 'allied-contingents' && s.params?.['noBerserk'] === defOf(env, p).nationality)
+  )
+    return ['harden'];
   if (final >= 9) return ['berserk'];
   const out: HobResult[] = [];
   if (final <= 6) out.push('hero');

@@ -2,6 +2,7 @@ import { BOARD_PREFIX_RE } from '@asl/rules';
 import type { PieceId, QueryEnv, SideId } from '@asl/engine';
 import { mpText, advanceTerms, defOf, hexOfLoc, isKnownTo, levelOfLoc, locOf, otherSide, overstackBy, overstackEntryMf, pieceLabel, type MoveState } from '@asl/rules';
 import { vttTargetLabel } from './wreckUi';
+import { unitShort, woundedHeroFace } from './heatOfBattle';
 import { t } from '../i18n';
 
 /*
@@ -83,7 +84,7 @@ function overstackAfter(env: QueryEnv, loc: string, movers: PieceId[], side: Sid
  * The note on an advance of `units` into `to` (A5.11, A4.72): its cost when overstacking adds to it, and who becomes CX
  * ("4 MF: the 4-4-7 becomes CX (A4.72)"); null when neither applies.
  */
-export function advanceNote(env: QueryEnv, units: PieceId[], to: string): string | null {
+export function advanceBadge(env: QueryEnv, units: PieceId[], to: string) {
   const terms = advanceTerms(env, units, to).filter((a) => Number.isFinite(a.cost));
   if (!terms.length) return null;
   const extra = overstackEntryMf(env, to, units, env.state.attacker);
@@ -91,14 +92,21 @@ export function advanceNote(env: QueryEnv, units: PieceId[], to: string): string
   if (!extra && !cx.length) return null;
   const cost = Math.max(...terms.map((a) => a.cost));
   const who = cx.map((a) => shortName(env, a.unit)).join(', ');
-  if (!cx.length) return t('game.overstacking.advance', { cost: mpText(cost), extra });
-  return extra ? t('game.overstacking.advanceCxExtra', { cost: mpText(cost), extra, who, count: cx.length }) : t('game.overstacking.advanceCx', { cost: mpText(cost), who, count: cx.length });
+  const advanceHint = !cx.length
+    ? t('game.overstacking.advance', { cost: mpText(cost), extra })
+    : extra
+      ? t('game.overstacking.advanceCxExtra', { cost: mpText(cost), extra, who, count: cx.length })
+      : t('game.overstacking.advanceCx', { cost: mpText(cost), who, count: cx.length });
+  // Keep the warning inside the destination. Its full explanation belongs in the hex readout.
+  const text = cx.length ? t('board.stackPeek.cx') : t('board.stackPeek.mf', { mf: mpText(cost) });
+  return { hex: hexOfLoc(to), text, advanceHint };
 }
 
 /** A counter's short name: "4-6-7", "PzKpfw IVF2". */
 function shortName(env: QueryEnv, id: PieceId): string {
   const p = env.state.pieces[id];
   if (!p) return id;
+  if (woundedHeroFace(p)) return unitShort(env, p);
   const d = defOf(env, p) as { kind: string; fp?: number; range?: number; morale?: number };
   if ((d.kind === 'squad' || d.kind === 'hs' || d.kind === 'crew') && d.fp !== undefined) return `${d.fp}-${d.range}-${d.morale}`;
   return pieceLabel(env, p).replace(/^\S+ /, '').replace(/ leader$/, '');

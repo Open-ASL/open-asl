@@ -165,7 +165,7 @@ export function fireDrYields(env: QueryEnv, f: DrNeededFire): boolean {
     if (whole.parts.some((p) => p.kind !== 'inherent' && p.kind !== 'mol' && env.query('fire.breakdown', { attack: whole, sw: p.piece }, null) !== null)) return true;
     if (rofPossible(env, whole, f.mode)) return true;
     // An Original 12 by a MMC using its Inherent FP under Ammunition Shortage (A19.131).
-    if (ammoShortage(env, whole.side) && whole.parts.some((p) => p.kind === 'inherent' && !!mmc(env, pieceOf(env, p.firer)))) return true;
+    if (whole.parts.some((p) => p.kind === 'inherent' && !!mmc(env, pieceOf(env, p.firer)) && ammoShortage(env,whole.side,p.firer))) return true;
   }
   return f.attacks.some((a) => attackYields(env, a, f));
 }

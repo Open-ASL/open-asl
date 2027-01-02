@@ -18,6 +18,17 @@ export type TagLifecycle = 'playerTurn' | 'lasting' | 'cgDate';
 export const TAG_LIFECYCLE: Record<string, TagLifecycle> = {
   // The tags of the historical modules installed with this build (their own rules).
   ...MODULE_TAG_LIFECYCLE,
+  // Provence SSRs. Sentries are relieved by the alert, resupply and equipment changes are permanent.
+  sentry: 'lasting',
+  resupplied: 'lasting',
+  reserve: 'lasting', // Entry group chosen for the tactical reserve.
+  bridgeCharge: 'lasting',
+  noAamg: 'lasting',
+  doubleTimePassed: 'lasting', // The turn number of the last successful NTC.
+  interrogated: 'lasting',
+  // B8.6. Tunnel traffic emerges in the following APh of the same Player Turn.
+  inTunnel: 'playerTurn',
+  tunnelPinned: 'playerTurn',
   /** Full ASL (asl/nightPlay): a Scenario Defender's unit on a No Move counter at night (ASLRB E1.21); off when it gains Freedom of Movement, for good. */
   noMove: 'lasting',
   /** Full ASL (asl/nightCloaking): a unit beneath a Cloaking counter (ASLRB E1.4); off when the counter is removed or lost (E1.422, E1.43). */
@@ -190,6 +201,13 @@ export const TAG_LIFECYCLE: Record<string, TagLifecycle> = {
   acqUnits: 'lasting',
   acqLevel: 'lasting',
   ammoOut: 'lasting',
+  ammoFor:'lasting',
+  sfcpBreakdown:'lasting',
+  ammoDump:'lasting',
+  ammoHandling:'lasting',
+  ammoHandlingTurns:'lasting',
+  replenishFrom:'lasting',
+  replenishTurns:'lasting',
   intensive: 'playerTurn',
   caLocked: 'playerTurn',
   caTurned: 'playerTurn',

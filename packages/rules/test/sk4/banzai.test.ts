@@ -141,6 +141,12 @@ describe('Banzai Ambush (SK4 8.1.8.8, 8.1.8.1, Banzai Example)', () => {
 });
 
 describe('Banzai Charge: declaration (SK4 8.1.8.6)', () => {
+  it('a squad that Prep Fired stays behind while the leader can still charge', () => {
+    const { engine, state } = game(CHARGE.map((p) => p.id === 'a' ? { ...p, tags: { fire: 'prep' } } : p));
+    expect(chargerIllegal(engine.env(state), 'ja', 'a')).toMatch(/PFPh/);
+    expect(engine.legalActions(state, 'ja', ['banzai.declare'])).toContainEqual(expect.objectContaining({ leader: 'l', units: ['l'] }));
+  });
+
   it('needs a Japanese leader, Good Order unmoved units in one chain, and a target within eight hexes in LOS', () => {
     const { engine, state } = game([...CHARGE, { id: 'c', def: 'ja.447', side: 'ja', hex: 'yN7' }, { id: 'p', def: 'ja.447', side: 'ja', hex: 'yK6', tags: { pinned: true } }, { id: 'far', def: 'am.768', side: 'am', hex: 'yZ5' }]);
     const env = engine.env(state);

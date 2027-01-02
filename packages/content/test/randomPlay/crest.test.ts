@@ -32,7 +32,9 @@ describe('Crest status in weighted random play', () => {
       if (a.type === 'endPhase') return state.phase === 'MPh' ? 0.5 : 4;
       return 1;
     });
-    for (const seed of [21, 22]) {
+    // Seeds 21 and 22 cover claiming Crest status. In seed 23, units also
+    // break on the crest and must drop into the Depression in the RtPh.
+    for (const seed of [21, 22, 23]) {
       const check = turnBoundaryCheck(`asl-testbed-depressions crest seed ${seed}`);
       const { state, steps } = playRandom(scenario, `crest-${seed}`, {
         rand: mulberry(seed),

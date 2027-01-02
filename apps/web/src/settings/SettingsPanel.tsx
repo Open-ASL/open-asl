@@ -11,6 +11,7 @@ import { COL } from '@asl/platform';
 import { useAuth } from '../auth/AuthProvider';
 import { db, errorOf } from '../firebase';
 import { LANGUAGES, language, setLanguage, t, type Language, type MessageKey } from '../i18n';
+import { setZoomLock, useZoomLock } from './zoomLock';
 
 const TAB_LABEL = { General: 'settings.tab.general', Visuals: 'settings.tab.visuals' } as const satisfies Record<string, MessageKey>;
 const FX_LABEL = { full: 'settings.motion.full', fast: 'settings.motion.fast', off: 'settings.motion.off' } as const satisfies Record<FxLevel, MessageKey>;
@@ -63,6 +64,7 @@ export function SettingsPanel({ fx, onFx, weatherFx, onWeatherFx, callStrip, onC
     setLanguage(next);
     setSavingLanguage(false);
   };
+  const zoomLock = useZoomLock();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -219,6 +221,14 @@ export function SettingsPanel({ fx, onFx, weatherFx, onWeatherFx, callStrip, onC
               <span className="set-val">{Math.round(hexRoom * 100)}%</span>
             </label>
             <p className="muted small">{t('settings.board.hexSizeHelp')}</p>
+            <div className="set-row toggle">
+              <label className="set-label" htmlFor="zoom-lock">{t('settings.board.zoomLock')}</label>
+              <label className="switch">
+                <input id="zoom-lock" type="checkbox" checked={zoomLock} onChange={(e) => setZoomLock(e.target.checked)} />
+                <span className="knob" />
+              </label>
+            </div>
+            <p className="muted small">{t('settings.board.zoomLockHelp')}</p>
             <div className="set-row toggle">
               <label className="set-label" htmlFor="rotating-turret-art">{t('settings.board.turretArtwork')}</label>
               <label className="switch">

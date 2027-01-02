@@ -17,6 +17,7 @@ import { qmarkArt } from '../game/cz58Entries';
 import { identColor } from './ident';
 import { useTurretArtwork } from '../settings/turretArtwork';
 import { useHexRoom } from '../settings/hexRoom';
+import { useZoomLock } from '../settings/zoomLock';
 import { printedTankLayers, turretMarkerSprite, STOCK_COLOR } from './printedTankArt';
 import { WRECK_PREFIX, wreckTexture } from './wreckArt';
 import type { BoardFx } from '../fx/useGameFx';
@@ -2395,6 +2396,10 @@ export function BoardView({
   turretArtworkRef.current = turretArtwork;
   const hideMarkersRef = useRef(hideMarkers);
   hideMarkersRef.current = hideMarkers;
+  // The zoom lock (a setting): the player's wheel and pinch leave the zoom alone.
+  const zoomLock = useZoomLock();
+  const zoomLockRef = useRef(zoomLock);
+  zoomLockRef.current = zoomLock;
   // Roomier hexes (a setting): the counters are drawn that much smaller on the map and the map zoomed in by as much, so
   // a counter keeps its size on screen while its hex grows around it. The map's own geometry never changes.
   const hexRoom = useHexRoom();
@@ -3222,17 +3227,20 @@ export function BoardView({
     const pointers = new Map<number, { x: number; y: number }>();
     /** A two-finger pinch in progress: the fingers' last midpoint (pane pixels) and separation. */
     let pinch: { mx: number; my: number; dist: number } | null = null;
-    /** Zoom to `next` about the pane point (mx, my), which stays over the same spot of the map. */
     /** The player's own pan or zoom: the map stops following the action for a while (`FOLLOW_HOLD`). */
     const holdFollow = () => {
       cam.current = null;
       camPending.current = null;
       camHold.current = performance.now() + FOLLOW_HOLD;
     };
+    /**
+     * Zoom to `next` about the pane point (mx, my), which stays over the same spot of the map. With the zoom locked
+     * (a setting) the zoom stays as it is, and a pinch only drags the map.
+     */
     const zoomAt = (mx: number, my: number, next: number) => {
       holdFollow();
       const old = w.scale.x;
-      next = Math.min(4 * hexRoomRef.current, Math.max(0.25, next));
+      next = zoomLockRef.current ? old : Math.min(4 * hexRoomRef.current, Math.max(0.25, next));
       w.position.set(mx - ((mx - w.x) / old) * next, my - ((my - w.y) / old) * next);
       w.scale.set(next);
       clamp();
@@ -3580,7 +3588,9 @@ export function BoardView({
     canvas.addEventListener(
       'wheel',
       (e) => {
+        // Swallowed even with the zoom locked, or the browser would scroll or zoom the page instead.
         e.preventDefault();
+        if (zoomLockRef.current) return;
         const rect = canvas.getBoundingClientRect();
         // A trackpad pinch arrives as a ctrl+wheel stream of small pixel deltas: zoom smoothly by them,
         // capped so a ctrl+wheel notch on a mouse (a 100px delta in Chrome) is only a modest step.
